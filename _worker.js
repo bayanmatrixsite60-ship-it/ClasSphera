@@ -157,6 +157,7 @@ const SCHEMA=[
 ,['3.2',['CREATE TABLE IF NOT EXISTS pz_receipts(inst TEXT NOT NULL,trx TEXT NOT NULL,ref TEXT NOT NULL DEFAULT \'\',rno TEXT NOT NULL,sig TEXT NOT NULL,revoked INTEGER NOT NULL DEFAULT 0,at INTEGER NOT NULL,PRIMARY KEY(inst,trx))','CREATE INDEX IF NOT EXISTS idx_pz_rc_sig ON pz_receipts(sig)',
   'CREATE TABLE IF NOT EXISTS pz_drafts(sub TEXT NOT NULL,sid TEXT NOT NULL,who TEXT NOT NULL,body TEXT NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(sub,sid,who))']] /* signed receipt links (one row per TrxID per institution) + cloud copy of unfinished payment drafts */
 ,['3.3',['CREATE TABLE IF NOT EXISTS gv_prof(sub TEXT NOT NULL,sid TEXT NOT NULL,who TEXT NOT NULL,body TEXT NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(sub,sid,who))']] /* saved profile (photos, details, homework ticks, study hub) of one guardian or student, so every device shows the same after sign-in */
+,['3.4',['CREATE TABLE IF NOT EXISTS directory_fees(sub TEXT PRIMARY KEY,adm TEXT,mon TEXT,yr TEXT)']] /* admission, monthly and yearly fee text of a published institution */
 ];
 let MIGRATED=null;
 function migrate(env){
@@ -532,6 +533,58 @@ async function wsSave(C){
  if(P.inst!==undefined)await sq(env,'UPDATE institutions SET name=?,itype=?,country=? WHERE sub=?',str(P.inst.name,120),str(P.inst.type,40),str((P.inst.addr||{}).k,80),s.sub).run().catch(()=>{});
  if(env.R2)bg(C,(async()=>{const day=iso().slice(0,10),x=await sq(env,'UPDATE ws_meta SET snap_at=?1 WHERE sub=?2 AND (snap_at IS NULL OR snap_at<>?1)',day,s.sub).run();if(x.meta&&x.meta.changes)await snapshotTenant(env,s.sub,'daily')})());
  return J(denied.length?{ok:true,revs:r.revs,denied}:{ok:true,revs:r.revs})}
+/* Admin changes the sign-in phone number / e-mail. Needs the signed-in Admin AND the current password (proof). Everything that is keyed by the old phone number moves with it, so devices, 2-step codes, passkeys and chat history keep working. */
+function thSwap(v,a,b){
+ if(typeof v==='string')return v===a?b:v;
+ if(Array.isArray(v))return v.map(x=>thSwap(x,a,b));
+ if(v&&typeof v==='object'){const o={};for(const k of Object.keys(v))o[k===a?b:k]=thSwap(v[k],a,b);return o}
+ return v}
+function thRename(v,a,b){ /* additive: every original key and value is kept; renamed copies are only added where nothing exists yet */
+ if(Array.isArray(v))return v.map(x=>thRename(x,a,b));
+ if(v&&typeof v==='object'){const o={};for(const k of Object.keys(v))o[k]=thRename(v[k],a,b);
+  for(const k of Object.keys(v)){let nk=null;if(k.indexOf('|')>=0){const ps=k.split('|');if(ps.includes(a))nk=ps.map(x=>x===a?b:x).sort().join('|')}else if(k===a)nk=b;if(nk&&nk!==k&&!(nk in o))o[nk]=thSwap(v[k],a,b)}
+  return o}
+ return v}
+async function wsAccount(C){
+ const{b,env,ip}=C,s=await need(C,['Admin']);
+ if(hitMem('ac:'+s.sub,8,600000)||await hit(env,'ac:'+s.sub,12,3600))throw new Err(429,'Too many attempts. Try again later.');
+ const phone=nph(b.phone),mail=str(b.mail,120).toLowerCase(),proof=String(b.proof||'');
+ if(!PHONERX.test(phone))throw new Err(400,'Enter a valid phone number');
+ if(!MAILRX.test(mail))throw new Err(400,'Enter a valid email address');
+ if(!FPRX.test(proof))throw new Err(400,'Enter your current password');
+ const users=await getJson(env,s.sub,'users');if(!Array.isArray(users))throw new Err(404,'workspace not found');
+ const me=users.find(u=>u&&u.email===s.ph&&u.role==='Admin');
+ if(!me||!FPRX.test(String(me.p||''))||!eq(proof,me.p)){await dbAudit(env,'Sign-in change refused',s.sub,ip);throw new Err(401,'Current password is wrong')}
+ const old=me.email;
+ if(phone===old&&mail===String(me.mail||'').toLowerCase())return J({ok:true,same:true});
+ if(users.some(u=>u&&u!==me&&u.email===phone))throw new Err(409,'This phone number is already used by another member');
+ const nu=users.map(u=>u===me?{...u,email:phone,mail}:u),ce=checkUsers(nu);if(ce)throw new Err(400,ce);
+ const bt=iso().replace(/[:.]/g,'-');
+ try{await env.KV.put('acctbak:'+s.sub+':'+bt,JSON.stringify({at:iso(),users}))}catch{} /* no expiry: kept for good */
+ if(env.R2){try{const thRaw=await getJson(env,s.sub,'th');await env.R2.put(`account-backups/${s.sub}/${bt}.json`,JSON.stringify({at:iso(),users,th:thRaw}),{httpMetadata:{contentType:'application/json'}})}catch{}}
+ const meta=await partMeta(env,s.sub,['users','th']),parts={users:JSON.stringify(nu)},revs={users:meta.get('users')?meta.get('users').rev:0};
+ if(phone!==old&&meta.get('th')&&!meta.get('th').deleted){const th=await getJson(env,s.sub,'th');if(th&&typeof th==='object'){const t=JSON.stringify(thRename(th,old,phone));if(t.length<=PART_MAX){parts.th=t;revs.th=meta.get('th').rev}}}
+ const r=await commitParts(env,s.sub,{parts,del:[],revs});
+ if(r.conflict)throw new Err(409,'Your data changed somewhere else. Reload the page and try again.');
+ const st=[...idxStmts(env,s.sub,nu)];
+ if(phone!==old)st.push(
+  sq(env,'UPDATE OR IGNORE trusted SET uid=?1 WHERE sub=?2 AND uid=?3',phone,s.sub,old),
+  sq(env,'UPDATE OR IGNORE totp SET uid=?1 WHERE sub=?2 AND uid=?3',phone,s.sub,old),
+  sq(env,'UPDATE passkeys SET uid=?1 WHERE sub=?2 AND uid=?3',phone,s.sub,old),
+  sq(env,'UPDATE OR IGNORE prefs SET uid=?1 WHERE sub=?2 AND uid=?3',phone,s.sub,old),
+  sq(env,"UPDATE push_subs SET sid=?1 WHERE sub=?2 AND who='s' AND sid=?3",phone,s.sub,old));
+ await env.DB.batch(st);
+ if(phone!==old){await env.KV.put('sxu:'+s.sub+':'+old,String(nowS()),{expirationTtl:90000});memoDel('rv:'+s.sub+':'+old)}
+ await dbAudit(env,'Sign-in details changed',`${s.sub} ${old} -> ${phone}`,ip);
+ return J({ok:true,relogin:true})}
+/* Payments that guardians/students submitted. Read-only and durable: nothing is consumed or deleted here, so a hidden tab, a closed app or a failed poll can never lose a payment. */
+async function payInbox(C){
+ const s=await need(C,['Admin']),{env}=C,from=Date.now()-60*864e5;
+ const[p,d]=await env.DB.batch([
+  sq(env,"SELECT sid,x,at FROM portal_out WHERE sub=?1 AND k='g' AND at>?2 AND substr(x,1,9)='[Payment]' ORDER BY at DESC LIMIT 300",s.sub,from),
+  sq(env,"SELECT x FROM portal_out WHERE sub=?1 AND k='m' AND at>?2 AND x LIKE '%Ref P%' ORDER BY at DESC LIMIT 600",s.sub,from)]);
+ const done=new Set();for(const r of d.results||[]){const m=/Ref (P[0-9A-F]{8})/.exec(String(r.x||''));if(m)done.add(m[1])}
+ return J({ok:true,pay:(p.results||[]).map(r=>({sid:r.sid,x:r.x,at:r.at})),done:[...done]})}
 async function sessCheck(C){const s=await need(C);return J({ok:true,sub:s.sub,exp:s.exp})}
 async function sessLogout(C){return J({ok:true},200,{'set-cookie':'cs_s=; Path=/api; Max-Age=0; HttpOnly; Secure; SameSite=Strict'})}
 async function devList(C){const s=await need(C,['Admin']);const r=await sq(C.env,'SELECT fp,first_seen,last_seen,ip,trusted FROM devices WHERE sub = ? ORDER BY last_seen DESC LIMIT 50',s.sub).all();return J({devices:(r.results||[]).map(d=>({...d,fp:d.fp.slice(0,16)}))})}
@@ -1261,8 +1314,8 @@ async function instSearch(C){
    if(qt.length){s=gsScore(qn,qt,x);if(s<=0)continue}
    sc.push([s,x])}
   sc.sort((p,r)=>r[0]-p[0]||String(p[1].name).localeCompare(String(r[1].name)));out=sc.slice(0,50).map(p=>p[1])}
- const hy={};if(out.length){const r=(await sq(env,'SELECT sub,phone,email,wa,about,logo FROM directory WHERE sub IN ('+out.map(()=>'?').join(',')+')',...out.map(x=>x.sub)).all()).results||[];for(const x of r)hy[x.sub]=x} /* heavy columns (about, logo) are read only for the few results shown, never for the whole directory */
- return J({items:out.map(x=>{const h=hy[x.sub]||{};return{sub:x.sub,name:x.name,type:x.itype,country:x.country,city:x.city,address:x.address,phone:h.phone||'',email:h.email||'',wa:h.wa||'',admission:x.admission,about:h.about||'',logo:h.logo||''}})})}
+ const hy={};if(out.length){const r=(await sq(env,'SELECT sub,phone,email,wa,about,logo FROM directory WHERE sub IN ('+out.map(()=>'?').join(',')+')',...out.map(x=>x.sub)).all()).results||[];for(const x of r)hy[x.sub]=x;try{const fr=(await sq(env,'SELECT sub,adm,mon,yr FROM directory_fees WHERE sub IN ('+out.map(()=>'?').join(',')+')',...out.map(x=>x.sub)).all()).results||[];for(const x of fr){hy[x.sub]=hy[x.sub]||{};hy[x.sub].adm=x.adm;hy[x.sub].mon=x.mon;hy[x.sub].yr=x.yr}}catch(e){}} /* heavy columns (about, logo) are read only for the few results shown, never for the whole directory */
+ return J({items:out.map(x=>{const h=hy[x.sub]||{};return{sub:x.sub,name:x.name,type:x.itype,country:x.country,city:x.city,address:x.address,phone:h.phone||'',email:h.email||'',wa:h.wa||'',admission:x.admission,about:h.about||'',admFee:h.adm||'',monFee:h.mon||'',yrFee:h.yr||'',logo:h.logo||''}})})}
 async function instPublish(C){
  const{b,env}=C,sub=wsn(b.sub);if(!SUBRX.test(sub))throw new Err(401,'unauthorized');await tenantAuth(C,sub,['Admin']);
  const p=isO(b.profile)?b.profile:{};if(!str(p.name,120))throw new Err(400,'name is required');
@@ -1270,6 +1323,7 @@ async function instPublish(C){
  const adm=['open','waitlist','closed'].includes(p.admission)?p.admission:'open';
  await sq(env,"INSERT INTO directory(sub,name,itype,country,city,address,phone,email,wa,admission,about,logo,listed,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(sub) DO UPDATE SET name=excluded.name,itype=excluded.itype,country=excluded.country,city=excluded.city,address=excluded.address,phone=excluded.phone,email=excluded.email,wa=excluded.wa,admission=excluded.admission,about=excluded.about,logo=excluded.logo,listed=excluded.listed,updated=excluded.updated",
   sub,str(p.name,120),str(p.type,40),str(p.country,60),str(p.city,60),str(p.address,160),str(p.phone,30),email,str(p.wa,30),adm,str(p.about,400),okLogo(p.logo),p.listed?1:0,iso()).run();
+ if(isO(p.fees))await sq(env,'INSERT INTO directory_fees(sub,adm,mon,yr) VALUES(?,?,?,?) ON CONFLICT(sub) DO UPDATE SET adm=excluded.adm,mon=excluded.mon,yr=excluded.yr',sub,str(p.fees.adm,40),str(p.fees.mon,40),str(p.fees.yr,40)).run();
  return J({ok:true})}
 async function admitApply(C){
  const{b,env,ip}=C,sub=wsn(b.sub),a=isO(b.applicant)?b.applicant:{};if(!SUBRX.test(sub))throw new Err(404,'institution not found');
@@ -1285,6 +1339,20 @@ async function admitApply(C){
  await sq(env,'INSERT INTO admissions(id,sub,name,dob,cls,guardian,phone,email,place,note,at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',id,sub,v.name,v.dob,v.cls,v.guardian,v.phone,v.email,v.place,v.note,iso()).run();
  bg(C,sendMail(env,d.email,'New admission request: '+v.name,`<h3>${E(d.name)}</h3><p><b>${E(v.name)}</b> · ${E(v.cls)}</p><p>Guardian: ${E(v.guardian)}<br>Phone: ${E(v.phone)}<br>Email: ${E(v.email||'-')}<br>From: ${E(v.place||'-')}<br>DOB: ${E(v.dob||'-')}</p><p>${E(v.note||'')}</p>`,`${v.name} · ${v.cls} · ${v.guardian} · ${v.phone}`));
  return J({ok:true,id})}
+async function admitDecide(C){ /* institution decision on an online admission form: approve = status + guardian confirmation (notice board + chat + push + e-mail), reject = status */
+ const{b,env}=C,sub=wsn(b.sub);if(!SUBRX.test(sub))throw new Err(401,'unauthorized');await tenantAuth(C,sub,['Admin']);if(hitMem('adc:'+sub,120,3600000))throw new Err(429,'rate limited');
+ const id=str(b.adm,16).toUpperCase();if(!/^ADM-[A-Z0-9]{3,12}$/.test(id))throw new Err(400,'invalid application');
+ const row=await sq(env,'SELECT id,name,email,status FROM admissions WHERE id=? AND sub=?',id,sub).first();if(!row)throw new Err(404,'application not found');
+ if(!(b.ok===true||b.ok===1||b.ok==='1')){await sq(env,"UPDATE admissions SET status='rejected' WHERE id=? AND sub=?",id,sub).run();return J({ok:true,status:'rejected'})}
+ const sid=str(b.sid,24).toUpperCase();if(!/^[A-Z0-9-]{1,24}$/.test(sid))throw new Err(400,'invalid student id');
+ const clean=t=>String(t||'').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'').trim(),text=clean(b.text).slice(0,1500);if(!text)throw new Err(400,'empty');
+ const title=str(clean(b.title),80)||'Admission confirmed',short=clean(b.push).slice(0,240)||text.slice(0,200),inst=str(clean(b.inst),80),now=Date.now();
+ await sq(env,"UPDATE admissions SET status='approved' WHERE id=? AND sub=?",id,sub).run();
+ await sq(env,'INSERT INTO portal_out(sub,sid,k,x,u,at) VALUES(?,?,?,?,?,?)',sub,sid,'b',text,0,now).run(); /* one row: it shows on this student's notice board AND as a notice in the chat */
+ bg(C,(async()=>pushTo(env,sub,'g',sid,await mkPl(env,C.u.origin,sub,{k:'notice',x:short,at:now,sid})))());
+ if(row.email&&MAILRX.test(row.email)){const body=text.split('\n').map(l=>E(l)).join('<br>');
+  bg(C,sendMail(env,row.email,title+(inst?' · '+inst:''),`<div style="background:#0b0f2b;padding:24px;font-family:Arial,Helvetica,sans-serif"><div style="max-width:560px;margin:auto;border-radius:20px;overflow:hidden;background:#ffffff"><div style="background:linear-gradient(135deg,#06b6d4,#6366f1,#34d399);padding:28px;text-align:center;color:#ffffff"><div style="font-size:13px;letter-spacing:2px">${E(inst)}</div><div style="font-size:26px;font-weight:800;margin-top:8px">${E(title)}</div></div><div style="padding:22px;font-size:15px;line-height:1.8;color:#0f172a">${body}</div><div style="background:#f1f5f9;padding:12px;text-align:center;font-size:11px;color:#64748b">ClasSphera · A Sovereign Ecosystem by QVMPXT</div></div></div>`,text))}
+ return J({ok:true,status:'approved',sid})}
 async function admitInbox(C){
  const sub=wsn(C.b.sub);if(!SUBRX.test(sub))throw new Err(401,'unauthorized');await tenantAuth(C,sub,['Admin']);
  const r=(await sq(C.env,'SELECT id,name,dob,cls,guardian,phone,email,place,note,at,status FROM admissions WHERE sub=? ORDER BY at DESC LIMIT 200',sub).all()).results||[];return J({items:r})}
@@ -1404,7 +1472,7 @@ const R={
  '/api/notify':notifyLegacy,'/api/notify/sms':notifyCh,'/api/notify/whatsapp':notifyCh,'/api/notify/push':notifyCh,
  '/api/checkout':checkout,'/api/checkout/verify':checkoutVerify,'/api/pay/sms':paySms,'/api/backup':backup,'/api/stripe/webhook':stripeHook,
  '/api/g/sync':gSync,'/api/g/login':gLogin,'/api/g/data':gData,'/api/g/send':gSend,'/api/g/reply':gReply,'/api/g/notice':gNotice,'/api/g/inbox':gInbox,'/api/g/otp':gOtp,'/api/g/quick':gQuick,'/api/g/react':gReact,'/api/g/seen':gSeen,'/api/g/typing':gTyping,'/api/push/key':pushKey,'/api/push/sub':pushSub,'/api/push/peek':pushPeek,
- '/api/inst/search':instSearch,'/api/inst/publish':instPublish,'/api/admit/apply':admitApply,'/api/admit/inbox':admitInbox,
+ '/api/inst/search':instSearch,'/api/inst/publish':instPublish,'/api/admit/apply':admitApply,'/api/admit/inbox':admitInbox,'/api/admit/decide':admitDecide,
  '/api/ai':aiPaper,'/api/ai/report':aiReport,
  '/api/founder/system-alert':fAlert,'/api/founder/webhook':fAlert,'/api/founder/email-fallback':fMail,'/api/founder/health':fHealth,'/api/founder/payment':fPayment,'/api/founder/plan-reminders':fRemind,'/api/founder/restore':fRestore};
 /* ───────────── payment fixes: tamper-proof receipt links + cloud-synced drafts (used by the app's Pay Now / Payment Approvals) ───────────── */
@@ -1534,7 +1602,7 @@ async function gvProfRoute(C){const t=await feeWho(C),{env,b}=C,who=t.who==='stu
   const now=Date.now();await sq(env,'INSERT INTO gv_prof(sub,sid,who,body,updated) VALUES(?,?,?,?,?) ON CONFLICT(sub,sid,who) DO UPDATE SET body=excluded.body,updated=excluded.updated',t.sub,t.sid,who,body,now).run();
   return J({ok:true,updated:now})}
  throw new Err(400,'bad request')}
-Object.assign(R,{'/api/g/profile':gvProfRoute});
+Object.assign(R,{'/api/g/profile':gvProfRoute});Object.assign(R,{'/api/ws/account':wsAccount});Object.assign(R,{'/api/pay/inbox':payInbox});
 const BODY_LIMIT={'/api/g/profile':4e5,'/api/ws/save':30e6,'/api/ws/create':30e6,'/api/g/sync':25e6,'/api/backup':26e6,'/api/founder/restore':1e5};
 const MUTATING=new Set(['/api/ws/save','/api/ws/create','/api/g/sync','/api/backup','/api/preferences']);
 async function api(req,env,ctx,u,ip,tenant){
