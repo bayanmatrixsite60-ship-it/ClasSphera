@@ -417,6 +417,7 @@ async function wsCreate(C){
  if(b.migrate!==true&&w.users.length!==1)throw new Err(400,'A new workspace starts with one administrator');
  const adm=w.users.find(x=>x.role==='Admin'),fp=String(b.fp||'');
  if(isO(w.plan))w.plan={name:str(w.plan.name,60),gateway:str(w.plan.gateway,30),status:'pending'};else delete w.plan;
+ if(qvOn(env)&&await qvHeld(env,sub))throw new Err(409,'taken'); /* QVMPXT is restoring the earlier account of this name */
  const ex=await dbInst(env,sub);let made=false;
  if(ex){const claimed=await sq(env,'SELECT 1 AS x FROM ws_meta WHERE sub=?',sub).first();if(claimed||b.migrate!==true)throw new Err(409,'taken')}
  else{try{await sq(env,'INSERT INTO institutions(sub,name,itype,country,created_at) VALUES(?,?,?,?,?)',sub,str(w.inst.name,120),str(w.inst.type,40),str((w.inst.addr||{}).k,80),iso()).run();made=true}catch(e){if(/UNIQUE|PRIMARY KEY|constraint/i.test(String(e&&e.message)))throw new Err(409,'taken');throw e}}
@@ -1656,6 +1657,7 @@ async function api(req,env,ctx,u,ip,tenant){
   await migrate(env);
   {const qb=await qvScope(C);if(qb)return qb}
   const res=await h(C),dur=Date.now()-t0;
+  qvNote(C,res);
   if(dur>(+env.SLOW_MS||4000))bg(C,sysAlert(env,'PERF_SLOW',`${p} took ${dur} ms`,{key:p,ttl:1800,ip}));
   return res
  }catch(e){
@@ -2092,14 +2094,14 @@ async function QV_COLLECT(env) {
   return {
     active_users: act[0] ? act[0].n : 0, students_total: total, plans, revenue_by_method: rev,
     institutions: orgs.map((o) => {
-      const x = { external_id: o.external_id, name: o.name, plan: plan.get(o.external_id) || 'Free', email: mail.get(o.external_id) || '', since: o.since ? String(o.since).slice(0, 10) : '', ai_used: ai.get(o.external_id) || 0 };
+      const x = { external_id: o.external_id, name: o.name, plan: plan.get(o.external_id) || 'Free', email: mail.get(o.external_id) || '', since: o.since ? String(o.since).slice(0, 10) : '', created: String(o.since || ''), ai_used: ai.get(o.external_id) || 0 };
       if (QVC.stu.has(o.external_id)) x.students = QVC.stu.get(o.external_id);
       return x;
     }),
   };
 }
 
-const QV = { cmd: null, at: 0, tel: 0, sec: [], hits: new Map(), fails: new Map(), busy: false };
+const QV = { cmd: null, at: 0, tel: 0, sec: [], hits: new Map(), fails: new Map(), busy: false, act: [], seen: new Map(), applying: false, applied: 0 };
 const qvH = (env) => ({ authorization: 'Bearer ' + env.QVMPXT_SYNC_KEY, 'content-type': 'application/json' });
 const qvOn = (env) => !!(env.QVMPXT_URL && env.QVMPXT_PROJECT && env.QVMPXT_SYNC_KEY);
 const qvApi = (env, path, init) => fetch(String(env.QVMPXT_URL).replace(/\/$/, '') + '/api/projects/' + path + (path.includes('?') ? '&' : '?') + 'project=' + encodeURIComponent(env.QVMPXT_PROJECT), { ...init, headers: qvH(env), signal: AbortSignal.timeout(4000) }); /* 4 s limit: a slow control room can never hang ClasSphera */
@@ -2115,6 +2117,95 @@ function qvReport(env, ip, kind, detail, severity, country) {    /* can also be 
   if (!ip || QV.sec.length > 50) return;
   QV.sec.push({ ip, kind, detail: String(detail).slice(0, 280), severity: severity || 'high', country: country || '', at: Date.now() });
 }
+/* ---- activity report: what each institution is doing (action and role only, never names, phones or content) ---- */
+const QV_PARTS = { students: 'students', staff: 'staff', users: 'team accounts', led: 'finance ledger', inst: 'institution profile', plan: 'plan', th: 'messages', xm: 'exams', att: 'attendance' };
+const QV_DOES = { '/api/ws/create': 'New workspace registered', '/api/ai': 'Generated an AI question paper', '/api/ai/report': 'Generated an AI report', '/api/g/reply': 'Replied to a guardian', '/api/g/notice': 'Sent a notice',
+  '/api/admit/decide': 'Decided an admission application', '/api/inst/publish': 'Updated the public directory listing', '/api/checkout': 'Started a plan payment', '/api/backup': 'Made a cloud backup' };
+const QV_SIGNIN = ['/api/ws/login', '/api/otp/verify', '/api/passkey/verify'];
+function qvNote(C, res) {
+  try {
+    if (!qvOn(C.env) || res.status >= 400) return;
+    let text = QV_DOES[C.path] || '';
+    if (QV_SIGNIN.includes(C.path) && res.headers.has('set-cookie')) text = 'Signed in';
+    if (C.path === '/api/ws/save') { const keys = Object.keys(isO(C.b.parts) ? C.b.parts : {}); if (keys.length) text = 'Saved: ' + keys.slice(0, 6).map((k) => QV_PARTS[k] || k).join(', '); }
+    const sub = String((C.sess && C.sess.sub) || C.tenant || C.b.sub || '').toLowerCase();
+    if (!text || !SUBRX.test(sub) || QV.act.length > 100) return;
+    if (C.sess && C.sess.role) text += ' (' + C.sess.role + ')';
+    const key = sub + '|' + text, now = Date.now();
+    if (now - (QV.seen.get(key) || 0) < 300000) return;   /* the same action is reported once in 5 minutes */
+    if (QV.seen.size > 2000) QV.seen.clear();
+    QV.seen.set(key, now); QV.act.push({ external_id: sub, text, at: now });
+  } catch {}
+}
+
+/* ---- kick: release the sub-domain so a new account can be opened with it. Nothing is erased: every row moves to an archive table (qva<schema>_<table>) and comes back on "Restore" ---- */
+const QV_TABLES = ['payments', 'devices', 'ws_parts', 'ws_chunks', 'ws_meta', 'ws_index', 'portal', 'portal_inbox', 'portal_out', 'directory', 'admissions', 'events', 'prefs', 'passkeys', 'totp', 'trusted', 'alerts',
+  'portal_rx', 'portal_seen', 'push_subs', 'push_q', 'portal_pin', 'fee_cfg', 'fee_due', 'fee_rule', 'fee_pay', 'fee_receipt', 'pz_drafts', 'gv_prof', 'directory_fees', 'notifications', 'pz_receipts']
+  .map((t) => [t, t === 'notifications' ? 'workspace_sub' : t === 'pz_receipts' ? 'inst' : 'sub']).concat([['institutions', 'sub']]);   /* institutions moves last */
+const QV_PER_PASS = 8;   /* tables per pass: keeps one request inside the D1 query limit of the Workers Free plan */
+const qvVer = () => SCHEMA[SCHEMA.length - 1][0].replace(/\D/g, '');
+async function qvArchive(env, sub, kickedAt) {
+  const db = env.DB, inst = await db.prepare('SELECT created_at FROM institutions WHERE sub=?').bind(sub).first();
+  if (!inst || String(inst.created_at) > new Date(kickedAt).toISOString()) return;   /* already released, or a newer account that took the name */
+  let rec = await db.prepare("SELECT aid,ver FROM qv_released WHERE sub=? AND created=? AND state<>'restored'").bind(sub, inst.created_at).first();
+  if (!rec) { rec = { aid: rnd(8), ver: qvVer() }; await db.prepare("INSERT INTO qv_released(aid,sub,created,ver,at,state) VALUES(?,?,?,?,?,'archiving')").bind(rec.aid, sub, inst.created_at, rec.ver, Date.now()).run(); }
+  const has = await db.prepare('SELECT ' + QV_TABLES.map(([t, col], i) => `EXISTS(SELECT 1 FROM ${t} WHERE ${col}=?1) AS t${i}`).join(',')).bind(sub).first();
+  const full = QV_TABLES.filter(([t], i) => t !== 'institutions' && has['t' + i]), last = full.length <= QV_PER_PASS, now = nowS(), st = [];
+  const guard = 'EXISTS(SELECT 1 FROM institutions WHERE sub=?1 AND created_at=?2)';
+  /* every older session ends now, so no one from the removed account can reach a later account with the same name */
+  st.push(db.prepare('INSERT INTO kvx(k,v,exp) VALUES(?,?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v,exp=excluded.exp').bind('sxr:' + sub, String(now), now + 90000));
+  const move = (t, col) => {
+    const a = `qva${rec.ver}_${t}`;
+    st.push(db.prepare(`CREATE TABLE IF NOT EXISTS ${a} AS SELECT *,'' AS qv_aid FROM ${t} WHERE 0`));
+    if (t === 'institutions') st.push(db.prepare(`INSERT INTO ${a} SELECT *,?3 FROM ${t} WHERE sub=?1 AND created_at=?2`).bind(sub, inst.created_at, rec.aid), db.prepare(`DELETE FROM ${t} WHERE sub=?1 AND created_at=?2`).bind(sub, inst.created_at));
+    else st.push(db.prepare(`INSERT INTO ${a} SELECT *,?3 FROM ${t} WHERE ${col}=?1 AND ${guard}`).bind(sub, inst.created_at, rec.aid), db.prepare(`DELETE FROM ${t} WHERE ${col}=?1 AND ${guard}`).bind(sub, inst.created_at));
+  };
+  for (const [t, col] of full.slice(0, QV_PER_PASS)) move(t, col);
+  if (last) {
+    st.push(db.prepare("DELETE FROM kvx WHERE k LIKE 'gt:%' AND CASE WHEN json_valid(v) THEN json_extract(v,'$.sub') END=?").bind(sub));
+    st.push(db.prepare('DELETE FROM kvx WHERE k=?1 OR k LIKE ?2 OR k LIKE ?3 OR k LIKE ?4 OR k LIKE ?5 OR k LIKE ?6').bind('skipotp:' + sub, `aim:${sub}:%`, `ai:${sub}:%`, `lf:${sub}:%`, `otp:${sub}:%`, `pend:${sub}:%`));
+    move('institutions', 'sub');
+    st.push(db.prepare("UPDATE qv_released SET state='archived',at=? WHERE aid=?").bind(Date.now(), rec.aid));
+  }
+  await db.batch(st);
+  QVC.stu.delete(sub); memoDel('rv:' + sub + ':');
+}
+async function qvRestore(env, rec) {   /* a few tables per pass, institutions last; the name cannot be registered while this runs (qvHeld) */
+  const db = env.DB, sub = rec.sub, cur = await db.prepare('SELECT created_at FROM institutions WHERE sub=?').bind(sub).first();
+  if (cur && cur.created_at !== rec.created) return;   /* the name now belongs to a newer account */
+  const sql = new Map(((await db.prepare("SELECT name,sql FROM sqlite_master WHERE type='table' AND name LIKE 'qva%'").all()).results || []).map((r) => [r.name, String(r.sql)]));
+  const list = QV_TABLES.filter(([t]) => sql.has(`qva${rec.ver}_${t}`)); if (!list.length) return;
+  const has = await db.prepare('SELECT ' + list.map(([t], i) => `EXISTS(SELECT 1 FROM qva${rec.ver}_${t} WHERE qv_aid=?1) AS t${i}`).join(',')).bind(rec.aid).first();
+  const full = list.filter((x, i) => has['t' + i]), part = full.slice(0, QV_PER_PASS), last = full.length <= QV_PER_PASS;
+  const st = [db.prepare("UPDATE qv_released SET state=?,at=? WHERE aid=?").bind(last ? 'restored' : 'restoring', Date.now(), rec.aid)];
+  for (const [t] of part) {
+    const a = `qva${rec.ver}_${t}`, def = sql.get(a), cols = def.slice(def.indexOf('(') + 1, def.lastIndexOf(')')).split(',').map((x) => x.trim().split(/\s+/)[0]).filter((x) => x !== 'qv_aid').join(',');
+    st.push(db.prepare(`INSERT OR IGNORE INTO ${t}(${cols}) SELECT ${cols} FROM ${a} WHERE qv_aid=?`).bind(rec.aid), db.prepare(`DELETE FROM ${a} WHERE qv_aid=?`).bind(rec.aid));
+  }
+  await db.batch(st);
+}
+const qvHeld = async (env, sub) => !!(await env.DB.prepare("SELECT 1 AS x FROM qv_released WHERE sub=? AND state='restoring'").bind(sub).first().catch(() => null));
+async function qvApply(rawEnv) {   /* carries out kick and restore orders; one institution per pass */
+  const c = QV.cmd; if (!c || QV.applying || !rawEnv.DB || Date.now() - QV.applied < 10000) return;
+  QV.applying = true; QV.applied = Date.now();
+  try {
+    const env = withKV(rawEnv); await migrate(env);
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS qv_released(aid TEXT PRIMARY KEY,sub TEXT NOT NULL,created TEXT,ver TEXT,at INTEGER,state TEXT)').run();
+    const orders = (c.institutions || []).filter((o) => SUBRX.test(String(o.externalId))), kicked = orders.filter((o) => o.status === 'kicked' && +o.kickedAt > 0);
+    for (let i = 0; i < kicked.length; i += 90) {
+      const part = kicked.slice(i, i + 90), rows = (await env.DB.prepare(`SELECT sub,created_at FROM institutions WHERE sub IN (${part.map(() => '?').join(',')})`).bind(...part.map((o) => o.externalId)).all()).results || [];
+      for (const r of rows) { const o = part.find((x) => x.externalId === r.sub); if (String(r.created_at) <= new Date(+o.kickedAt).toISOString()) { await qvArchive(env, r.sub, +o.kickedAt); return; } }
+    }
+    const recs = (await env.DB.prepare("SELECT aid,sub,created,ver,state FROM qv_released WHERE state<>'restored' ORDER BY at DESC LIMIT 200").all()).results || [], done = new Set();
+    for (const rec of recs) {
+      if (done.has(rec.sub)) continue; done.add(rec.sub);   /* only the latest removal of a name can be restored */
+      const o = orders.find((x) => x.externalId === rec.sub);
+      if (rec.state === 'restoring' || (o && o.status !== 'kicked')) { const cur = await env.DB.prepare('SELECT created_at FROM institutions WHERE sub=?').bind(rec.sub).first(); if (!cur || cur.created_at === rec.created) { await qvRestore(env, rec); return; } }
+    }
+  } catch (e) { console.error('[ClasSphera] QVMPXT order failed: ' + (e && e.message)); }
+  finally { QV.applying = false; }
+}
+
 async function qvFlush(env) {
   if (!qvOn(env)) return;
   if (QV.sec.length) { const events = QV.sec.splice(0, 25); try { await qvApi(env, 'security', { method: 'POST', body: JSON.stringify({ events }) }); } catch {} }
@@ -2122,6 +2213,7 @@ async function qvFlush(env) {
     QV.busy = true; QV.tel = Date.now();
     try { await qvApi(env, 'telemetry', { method: 'POST', body: JSON.stringify(await QV_COLLECT(env)) }); } catch {} finally { QV.busy = false; }
   }
+  if (QV.act.length) { const events = QV.act.splice(0, 25); try { await qvApi(env, 'activity', { method: 'POST', body: JSON.stringify({ events }) }); } catch {} }   /* after telemetry, so a new sign-up already exists there */
 }
 const qvCountry = (req) => (req.cf && (req.cf.country + (req.cf.city ? ', ' + req.cf.city : ''))) || req.headers.get('cf-ipcountry') || '';
 const QV_SQLI = /(\bunion\b[\s\S]{0,20}\bselect\b|\bor\b\s+1\s*=\s*1|';\s*--|\bdrop\s+table\b|\bsleep\s*\(|information_schema|\bxp_cmdshell\b|<script|\.\.\/\.\.\/|\/etc\/passwd)/i;
@@ -2134,6 +2226,10 @@ const QV_POPUP = `(()=>{try{var K="qv_seen",s=JSON.parse(localStorage.getItem(K)
 /* usable inside any route: returns a Response when the institution is banned / kicked / suspended / feature-locked, otherwise null */
 async function qvCheckOrg(env, externalId, feature) {
   const c = await qvOrders(env); const o = c && (c.institutions || []).find((x) => String(x.externalId) === String(externalId)); if (!o) return null;
+  if (o.status === 'kicked' && +o.kickedAt > 0) {   /* a kick applies to the account that existed then, never to a later one with the same name */
+    const r = await env.DB.prepare('SELECT created_at FROM institutions WHERE sub=?').bind(String(externalId)).first().catch(() => undefined);
+    if (r === null || (r && String(r.created_at) > new Date(+o.kickedAt).toISOString())) return null;
+  }
   const j = (m, s) => new Response(JSON.stringify({ error: m, by: 'QVMPXT Core High-Command' }), { status: s, headers: { 'content-type': 'application/json' } });
   if (o.status === 'banned' || o.status === 'kicked') return j('This account has been removed by QVMPXT High-Command.', 403);
   if (o.status === 'suspended') return j('This account is suspended. Contact QVMPXT.', 402);
@@ -2145,7 +2241,7 @@ const qvOrgState = async (env, id) => { const c = await qvOrders(env); return c 
 function qvBridge(app) {
   return {
     ...app,
-    async scheduled(ev, env, ctx) { if (app.scheduled) await app.scheduled(ev, env, ctx); ctx.waitUntil(qvFlush(env)); },
+    async scheduled(ev, env, ctx) { if (app.scheduled) await app.scheduled(ev, env, ctx); if (qvOn(env)) { await qvOrders(env, true); await qvApply(env); } ctx.waitUntil(qvFlush(env)); },
     async fetch(req, env, ctx) {
       if (!qvOn(env)) return app.fetch(req, env, ctx);
       const url = new URL(req.url), ip = req.headers.get('cf-connecting-ip') || '', co = qvCountry(req), c = await qvOrders(env);
@@ -2158,6 +2254,7 @@ function qvBridge(app) {
         if ((c.blockedIps || []).includes(ip)) return new Response('Blocked by QVMPXT Security', { status: 403 });
         if (c.project && c.project.lockdown) return new Response('<h1>Temporarily locked</h1><p>Under protection by QVMPXT Security. Please come back soon.</p>', { status: 503, headers: { 'content-type': 'text/html; charset=utf-8', 'retry-after': '600' } });
       }
+      if (c) ctx.waitUntil(qvApply(env));
       /* threat detection (report only, nothing is blocked here) */
       const probe = qvDecode(url.pathname + url.search).slice(0, 2000);
       if (QV_SQLI.test(probe)) qvReport(env, ip, 'sql_injection', req.method + ' ' + url.pathname + ' ' + url.search.slice(0, 120), 'critical', co);
