@@ -233,9 +233,9 @@ async function auth(C){
  if(C.sess!==undefined)return C.sess;
  const t=tokenOf(C),c=t?await verifyJWT(C.env,t):null;let ok=null;
  if(c&&(!C.tenant||c.sub===C.tenant)){const rv=await revokedAt(C.env,c.sub,c.ph||'');if(!(rv&&c.iat<rv))ok={...c,token:t}}
- C.sess=ok;return ok}
+ if(ok)await qvGuard(C,ok.sub);C.sess=ok;return ok}
 async function need(C,roles){const s=await auth(C);if(!s)throw new Err(401,'invalid session');if(roles&&!roles.includes(s.role))throw new Err(403,'Your role cannot do this');return s}
-async function issue(C,u,fp){const now=nowS(),exp=now+28800,token=await signJWT(C.env,{sub:u.sub,ph:u.ph,role:u.role,fp:String(fp||'').slice(0,64),iat:now,exp,v:APP_V});return{token,exp,cookie:`cs_s=${token}; Path=/api; Max-Age=28800; HttpOnly; Secure; SameSite=Strict`}}
+async function issue(C,u,fp){await qvGuard(C,u.sub);const now=nowS(),exp=now+28800,token=await signJWT(C.env,{sub:u.sub,ph:u.ph,role:u.role,fp:String(fp||'').slice(0,64),iat:now,exp,v:APP_V});return{token,exp,cookie:`cs_s=${token}; Path=/api; Max-Age=28800; HttpOnly; Secure; SameSite=Strict`}}
 const sessResp=(t,o)=>J({...o,token:t.token,exp:t.exp},200,{'set-cookie':t.cookie});
 async function trustDevice(env,sub,uid,fp,ip){const t=iso();
  await env.DB.batch([sq(env,'INSERT INTO trusted(sub,uid,fp,first_seen,last_seen) VALUES(?,?,?,?,?) ON CONFLICT(sub,uid,fp) DO UPDATE SET last_seen=excluded.last_seen',sub,uid,fp,t,t),
@@ -329,6 +329,7 @@ const NO_DELETE=new Set(['users','inst','led','id','created','students','staff',
 const ROLE_ALLOW={Accountant:new Set(['led','th','xm']),Guardian:new Set(['th']),Supervisor:new Set(['th','xm','sub'])};
 function canWrite(role,k){if(k==='id'||k==='created')return false;if(role==='Admin')return true;if(ROLE_ALLOW[role])return ROLE_ALLOW[role].has(k);if(role==='Teacher')return!ADMIN_ONLY.has(k)&&k!=='led'&&k!=='staff';return false}
 async function confirmedPlan(env,sub){
+ {const v=await qvVip(env,sub);if(v)return v}
  const r=await sq(env,"SELECT id,item,gateway,at FROM payments WHERE sub=? AND status='paid' AND item LIKE '%plan%' ORDER BY at DESC LIMIT 1",sub).first();if(!r)return null;
  const until=new Date(r.at).getTime()+(/annual/i.test(r.item)?366:31)*864e5;if(until<Date.now())return null;
  return{name:r.item,gateway:r.gateway,status:'paid',ref:r.id,until:new Date(until).toISOString()}}
@@ -519,7 +520,7 @@ async function wsSave(C){
  if(P.inst!==undefined&&(!isO(P.inst)||str(P.inst.name,120).length<2))throw new Err(400,'Institution name is required');
  const pn=[];if(P.th!==undefined)P.th=await thMerge(env,s.sub,P.th,s.ph,s.role,pn);
  if(P.plan!==undefined){const cp=await confirmedPlan(env,s.sub);P.plan=cp||(isO(P.plan)?{name:str(P.plan.name,60),gateway:str(P.plan.gateway,30),status:'pending'}:null)}
- if(Array.isArray(P.students)&&P.students.length>100){const cp=await confirmedPlan(env,s.sub),lim=planStuLimit(cp&&cp.name); /* adding students past the plan limit is refused; existing data may still be saved, edited or reduced */
+ if(Array.isArray(P.students)&&P.students.length>100){const cp=await confirmedPlan(env,s.sub),lim=cp&&cp.sl>0?cp.sl:planStuLimit(cp&&cp.name); /* adding students past the plan limit is refused; existing data may still be saved, edited or reduced */
   if(P.students.length>lim){const old=await getJson(env,s.sub,'students');if(P.students.length>(Array.isArray(old)?old.length:0))throw new Err(403,'Plan limit reached ('+lim+' students). Upgrade your plan to add more students.',{code:'plan_limit',limit:lim})}}
  const S2={};for(const[k,v]of Object.entries(P)){const t=JSON.stringify(v===undefined?null:v);if(t.length>PART_MAX)throw new Err(413,`Section ${k} is too large`);S2[k]=t}
  const oldUsers=P.users!==undefined?await getJson(env,s.sub,'users'):null;
@@ -923,7 +924,7 @@ async function gLogin(C){ /* the Secret PIN is unique to one student across ever
  const salt=s?(who==='student'?s.ss:s.gs):'0'.repeat(16),want=s?(who==='student'?s.sh:s.gh):'0'.repeat(64);
  const okPin=!!s&&FPRX.test(want)&&eq(await sha(pin+':'+salt),want),okWho=!!s&&(who==='student'?s.sid===sid:(s.ph.length>=7&&s.ph===ph));
  if(!(okPin&&okWho)){await fail(env,ip,'portal login '+who);throw new Err(401,who==='student'?'Details did not match. Check the admission ID and Secret PIN.':'Details did not match. Check the registered mobile number and Secret PIN.')}
- const token=rnd(24);await env.KV.put('gt:'+token,JSON.stringify({sub:s.sub,sid:s.sid,who}),{expirationTtl:43200});
+ await qvGuard(C,s.sub,'parent_portal');const token=rnd(24);await env.KV.put('gt:'+token,JSON.stringify({sub:s.sub,sid:s.sid,who}),{expirationTtl:43200});
  let d={};try{d=JSON.parse(s.d)}catch{}return J({token,who,sub:s.sub,d:proj(d,who)})}
 async function gData(C){
  const t=JSON.parse(await C.env.KV.get('gt:'+String(C.b.token||'').slice(0,60))||'null');if(!t)throw new Err(401,'expired');
@@ -1384,8 +1385,9 @@ const aiLang=(b,xs)=>{const l=String(b&&b.lang||'').toLowerCase().slice(0,2);ret
 async function aiRefund(env,key,ttl){try{const k=key+':'+Math.floor(Date.now()/(ttl*1000)),c=+(await env.KV.get(k))||0;if(c>0)await env.KV.put(k,String(c-1),{expirationTtl:Math.max(60,ttl*2)})}catch{}}
 async function aiRun(C,s,system,prompt,max,o){
  o=o||{};const{env}=C;if(!env.AI)throw new Err(503,'AI not configured');
+ await qvGuard(C,s.sub,'ai_generation');
  if(hitMem('ai:'+C.ip,30,3600000))throw new Err(429,'rate limited');
- const cp=await confirmedPlan(env,s.sub).catch(()=>null),pn=cp&&cp.name||'',paid=planTierOf(pn)>0,lim=PLAN_AI[planTierOf(pn)],
+ const cp=await confirmedPlan(env,s.sub).catch(()=>null),pn=cp&&cp.name||'',paid=planTierOf(pn)>0,lim=cp&&cp.al>0?cp.al:PLAN_AI[planTierOf(pn)],
   model=paid?(env.AI_MODEL_PAID||AI_PRO):(env.AI_MODEL_FREE||AI_FAST),ck='aic:'+s.sub+':'+(paid?'p':'f')+':'+await sha(system+'\n'+prompt+'\n'+max);
  if(!o.fresh){try{const c=await env.KV.get(ck);if(c)return J({text:c,cached:true})}catch{}} /* repeated request: served from cache, no AI call and no quota used */
  if(await spend(env,'ai:'+s.sub,1,+env.AI_DAILY_CAP||300,86400))throw new Err(429,'rate limited');
@@ -1652,6 +1654,7 @@ async function api(req,env,ctx,u,ip,tenant){
    if(maj&&maj!==+API_SCHEMA.split('.')[0])bg(C,sysAlert(env,'API_SCHEMA_MISMATCH',`client ${cv} · server ${API_SCHEMA} · ${p}`,{key:cv+'|'+API_SCHEMA,ttl:21600,ip}));
    if(maj&&maj<MIN_CLIENT_MAJOR&&MUTATING.has(p))return J({error:'Please refresh the app to continue.',code:'client_outdated'},426)}
   await migrate(env);
+  {const qb=await qvScope(C);if(qb)return qb}
   const res=await h(C),dur=Date.now()-t0;
   if(dur>(+env.SLOW_MS||4000))bg(C,sysAlert(env,'PERF_SLOW',`${p} took ${dur} ms`,{key:p,ttl:1800,ip}));
   return res
@@ -2168,6 +2171,31 @@ function qvBridge(app) {
       return res;
     },
   };
+}
+
+/* ---- institution-level orders (ban / kick / suspend, feature locks, VIP) ----
+   Feature keys follow the QVMPXT panel: ai_generation (every AI route) and parent_portal (guardian/student sign-in and /api/g/*).
+   bulk_import, reports, custom_domain, api_access and mobile_app have no server route in this worker, so locking them has no effect here. */
+async function qvGuard(C, sub, feature) {      /* throws when the institution is banned / kicked / suspended / feature-locked; does nothing while the bridge is off */
+  if (!sub || !qvOn(C.env)) return;
+  const r = await qvCheckOrg(C.env, sub, feature); if (!r) return;
+  let m = 'Blocked by QVMPXT High-Command'; try { m = (await r.json()).error || m; } catch {}
+  throw new Err(r.status, m, { code: 'qvmpxt' });
+}
+const qvAny = () => !!(QV.cmd && (QV.cmd.institutions || []).some((o) => ['banned', 'kicked', 'suspended'].includes(o.status) || (o.lockedFeatures || []).length));
+async function qvScope(C) {                    /* one check for every POST: institution from its sub-domain, from the sub in the body (sign-in), or from a guardian/student token */
+  const env = C.env; if (!qvOn(env)) return null; await qvOrders(env);
+  let sub = C.tenant || ''; if (!sub && typeof C.b.sub === 'string') sub = C.b.sub.slice(0, 40).toLowerCase();
+  const tk = C.b.token;
+  if (!sub && typeof tk === 'string' && /^[0-9a-f]{48}$/.test(tk) && qvAny()) { try { const t = JSON.parse((await env.KV.get('gt:' + tk)) || 'null'); if (t && t.sub) sub = t.sub; } catch {} }
+  if (!sub) return null;
+  return qvCheckOrg(env, sub, C.path.startsWith('/api/g/') ? 'parent_portal' : '');
+}
+async function qvVip(env, sub) {               /* an active VIP gets the plan the founder set (a paid plan name), otherwise Sovereign; student / AI limits only if the founder set them */
+  if (!qvOn(env)) return null;
+  const o = await qvOrgState(env, sub); if (!o || !o.vip || ['banned', 'kicked', 'suspended'].includes(o.status)) return null;
+  let until = '2099-12-31T00:00:00.000Z'; if (o.vipUntil && o.vipUntil !== 'lifetime') { const t = new Date(o.vipUntil).getTime(); if (isFinite(t)) until = new Date(t).toISOString(); }
+  return { name: o.plan && planTierOf(o.plan) > 0 ? o.plan : 'Sovereign', gateway: 'QVMPXT', status: 'paid', ref: 'qvmpxt-vip', until, sl: +o.studentLimit > 0 ? +o.studentLimit : 0, al: +o.aiLimit > 0 ? +o.aiLimit : 0 };
 }
 
 export default qvBridge(csApp);
