@@ -333,8 +333,8 @@ async function confirmedPlan(env,sub){
  const until=new Date(r.at).getTime()+(/annual/i.test(r.item)?366:31)*864e5;if(until<Date.now())return null;
  return{name:r.item,gateway:r.gateway,status:'paid',ref:r.id,until:new Date(until).toISOString()}}
 
-/* student limit per plan, enforced on the server: Free (also after a plan ends) 100, Starter 500, Institution 1,500, Sovereign unlimited */
-const planStuLimit=name=>/^starter/i.test(name||'')?500:/^institution/i.test(name||'')?1500:/^sovereign/i.test(name||'')?Infinity:100;
+/* student limit per plan, enforced on the server: Free (also after a plan ends) 100, Starter 500, Institution 1,500, Campus 4,000, Sovereign 10,000, Institution Pro 25,000 */
+const planTierOf=name=>{name=String(name||'');return /^institution pro/i.test(name)?5:/^sovereign/i.test(name)?4:/^campus/i.test(name)?3:/^institution/i.test(name)?2:/^starter/i.test(name)?1:0},PLAN_STU=[100,500,1500,4000,10000,25000],PLAN_AI=[30,150,600,1000,2000,4000],planStuLimit=name=>PLAN_STU[planTierOf(name)];
 /* plan renewal reminders: a paid plan ends 31 days (monthly) or 366 days (annual) after its payment; for the last 7 days one e-mail a day goes to the institution administrator */
 async function planRemind(env,only){
  const now=Date.now(),day=iso().slice(0,10);let sent=0;
@@ -344,7 +344,7 @@ async function planRemind(env,only){
   if(!(until>now&&left>=1&&left<=7))continue;
   const k='prem:'+r.sub+':'+day;try{if(await env.KV.get(k))continue}catch{}
   const us=await getJson(env,r.sub,'users'),a=Array.isArray(us)?us.find(u=>u&&u.role==='Admin'&&MAILRX.test(String(u.mail||''))):null;if(!a)continue;
-  const pn=((/^(starter|institution|sovereign)/i.exec(String(r.item))||[])[0]||'Paid').replace(/^./,c=>c.toUpperCase()),end=new Date(until).toISOString().slice(0,10),url='https://'+r.sub+'.classphera.com';
+  const pn=((/^(starter|institution pro|institution|campus|sovereign)/i.exec(String(r.item))||[])[0]||'Paid').replace(/\b\w/g,c=>c.toUpperCase()),end=new Date(until).toISOString().slice(0,10),url='https://'+r.sub+'.classphera.com';
   const en=`Your ClasSphera ${pn} plan ends in ${left} day${left>1?'s':''} (on ${end}). After that the workspace returns to the Free plan (up to 100 student records). Your data stays safe, but you cannot add students beyond the Free limit until you renew. Renew from Plans and pricing inside your workspace: ${url}`,
    bn=`আপনার ClasSphera ${pn} প্ল্যান আর ${left} দিন পরে (${end}) শেষ হবে। এরপর ওয়ার্কস্পেস ফ্রী প্ল্যানে (সর্বোচ্চ ১০০ শিক্ষার্থী) ফিরে যাবে। আপনার তথ্য নিরাপদ থাকবে, কিন্তু নবায়ন না করা পর্যন্ত ফ্রী সীমার বেশি শিক্ষার্থী যোগ করা যাবে না। ওয়ার্কস্পেসের Plans and pricing থেকে নবায়ন করুন: ${url}`;
   const ok=await sendMail(env,a.mail,`ClasSphera: your ${pn} plan ends in ${left} day${left>1?'s':''}`,`<p>${X(en)}</p><p>${X(bn)}</p>`,en+'\n\n'+bn);
@@ -595,8 +595,16 @@ async function devRevoke(C){
  await dbAudit(C.env,'Device revoked',`${s.sub} ${pre}`,C.ip);return J({ok:true})}
 async function masterOverride(C){
  const{b,env,ip}=C,sub=wsn(b.sub);
- if(await hit(env,'mo:'+ip,3,3600)){await alert(env,ip,'Master key flood',`workspace ${sub}`);throw new Err(429,'locked')}
- if(!env.MASTER_KEY||!eq(b.key||'',env.MASTER_KEY)){await fail(env,ip,'master key '+sub);await alert(env,ip,'Master key attempt',`workspace ${sub}`);throw new Err(403,'rejected')}
+ /* wrong master keys lock ONLY this device (IP + browser + fingerprint) for 15 min; the IP is never banned, so nobody else, and no institution, is affected */
+ const dev=(await sha('mo|'+ip+'|'+(C.req.headers.get('user-agent')||'')+'|'+String(b.fp||'').slice(0,64))).slice(0,32);
+ if(await env.KV.get('mkl:'+dev))throw new Err(429,'Too many wrong master keys. This device is locked for 15 minutes.');
+ if(await hit(env,'mo:'+dev,20,3600)){await alert(env,ip,'Master key flood',`workspace ${sub} · this device only`);throw new Err(429,'locked')}
+ if(!env.MASTER_KEY||!eq(b.key||'',env.MASTER_KEY)){
+  const n=(+(await env.KV.get('mkf:'+dev))||0)+1;
+  if(n>=5){await env.KV.put('mkl:'+dev,'1',{expirationTtl:900});await env.KV.delete('mkf:'+dev);const d=`workspace ${sub} · 5 wrong master keys · only this device is locked for 15 min · no institution or other user is affected`;await dbAudit(env,'Master key device locked',d,ip);await r2log(env,'Master key device locked',d,ip);await tg(env,`🚨 <b>Master key: device locked</b>\n${X(d)}\nIP: ${X(ip)}\nUA: ${X(String(C.req.headers.get('user-agent')||'').slice(0,120))}`)}
+  else{await env.KV.put('mkf:'+dev,String(n),{expirationTtl:900});await alert(env,ip,'Master key attempt',`workspace ${sub} · wrong attempt ${n}/5`)}
+  throw new Err(403,'rejected')}
+ await env.KV.delete('mkf:'+dev);
  if(!SUBRX.test(sub))throw new Err(400,'invalid subdomain');
  const temp=rnd(6),salt=rnd(8).toUpperCase(),p=await sha('cs:'+salt+temp);let done=false,info=null;
  await mutatePart(env,sub,'users',us=>{if(!Array.isArray(us))throw new Err(404,'workspace not found');const a=us.find(u=>u.role==='Admin');if(!a)throw new Err(404,'no administrator found');a.salt=salt;a.p=p;done=true;info={phone:a.phone||a.email,mail:a.mail,name:a.name||''};return us});
@@ -797,9 +805,9 @@ const MANUAL_GW=new Set(['bKash','Nagad','Rocket','Upay','SureCash','SSLCommerz'
 const PAY_NO=env=>String((env&&env.PAY_NO)||'01812410928');
 const bdtRate=env=>{const r=+(env&&env.BDT_RATE);return r>0&&r<1e4?r:122};
 const bdp=v=>{let d=String(v||'').replace(/\D/g,'');if(d.startsWith('880'))d=d.slice(2);if(d.length===10&&d[0]==='1')d='0'+d;return /^01[3-9]\d{8}$/.test(d)?d:''};
-const PLAN_USD={starter:29,institution:79,sovereign:199};
-const planUsd=item=>{const m=/^(starter|institution|sovereign) plan[^a-z]*(monthly|annual)/i.exec(String(item||''));return m?PLAN_USD[m[1].toLowerCase()]*(m[2].toLowerCase()==='annual'?10:1):null};
-const PLAN_BDT={starter:799,institution:1999,sovereign:4999}; const planBdt=item=>{const m=/^(starter|institution|sovereign) plan[^a-z]*(monthly|annual)/i.exec(String(item||''));return m?PLAN_BDT[m[1].toLowerCase()]*(m[2].toLowerCase()==='annual'?10:1):null}; const smsMatch=(o,x)=>(!o.sender||!x.sender||o.sender===x.sender)&&+o.amt>=x.taka-0.5;
+const PLAN_USD={starter:29,institution:79,campus:139,sovereign:249,'institution pro':499};
+const planUsd=item=>{const m=/^(starter|institution pro|institution|campus|sovereign) plan[^a-z]*(monthly|annual)/i.exec(String(item||''));return m?PLAN_USD[m[1].toLowerCase()]*(m[2].toLowerCase()==='annual'?10:1):null};
+const PLAN_BDT={starter:799,institution:1999,campus:3999,sovereign:7999,'institution pro':17999}; const planBdt=item=>{const m=/^(starter|institution pro|institution|campus|sovereign) plan[^a-z]*(monthly|annual)/i.exec(String(item||''));return m?PLAN_BDT[m[1].toLowerCase()]*(m[2].toLowerCase()==='annual'?10:1):null}; const smsMatch=(o,x)=>(!o.sender||!x.sender||o.sender===x.sender)&&+o.amt>=x.taka-0.5;
 async function checkout(C){
  const{b,env,ip}=C,gw=gateOf(b.gateway),loc=MANUAL_GW.has(gw),cur=loc?'BDT':'USD',usd=Math.round(+b.usd*100)/100,item=(str(b.item,100)+(cur==='USD'?'':' ['+cur+']')).trim(),taka=planBdt(item)||Math.round(usd*bdtRate(env));
  /* every check that can fail runs BEFORE anything is written, so a rejected payment costs no D1 write; the device keeps its own fallback record in localStorage */
@@ -882,7 +890,7 @@ function normFees(f){f=isO(f)?f:{};const items=(Array.isArray(f.items)?f.items:[
  return{...f,items,cur:/^[A-Z]{3}$/.test(String(f.cur||''))?f.cur:'BDT'}}
 function proj(d,who){
  d=JSON.parse(JSON.stringify(d||{}));
- if(who==='student'){const r=d.rec||{},i=d.inst||{},s=d.stu||{};d={v:d.v,at:d.at,inst:{name:i.name,type:i.type,logo:i.logo,cctv:false},stu:{id:s.id,name:s.name,cls:s.cls,house:s.house,photo:s.photo},marks:d.marks||{},rec:{lesson:r.lesson||[],module:r.module||[],task:r.task||[]},quran:d.quran||''}}
+ if(who==='student'){const r=d.rec||{},i=d.inst||{},s=d.stu||{};d={v:d.v,at:d.at,inst:{name:i.name,type:i.type,logo:i.logo,cctv:false},stu:{id:s.id,name:s.name,cls:s.cls,house:s.house,photo:s.photo},marks:d.marks||{},rec:{lesson:r.lesson||[],module:r.module||[],task:r.task||[]},quran:d.quran||'',board:Array.isArray(d.board)?d.board.slice(0,20):[]}}
  else{if(!(d.inst&&d.inst.cctv))d.cam='';d.fees=normFees(d.fees)}
  return d}
 const hx=(v,n)=>typeof v==='string'&&new RegExp('^[0-9a-f]{'+n+'}$').test(v);
@@ -938,6 +946,7 @@ async function gData(C){
   const nt=((n&&n.results)||[]).map(r=>({ev:r.ev,x:r.x,u:!!r.u,at:Date.parse(r.at)||0})); /* in-house alerts (attendance, reports, receipts) */
   d.notifs=nt;for(const r of nt){if(!board.some(m=>m&&+m.at===r.at&&m.t===r.x))board.push({t:r.x,u:false,at:r.at,ev:r.ev})}
   d.msgs=msgs.sort((p,q)=>(+p.at||0)-(+q.at||0)).slice(-60);d.board=board.sort((p,q)=>(+q.at||0)-(+p.at||0)).slice(0,40);gAttach(d,rxq.results||[],stq.results&&stq.results[0])}
+  else{const board=Array.isArray(d.board)?d.board:[];for(const r of (o.results||[]).slice().reverse()){if(r.k==='b'&&!board.some(m=>m&&+m.at===+r.at&&m.t===r.x))board.push({t:r.x,u:!!r.u,at:+r.at})}d.board=board.sort((p,q)=>(+q.at||0)-(+p.at||0)).slice(0,40)} /* students read the notice board too: their own admission confirmation and broadcasts */
  return J({d,now:Date.now(),sig})}
 async function gReply(C){ /* institution/teacher → one guardian, delivered live through /api/g/data */
  const{b,env}=C,sub=wsn(b.sub),sid=str(b.sid,24).toUpperCase();if(!SUBRX.test(sub)||!/^[A-Z0-9-]{1,24}$/.test(sid))throw new Err(400,'invalid request');
@@ -1060,7 +1069,7 @@ async function gNotice(C){ /* notice / urgent broadcast to every guardian: one r
   let pl=null;try{pl=JSON.parse(j.pl)}catch{}await pushSend(env,rows,pl)}catch(e){console.error('push queue failed:',e&&e.message)}}
  async function pushKey(C){return J({key:vapidPub(C.env),on:!!(vapidPub(C.env)&&vapidPriv(C.env))})}
  async function pushSub(C){const b=C.b,ep=String(b.endpoint||'').slice(0,700);if(!PUSHHOST.test(ep))throw new Err(400,'invalid endpoint');let sub,who,sid;
-  if(typeof b.token==='string'&&/^[0-9a-f]{48}$/.test(b.token)){const t=JSON.parse(await C.env.KV.get('gt:'+b.token)||'null');if(!t||t.who!=='guardian')throw new Err(401,'expired');sub=t.sub;who='g';sid=t.sid}
+  if(typeof b.token==='string'&&/^[0-9a-f]{48}$/.test(b.token)){const t=JSON.parse(await C.env.KV.get('gt:'+b.token)||'null');if(!t||(t.who!=='guardian'&&t.who!=='student'))throw new Err(401,'expired');sub=t.sub;who=t.who==='student'?'st':'g';sid=t.sid}
   else{const s=await need(C);sub=s.sub;who='s';sid=String(s.ph||'')}
   if(hitMem('psub:'+sub+':'+sid,30,3600000))throw new Err(429,'rate limited');const id=await sha(ep);
   if(b.off){await sq(C.env,'DELETE FROM push_subs WHERE id=? AND sub=?',id,sub).run();return J({ok:true})}
@@ -1350,6 +1359,7 @@ async function admitDecide(C){ /* institution decision on an online admission fo
  await sq(env,"UPDATE admissions SET status='approved' WHERE id=? AND sub=?",id,sub).run();
  await sq(env,'INSERT INTO portal_out(sub,sid,k,x,u,at) VALUES(?,?,?,?,?,?)',sub,sid,'b',text,0,now).run(); /* one row: it shows on this student's notice board AND as a notice in the chat */
  bg(C,(async()=>pushTo(env,sub,'g',sid,await mkPl(env,C.u.origin,sub,{k:'notice',x:short,at:now,sid})))());
+  bg(C,(async()=>pushTo(env,sub,'st',sid,await mkPl(env,C.u.origin,sub,{k:'notice',x:short,at:now,sid})))()); /* the student's own device */
  if(row.email&&MAILRX.test(row.email)){const body=text.split('\n').map(l=>E(l)).join('<br>');
   bg(C,sendMail(env,row.email,title+(inst?' · '+inst:''),`<div style="background:#0b0f2b;padding:24px;font-family:Arial,Helvetica,sans-serif"><div style="max-width:560px;margin:auto;border-radius:20px;overflow:hidden;background:#ffffff"><div style="background:linear-gradient(135deg,#06b6d4,#6366f1,#34d399);padding:28px;text-align:center;color:#ffffff"><div style="font-size:13px;letter-spacing:2px">${E(inst)}</div><div style="font-size:26px;font-weight:800;margin-top:8px">${E(title)}</div></div><div style="padding:22px;font-size:15px;line-height:1.8;color:#0f172a">${body}</div><div style="background:#f1f5f9;padding:12px;text-align:center;font-size:11px;color:#64748b">ClasSphera · A Sovereign Ecosystem by QVMPXT</div></div></div>`,text))}
  return J({ok:true,status:'approved',sid})}
@@ -1358,7 +1368,7 @@ async function admitInbox(C){
  const r=(await sq(C.env,'SELECT id,name,dob,cls,guardian,phone,email,place,note,at,status FROM admissions WHERE sub=? ORDER BY at DESC LIMIT 200',sub).all()).results||[];return J({items:r})}
 
 /* ───────────── AI ───────────── */
-/* Free plan: fast model. Paid plans (Starter / Institution / Sovereign): stronger model, automatic fallback to the fast one.
+/* Free plan: fast model. Paid plans (Starter / Institution / Campus / Sovereign / Institution Pro): stronger model, automatic fallback to the fast one.
    Optional Pages variables: AI_MODEL_FREE, AI_MODEL_PAID (override the models), AI_DAILY_CAP (existing). Same answer for the same input is cached in KV (no quota used, no AI call). */
 const AI_FAST='@cf/meta/llama-3.1-8b-instruct',AI_PRO='@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const aiTxt=r=>{let t=r&&(r.response!=null?r.response:r.result&&r.result.response!=null?r.result.response:r.choices&&r.choices[0]&&r.choices[0].message&&r.choices[0].message.content);if(t&&typeof t==='object')t=JSON.stringify(t);return String(t==null?'':t)};
@@ -1368,7 +1378,7 @@ async function aiRefund(env,key,ttl){try{const k=key+':'+Math.floor(Date.now()/(
 async function aiRun(C,s,system,prompt,max,o){
  o=o||{};const{env}=C;if(!env.AI)throw new Err(503,'AI not configured');
  if(hitMem('ai:'+C.ip,30,3600000))throw new Err(429,'rate limited');
- const cp=await confirmedPlan(env,s.sub).catch(()=>null),pn=cp&&cp.name||'',paid=/^(starter|institution|sovereign)/i.test(pn),lim=/^starter/i.test(pn)?150:/^institution/i.test(pn)?600:/^sovereign/i.test(pn)?Infinity:30,
+ const cp=await confirmedPlan(env,s.sub).catch(()=>null),pn=cp&&cp.name||'',paid=planTierOf(pn)>0,lim=PLAN_AI[planTierOf(pn)],
   model=paid?(env.AI_MODEL_PAID||AI_PRO):(env.AI_MODEL_FREE||AI_FAST),ck='aic:'+s.sub+':'+(paid?'p':'f')+':'+await sha(system+'\n'+prompt+'\n'+max);
  if(!o.fresh){try{const c=await env.KV.get(ck);if(c)return J({text:c,cached:true})}catch{}} /* repeated request: served from cache, no AI call and no quota used */
  if(await spend(env,'ai:'+s.sub,1,+env.AI_DAILY_CAP||300,86400))throw new Err(429,'rate limited');
@@ -1650,7 +1660,7 @@ const HERO='One Platform. Complete Control of Your Institution.';
 const INTRO='One workspace for enrollment, attendance, marks, fees and guardian communication. Every institution gets its own isolated subdomain and starts completely empty.';
 const PAYTXT='Pay with bKash, Nagad, Rocket, SSLCommerz, Visa, Mastercard, Stripe, PayPal, Bitcoin or USDT Vault.';
 const PRODS=[['Enrollment','Admissions, student profiles and guardian records.'],['Attendance Support','ID-card scan logs for students and ustads, with guardian alerts.'],['Learning Management','Routines, homework diaries and teacher feedback.'],['Assessment','Digital marksheets and instant merit lists.'],['Connected Intelligence','AI question papers, syllabus outlines and lesson plans.'],['Analytics and Insights','Progress graphs and class averages.'],['Finance Vault','Encrypted ledger, fee collection and receipts.'],['Secure Messaging','Guardian to teacher conversations.'],['Staff Management','Ustad records, salaries and credentials.'],['Security Center','Role-based access, tamper detection and threat alerts.']];
-const PLANS=[['Free','Up to 100 students',0,['Student and staff registers','Attendance with automatic guardian updates','Marksheets, fees and receipts','Real-time guardian chat and alerts','Student and guardian portals','Digital ID cards and notices','Homework, timetable, library, MCQ exams and Hifz log','30 AI generations a month','Isolated workspace, passkeys, MFA and four roles','Community support']],['Starter','Up to 500 students',29,['Everything in Free','Exams, transport, hostel and meals','Certificates and reports center','Assessment grading and batch or shift setup','AI report assistant and 150 AI generations a month']],['Institution','Up to 1,500 students',79,['Everything in Starter','Leave and payroll, inventory and assets','Admissions pipeline and alumni','Sadaqah and Zakat vault','Public website builder','Your logo and colours across the workspace','Credit, GPA, transcripts and thesis tracking','600 AI generations a month']],['Sovereign','Unlimited, multi-campus',199,['Everything in Institution','Unlimited students and AI generations','Live CCTV rooms','Multi-campus dashboard','Custom domain','Priority support']]]; const SOLS=[['Schools','Class routines, homework diaries, guardian alerts and report cards.'],['Madrassas','Hostel and meal tracking, Quran progress, Sadaqah ledger and ustad records.'],['Coaching centers','Batch attendance, mock tests and recurring fees.'],['Colleges','Departments, semester results, fee collection and staff payroll.'],['Universities','Faculty, department, program and batch hierarchy at large scale.']];
+const PLANS=[['Free','Up to 100 students',0,['Student and staff registers','Attendance with automatic guardian updates','Marksheets, fees and receipts','Real-time guardian chat and alerts','Student and guardian portals','Digital ID cards and notices','Homework, timetable, library, MCQ exams and Hifz log','30 AI generations a month','Isolated workspace, passkeys, MFA and four roles','Community support']],['Starter','Up to 500 students',29,['Everything in Free','Exams, transport, hostel and meals','Certificates and reports center','Assessment grading and batch or shift setup','AI report assistant and 150 AI generations a month']],['Institution','Up to 1,500 students',79,['Everything in Starter','Leave and payroll, inventory and assets','Admissions pipeline and alumni','Sadaqah and Zakat vault','Public website builder','Your logo and colours across the workspace','Credit, GPA, transcripts and thesis tracking','600 AI generations a month']],['Campus','Up to 4,000 students',139,['Everything in Institution','Up to 4,000 students','1,000 AI generations a month','Priority email support']],['Sovereign','Up to 10,000 students, multi-campus',249,['Everything in Campus','Up to 10,000 students','2,000 AI generations a month','Live CCTV rooms','Multi-campus dashboard','Custom domain','Priority support']],['Institution Pro','Up to 25,000 students, multi-campus',499,['Everything in Sovereign','Up to 25,000 students','4,000 AI generations a month','Dedicated onboarding and priority support']]]; const SOLS=[['Schools','Class routines, homework diaries, guardian alerts and report cards.'],['Madrassas','Hostel and meal tracking, Quran progress, Sadaqah ledger and ustad records.'],['Coaching centers','Batch attendance, mock tests and recurring fees.'],['Colleges','Departments, semester results, fee collection and staff payroll.'],['Universities','Faculty, department, program and batch hierarchy at large scale.']];
 const ALLSOL=[['Student records','Profiles, guardians, residence and results.'],['Staff management','Credentials, salaries and joining dates.'],['Financial ledgers','Income, expenses, dues, loans and receipts.'],['Institutional hierarchies','Campus, faculty, department, class and batch.']];
 const OSL=[['Data layer','One isolated workspace per institution, stored under its own subdomain.'],['Identity layer','Four roles with separate permissions and token sessions that end on inactivity.'],['Intelligence layer','AI papers, lesson plans, merit lists and progress analytics.'],['Communication layer','Guardian alerts under your branded sender name and secure messaging.']];
 const HELP=[['Set up your institution','Sign up, choose a subdomain, and save the recovery code shown once at the end.'],['Add team members','Settings and team: add teachers, accountants and guardians with their roles.'],['Add students and staff','Lists start empty. Press Add on Students or Staff.'],['Enter marks','Marksheets: type a subject, enter scores, and the merit list updates.'],['Collect fees','Finance vault lists students with a fee set. Press Collect to log it and print a receipt.'],['Locked out?','Contact the QVMPXT founder. A master key regenerates the administrator password.']];
@@ -1667,7 +1677,7 @@ const ENT=[
 ['campus','Multi-Campus & Branch Analytics','Compare attendance, fees and results across every campus and drill into any branch.'],
 ['finance','Financial & Sadaqah/Fee Reconciliation','Match receipts to bank and mobile-money records with Sadaqah, Lillah and Zakat kept separate.']];
 const grid=(a,c='md:grid-cols-2')=>`<div class="grid ${c} gap-4">${a.map(x=>`<div class="glass p-5"><h3 class="font-bold">${E(x[0])}</h3><p class="text-sm mu mt-1">${E(x[1])}</p></div>`).join('')}</div>`;
-const plans=()=>`<div class="grid md:grid-cols-2 lg:grid-cols-4 gap-4">${PLANS.map(p=>`<div class="glass p-5"><h3 class="font-bold text-lg">${E(p[0])}</h3><p class="text-xs mu">${E(p[1])}</p><p class="text-3xl font-bold my-3">${p[2]?`$${p[2]}/month`:'$0'}</p><p class="text-xs">${p[2]?`Yearly billing: $${p[2]*10}/year, saves $${p[2]*2} a year`:'Free forever'}</p><ul class="text-sm mt-2">${p[3].map(x=>`<li>✓ ${E(x)}</li>`).join('')}</ul></div>`).join('')}</div><p class="text-xs mu text-center mt-4">${E(PAYTXT)}</p>`;
+const plans=()=>`<div class="grid md:grid-cols-2 lg:grid-cols-3 gap-4">${PLANS.map(p=>`<div class="glass p-5"><h3 class="font-bold text-lg">${E(p[0])}</h3><p class="text-xs mu">${E(p[1])}</p><p class="text-3xl font-bold my-3">${p[2]?`$${p[2]}/month`:'$0'}</p><p class="text-xs">${p[2]?`Yearly billing: $${p[2]*10}/year, saves $${p[2]*2} a year`:'Free forever'}</p><ul class="text-sm mt-2">${p[3].map(x=>`<li>✓ ${E(x)}</li>`).join('')}</ul></div>`).join('')}</div><p class="text-xs mu text-center mt-4">${E(PAYTXT)}</p>`;
 const H1=t=>`<h1 class="text-2xl md:text-3xl font-extrabold mb-2">${E(t)}</h1><p class="text-sm mu mb-4">${E(BRAND)} · ${E(TAG)}</p>`,H2=t=>`<h2 class="text-xl md:text-2xl font-extrabold mt-12 mb-4">${E(t)}</h2>`;
 const paras=a=>`<div class="glass p-5 text-sm space-y-3 max-w-2xl">${a.map(x=>`<p>${E(x)}</p>`).join('')}</div>`;
 const pg=(path,v,hash,name,h1,desc,body,pr,cf)=>({path,v,hash,name,h1,pr:pr||'0.8',cf:cf||'monthly',body,desc:`${TAG} ${desc}`,title:path==='/'?`${BRAND} | ${TAG}`:`${name} | ${BRAND} – ${TAG}`});
@@ -1684,7 +1694,7 @@ const PAGES=[
  ...ENT.map(x=>pg('/enterprise/'+x[0],'enterprise','enterprise:'+x[0],x[1],x[1],`${BRAND} Enterprise Suite: ${x[2]}`,()=>`${H1(x[1])}<p class="max-w-2xl">${E(x[2])}</p><p class="mt-4"><a href="/enterprise">All Enterprise Suite modules</a></p>`,'0.7','monthly')),
  pg('/products','products','','Products','Products','Ten connected ClasSphera modules: enrollment, attendance, learning management, assessment, AI tools, analytics, finance vault, messaging, staff and security.',()=>`${H1('Products')}${grid(PRODS,'sm:grid-cols-2 lg:grid-cols-3')}`,'0.9'),
  pg('/solutions','sol','','Solutions','Solutions for every institution','ClasSphera fits schools, madrasahs, coaching centers, colleges and universities with student records, staff management, financial ledgers and institutional hierarchies.',()=>`${H1('Solutions')}${grid(SOLS,'md:grid-cols-2 lg:grid-cols-3')}${H2('Included in every solution')}${grid(ALLSOL,'sm:grid-cols-2 lg:grid-cols-4')}`,'0.9'),
- pg('/pricing','price','','Pricing','Pricing','ClasSphera Free plan up to 100 student records, then Starter $29, Institution $79 and Sovereign $199 per month. Pay with bKash, Nagad, Rocket, SSLCommerz, cards, PayPal, Bitcoin or USDT.',()=>`${H1('Pricing')}${plans()}`,'0.9'),
+ pg('/pricing','price','','Pricing','Pricing','ClasSphera Free plan up to 100 student records, then Starter $29, Institution $79, Campus $139, Sovereign $249 and Institution Pro $499 per month. Pay with bKash, Nagad, Rocket, SSLCommerz, cards, PayPal, Bitcoin or USDT.',()=>`${H1('Pricing')}${plans()}`,'0.9'),
  pg('/connected-os','os','','Connected OS','Connected OS','The ClasSphera Connected OS: data, identity, intelligence and communication layers working together for every institution.',()=>`${H1('Connected OS')}${grid(OSL)}`,'0.7'),
  pg('/help','help','','Help Center','Help center','Set up your institution, add team members, students and staff, enter marks, collect fees and recover administrator access in ClasSphera.',()=>`${H1('Help center')}<div class="space-y-3">${HELP.map(x=>`<div class="glass p-4"><h2 class="font-bold">${E(x[0])}</h2><p class="mt-2 text-sm mu">${E(x[1])}</p></div>`).join('')}</div>`,'0.6'),
  pg('/feedback','fb','','Feedback Portal','Feedback portal','Send ideas, problems or praise privately to the ClasSphera founder together with your institution’s details.',()=>`${H1('Feedback portal')}<p class="text-sm mb-4 mu">Sent privately to the founder with your institution’s details.</p>`,'0.3','yearly'),
