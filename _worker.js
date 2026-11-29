@@ -1337,7 +1337,7 @@ async function instPublish(C){
 async function admitApply(C){
  const{b,env,ip}=C,sub=wsn(b.sub),a=isO(b.applicant)?b.applicant:{};if(!SUBRX.test(sub))throw new Err(404,'institution not found');
  if(hitMem('ad:'+ip,6,3600000)||await hit(env,'ad:'+ip,5,3600)||await hit(env,'ads:'+sub,100,3600))throw new Err(429,'Too many applications. Try again later.');
- let d=await sq(env,'SELECT name,email,admission FROM directory WHERE sub=? AND listed=1',sub).first();
+ let d=await sq(env,'SELECT name,email,admission FROM directory WHERE sub=?',sub).first();
  if(!d){const w=await sq(env,'SELECT i.name AS name FROM institutions i JOIN ws_meta m ON m.sub=i.sub WHERE i.sub=? AND NOT EXISTS(SELECT 1 FROM directory d WHERE d.sub=i.sub)',sub).first(); /* registered workspace with no published profile: the request goes to its Admin inbox and the admin's e-mail */
   if(w){const ad=await sq(env,"SELECT mail FROM ws_index WHERE sub=? AND role='Admin' AND mail<>'' LIMIT 1",sub).first();d={name:w.name,email:ad&&ad.mail||'',admission:'open'}}}
  if(!d)throw new Err(404,'institution not found');if(d.admission==='closed')throw new Err(403,'Admissions are closed');
@@ -1363,6 +1363,13 @@ async function admitDecide(C){ /* institution decision on an online admission fo
  if(row.email&&MAILRX.test(row.email)){const body=text.split('\n').map(l=>E(l)).join('<br>');
   bg(C,sendMail(env,row.email,title+(inst?' · '+inst:''),`<div style="background:#0b0f2b;padding:24px;font-family:Arial,Helvetica,sans-serif"><div style="max-width:560px;margin:auto;border-radius:20px;overflow:hidden;background:#ffffff"><div style="background:linear-gradient(135deg,#06b6d4,#6366f1,#34d399);padding:28px;text-align:center;color:#ffffff"><div style="font-size:13px;letter-spacing:2px">${E(inst)}</div><div style="font-size:26px;font-weight:800;margin-top:8px">${E(title)}</div></div><div style="padding:22px;font-size:15px;line-height:1.8;color:#0f172a">${body}</div><div style="background:#f1f5f9;padding:12px;text-align:center;font-size:11px;color:#64748b">ClasSphera · A Sovereign Ecosystem by QVMPXT</div></div></div>`,text))}
  return J({ok:true,status:'approved',sid})}
+async function admitInfo(C){
+ const{b,env,ip}=C,sub=wsn(b.sub);if(!SUBRX.test(sub))throw new Err(404,'institution not found');
+ if(hitMem('ai2:'+ip,60,600000))throw new Err(429,'rate limited');
+ let d=await sq(env,'SELECT name,itype,admission FROM directory WHERE sub=?',sub).first();
+ if(!d){const x=await sq(env,'SELECT i.name AS name,i.itype AS itype FROM institutions i JOIN ws_meta m ON m.sub=i.sub WHERE i.sub=?',sub).first();if(x)d={name:x.name,itype:x.itype,admission:'open'}}
+ if(!d)throw new Err(404,'institution not found');
+ return J({sub,name:d.name,type:d.itype||'',admission:d.admission||'open'})}
 async function admitInbox(C){
  const sub=wsn(C.b.sub);if(!SUBRX.test(sub))throw new Err(401,'unauthorized');await tenantAuth(C,sub,['Admin']);
  const r=(await sq(C.env,'SELECT id,name,dob,cls,guardian,phone,email,place,note,at,status FROM admissions WHERE sub=? ORDER BY at DESC LIMIT 200',sub).all()).results||[];return J({items:r})}
@@ -1482,7 +1489,7 @@ const R={
  '/api/notify':notifyLegacy,'/api/notify/sms':notifyCh,'/api/notify/whatsapp':notifyCh,'/api/notify/push':notifyCh,
  '/api/checkout':checkout,'/api/checkout/verify':checkoutVerify,'/api/pay/sms':paySms,'/api/backup':backup,'/api/stripe/webhook':stripeHook,
  '/api/g/sync':gSync,'/api/g/login':gLogin,'/api/g/data':gData,'/api/g/send':gSend,'/api/g/reply':gReply,'/api/g/notice':gNotice,'/api/g/inbox':gInbox,'/api/g/otp':gOtp,'/api/g/quick':gQuick,'/api/g/react':gReact,'/api/g/seen':gSeen,'/api/g/typing':gTyping,'/api/push/key':pushKey,'/api/push/sub':pushSub,'/api/push/peek':pushPeek,
- '/api/inst/search':instSearch,'/api/inst/publish':instPublish,'/api/admit/apply':admitApply,'/api/admit/inbox':admitInbox,'/api/admit/decide':admitDecide,
+ '/api/inst/search':instSearch,'/api/inst/publish':instPublish,'/api/admit/apply':admitApply,'/api/admit/info':admitInfo,'/api/admit/inbox':admitInbox,'/api/admit/decide':admitDecide,
  '/api/ai':aiPaper,'/api/ai/report':aiReport,
  '/api/founder/system-alert':fAlert,'/api/founder/webhook':fAlert,'/api/founder/email-fallback':fMail,'/api/founder/health':fHealth,'/api/founder/payment':fPayment,'/api/founder/plan-reminders':fRemind,'/api/founder/restore':fRestore};
 /* ───────────── payment fixes: tamper-proof receipt links + cloud-synced drafts (used by the app's Pay Now / Payment Approvals) ───────────── */
@@ -1660,7 +1667,7 @@ const HERO='One Platform. Complete Control of Your Institution.';
 const INTRO='One workspace for enrollment, attendance, marks, fees and guardian communication. Every institution gets its own isolated subdomain and starts completely empty.';
 const PAYTXT='Pay with bKash, Nagad, Rocket, SSLCommerz, Visa, Mastercard, Stripe, PayPal, Bitcoin or USDT Vault.';
 const PRODS=[['Enrollment','Admissions, student profiles and guardian records.'],['Attendance Support','ID-card scan logs for students and ustads, with guardian alerts.'],['Learning Management','Routines, homework diaries and teacher feedback.'],['Assessment','Digital marksheets and instant merit lists.'],['Connected Intelligence','AI question papers, syllabus outlines and lesson plans.'],['Analytics and Insights','Progress graphs and class averages.'],['Finance Vault','Encrypted ledger, fee collection and receipts.'],['Secure Messaging','Guardian to teacher conversations.'],['Staff Management','Ustad records, salaries and credentials.'],['Security Center','Role-based access, tamper detection and threat alerts.']];
-const PLANS=[['Free','Up to 100 students',0,['Student and staff registers','Attendance with automatic guardian updates','Marksheets, fees and receipts','Real-time guardian chat and alerts','Student and guardian portals','Digital ID cards and notices','Homework, timetable, library, MCQ exams and Hifz log','30 AI generations a month','Isolated workspace, passkeys, MFA and four roles','Community support']],['Starter','Up to 500 students',29,['Everything in Free','Exams, transport, hostel and meals','Certificates and reports center','Assessment grading and batch or shift setup','AI report assistant and 150 AI generations a month']],['Institution','Up to 1,500 students',79,['Everything in Starter','Leave and payroll, inventory and assets','Admissions pipeline and alumni','Sadaqah and Zakat vault','Public website builder','Your logo and colours across the workspace','Credit, GPA, transcripts and thesis tracking','600 AI generations a month']],['Campus','Up to 4,000 students',139,['Everything in Institution','Up to 4,000 students','1,000 AI generations a month','Priority email support']],['Sovereign','Up to 10,000 students, multi-campus',249,['Everything in Campus','Up to 10,000 students','2,000 AI generations a month','Live CCTV rooms','Multi-campus dashboard','Custom domain','Priority support']],['Institution Pro','Up to 25,000 students, multi-campus',499,['Everything in Sovereign','Up to 25,000 students','4,000 AI generations a month','Dedicated onboarding and priority support']]]; const SOLS=[['Schools','Class routines, homework diaries, guardian alerts and report cards.'],['Madrassas','Hostel and meal tracking, Quran progress, Sadaqah ledger and ustad records.'],['Coaching centers','Batch attendance, mock tests and recurring fees.'],['Colleges','Departments, semester results, fee collection and staff payroll.'],['Universities','Faculty, department, program and batch hierarchy at large scale.']];
+const PLANS=[['Free','Up to 100 students',0,['Student and staff registers','Attendance with automatic guardian updates','Marksheets, fees and receipts','Real-time guardian chat and alerts','Student and guardian portals','Digital ID cards and notices','Homework, timetable, library, MCQ exams and Hifz log','Exams: schedules, halls and invigilators','30 AI generations a month','Isolated workspace, passkeys, MFA and four roles','Community support']],['Starter','Up to 500 students',29,['Everything in Free','Transport, hostel and meals','Certificates and reports center','Assessment grading and batch or shift setup','AI report assistant and 150 AI generations a month']],['Institution','Up to 1,500 students',79,['Everything in Starter','Leave and payroll, inventory and assets','Admissions pipeline and alumni','Sadaqah and Zakat vault','Public website builder','Your logo and colours across the workspace','Credit, GPA, transcripts and thesis tracking','600 AI generations a month']],['Campus','Up to 4,000 students',139,['Everything in Institution','Up to 4,000 students','1,000 AI generations a month','Priority email support']],['Sovereign','Up to 10,000 students, multi-campus',249,['Everything in Campus','Up to 10,000 students','2,000 AI generations a month','Live CCTV rooms','Multi-campus dashboard','Custom domain','Priority support']],['Institution Pro','Up to 25,000 students, multi-campus',499,['Everything in Sovereign','Up to 25,000 students','4,000 AI generations a month','Dedicated onboarding and priority support']]]; const SOLS=[['Schools','Class routines, homework diaries, guardian alerts and report cards.'],['Madrassas','Hostel and meal tracking, Quran progress, Sadaqah ledger and ustad records.'],['Coaching centers','Batch attendance, mock tests and recurring fees.'],['Colleges','Departments, semester results, fee collection and staff payroll.'],['Universities','Faculty, department, program and batch hierarchy at large scale.']];
 const ALLSOL=[['Student records','Profiles, guardians, residence and results.'],['Staff management','Credentials, salaries and joining dates.'],['Financial ledgers','Income, expenses, dues, loans and receipts.'],['Institutional hierarchies','Campus, faculty, department, class and batch.']];
 const OSL=[['Data layer','One isolated workspace per institution, stored under its own subdomain.'],['Identity layer','Four roles with separate permissions and token sessions that end on inactivity.'],['Intelligence layer','AI papers, lesson plans, merit lists and progress analytics.'],['Communication layer','Guardian alerts under your branded sender name and secure messaging.']];
 const HELP=[['Set up your institution','Sign up, choose a subdomain, and save the recovery code shown once at the end.'],['Add team members','Settings and team: add teachers, accountants and guardians with their roles.'],['Add students and staff','Lists start empty. Press Add on Students or Staff.'],['Enter marks','Marksheets: type a subject, enter scores, and the merit list updates.'],['Collect fees','Finance vault lists students with a fee set. Press Collect to log it and print a receipt.'],['Locked out?','Contact the QVMPXT founder. A master key regenerates the administrator password.']];
@@ -2033,7 +2040,7 @@ async function maintenance(env){
  await env.DB.batch([sq(env,"DELETE FROM events WHERE at<? AND kind IN ('audit','sync')",d90),sq(env,'DELETE FROM alerts WHERE at<?',d90),sq(env,'DELETE FROM kvx WHERE exp>0 AND exp<?',Math.floor(Date.now()/1000)),sq(env,'DELETE FROM portal_inbox WHERE at<?',Date.now()-90*864e5),sq(env,'DELETE FROM portal_out WHERE at<?',Date.now()-90*864e5),sq(env,'DELETE FROM trusted WHERE last_seen<?',d180),sq(env,'DELETE FROM audit WHERE at<?',new Date(Date.now()-365*864e5).toISOString())]);
  await planRemind(env).catch(e=>console.error('plan reminders',e&&e.message))}
 
-export default{
+const csApp={
  async fetch(req,env,ctx){
   env=withKV(env);
   const u=new URL(req.url),host=u.hostname.toLowerCase(),ip=req.headers.get('cf-connecting-ip')||'unknown',tenant=tenantSub(host),main=host===APEX||!!tenant;
@@ -2044,3 +2051,123 @@ export default{
   catch(e){if(ctx&&ctx.waitUntil)ctx.waitUntil(sysAlert(env,'PAGE_EXCEPTION',`${u.pathname}: ${String(e&&e.message).slice(0,200)}`,{key:u.pathname,ttl:900,ip}));return new Response('Server error',{status:500,headers:{'cache-control':'no-store','x-robots-tag':'noindex'}})}},
 async scheduled(ev,env,ctx){env=withKV(env);ctx.waitUntil(maintenance(env).catch(e=>sysAlert(env,'MAINTENANCE_FAILED',String(e&&e.message))))}
 };
+
+/* =====================================================================================================================
+   QVMPXT SYNC BRIDGE (ClasSphera edition) · sends live data, sign-ups and security alerts to the QVMPXT control room and
+   applies its orders (IP block, lockdown, official High-Command messages). Dormant until these three variables exist:
+     QVMPXT_URL = https://<your-qvmpxt-site>     QVMPXT_PROJECT = classphera     QVMPXT_SYNC_KEY = same value as FOUNDER_SYNC_KEY_CLASSPHERA (32+ chars)
+   Nothing above this block was changed except `export default{` -> `const csApp={` (the last line wraps it).
+   ===================================================================================================================== */
+
+/* live data for the control room, matched to the ClasSphera schema (institutions · payments · ws_index · ws_parts · trusted · kvx) */
+const QVC = { at: 0, stu: new Map() }, QV_TIERS = ['Free', 'Starter', 'Institution', 'Campus', 'Sovereign', 'Institution Pro'];
+async function QV_COLLECT(env) {
+  const q = async (sql, ...a) => { try { return (await env.DB.prepare(sql).bind(...a).all()).results || []; } catch { return []; } };
+  const orgs = await q('SELECT sub AS external_id, name, created_at AS since FROM institutions ORDER BY created_at DESC LIMIT 200');
+  /* plan = latest verified (status paid) plan payment that has not run out; otherwise Free (same rule as confirmedPlan) */
+  const plan = new Map();
+  for (const p of await q("SELECT sub, item, MAX(at) AS at FROM payments WHERE status='paid' AND item LIKE '%plan%' AND sub IS NOT NULL GROUP BY sub")) {
+    if (new Date(p.at).getTime() + (/annual/i.test(p.item) ? 366 : 31) * 864e5 > Date.now()) plan.set(p.sub, QV_TIERS[planTierOf(p.item)] || 'Free');
+  }
+  const mail = new Map();
+  for (const r of await q("SELECT sub, mail FROM ws_index WHERE role='Admin' AND mail<>''")) if (!mail.has(r.sub)) mail.set(r.sub, r.mail);
+  /* student counts are the heavy part (JSON arrays), so they refresh every 10 minutes; workspaces over 400k chars keep the last known value */
+  if (Date.now() - QVC.at > 600000) {
+    QVC.at = Date.now();
+    const rows = await q("SELECT sub, CASE WHEN big=0 AND json_valid(data) THEN json_array_length(data) END AS n FROM ws_parts WHERE k='students' AND deleted=0");
+    QVC.stu = new Map(rows.filter((r) => r.n != null).map((r) => [r.sub, r.n]));
+  }
+  /* AI use this period: same counter the AI route spends from ('aim:<sub>:<period>' in kvx) */
+  const ai = new Map(), per = Math.floor(Date.now() / (2678400 * 1000));
+  for (const r of await q("SELECT k, v FROM kvx WHERE k LIKE 'aim:%:' || ? AND (exp=0 OR exp>?)", String(per), Math.floor(Date.now() / 1000)))
+    ai.set(r.k.slice(4, r.k.lastIndexOf(':')), +r.v || 0);
+  const act = await q('SELECT COUNT(*) AS n FROM (SELECT DISTINCT sub, uid FROM trusted WHERE last_seen > ?)', new Date(Date.now() - 30 * 60000).toISOString()); /* signed in within 30 minutes */
+  const rev = await q("SELECT gateway AS method, 'USD' AS currency, SUM(usd) AS amount FROM payments WHERE status='paid' GROUP BY gateway");
+  const plans = {};
+  for (const o of orgs) { const p = plan.get(o.external_id) || 'Free'; plans[p] = (plans[p] || 0) + 1; }
+  let total = 0; for (const n of QVC.stu.values()) total += n;
+  return {
+    active_users: act[0] ? act[0].n : 0, students_total: total, plans, revenue_by_method: rev,
+    institutions: orgs.map((o) => {
+      const x = { external_id: o.external_id, name: o.name, plan: plan.get(o.external_id) || 'Free', email: mail.get(o.external_id) || '', since: o.since ? String(o.since).slice(0, 10) : '', ai_used: ai.get(o.external_id) || 0 };
+      if (QVC.stu.has(o.external_id)) x.students = QVC.stu.get(o.external_id);
+      return x;
+    }),
+  };
+}
+
+const QV = { cmd: null, at: 0, tel: 0, sec: [], hits: new Map(), fails: new Map(), busy: false };
+const qvH = (env) => ({ authorization: 'Bearer ' + env.QVMPXT_SYNC_KEY, 'content-type': 'application/json' });
+const qvOn = (env) => !!(env.QVMPXT_URL && env.QVMPXT_PROJECT && env.QVMPXT_SYNC_KEY);
+const qvApi = (env, path, init) => fetch(String(env.QVMPXT_URL).replace(/\/$/, '') + '/api/projects/' + path + (path.includes('?') ? '&' : '?') + 'project=' + encodeURIComponent(env.QVMPXT_PROJECT), { ...init, headers: qvH(env), signal: AbortSignal.timeout(4000) }); /* 4 s limit: a slow control room can never hang ClasSphera */
+
+async function qvOrders(env, force) {           /* orders from the control room, cached 15 s; a failed pull also waits 15 s and keeps the last orders (fails open) */
+  if (!qvOn(env)) return null;
+  if (!force && Date.now() - QV.at < 15000) return QV.cmd;
+  QV.at = Date.now();
+  try { const r = await qvApi(env, 'commands'); if (r.ok) QV.cmd = await r.json(); } catch {}
+  return QV.cmd;
+}
+function qvReport(env, ip, kind, detail, severity, country) {    /* can also be called directly: qvReport(env, ip, 'brute_force', 'ClasSphera login', 'high', country) */
+  if (!ip || QV.sec.length > 50) return;
+  QV.sec.push({ ip, kind, detail: String(detail).slice(0, 280), severity: severity || 'high', country: country || '', at: Date.now() });
+}
+async function qvFlush(env) {
+  if (!qvOn(env)) return;
+  if (QV.sec.length) { const events = QV.sec.splice(0, 25); try { await qvApi(env, 'security', { method: 'POST', body: JSON.stringify({ events }) }); } catch {} }
+  if (Date.now() - QV.tel > 30000 && !QV.busy) {
+    QV.busy = true; QV.tel = Date.now();
+    try { await qvApi(env, 'telemetry', { method: 'POST', body: JSON.stringify(await QV_COLLECT(env)) }); } catch {} finally { QV.busy = false; }
+  }
+}
+const qvCountry = (req) => (req.cf && (req.cf.country + (req.cf.city ? ', ' + req.cf.city : ''))) || req.headers.get('cf-ipcountry') || '';
+const QV_SQLI = /(\bunion\b[\s\S]{0,20}\bselect\b|\bor\b\s+1\s*=\s*1|';\s*--|\bdrop\s+table\b|\bsleep\s*\(|information_schema|\bxp_cmdshell\b|<script|\.\.\/\.\.\/|\/etc\/passwd)/i;
+const qvTick = (map, key, win) => { const now = Date.now(), a = (map.get(key) || []).filter((t) => now - t < win); a.push(now); map.set(key, a); if (map.size > 5000) map.clear(); return a.length; };
+const qvDecode = (s) => { try { return decodeURIComponent(s); } catch { return s; } }; /* a malformed %-sequence must never turn into a 500 */
+
+/* official-message popup (added to every HTML page) */
+const QV_POPUP = `(()=>{try{var K="qv_seen",s=JSON.parse(localStorage.getItem(K)||"[]");fetch("/__qvmpxt/notices"+(window.QV_ORG?"?org="+encodeURIComponent(window.QV_ORG):"")).then(r=>r.json()).then(d=>{var m=(d.messages||[]).filter(x=>s.indexOf(x.id)<0)[0];if(!m)return;var c={warning:"#F43F5E",payment:"#F59E0B",appreciation:"#10B981",notice:"#6366F1"}[m.type]||"#6366F1",e=document.createElement("div");e.style.cssText="position:fixed;inset:0;z-index:2147483000;background:rgba(5,8,16,.78);display:flex;align-items:center;justify-content:center;padding:16px;font-family:system-ui,sans-serif";var x=function(t){var d=document.createElement("div");d.textContent=t;return d.innerHTML};e.innerHTML='<div style="max-width:440px;width:100%;border-radius:22px;padding:24px;background:linear-gradient(145deg,#0F172A,#1E1B4B);border:2px solid '+c+';color:#E8EDF5;box-shadow:0 20px 60px rgba(0,0,0,.6)"><div style="display:inline-flex;gap:6px;align-items:center;padding:5px 13px;border-radius:99px;background:linear-gradient(135deg,#F59E0B,#FBBF24);color:#1a1205;font-weight:800;font-size:12px">👑 QVMPXT Core High-Command · OFFICIAL SEAL</div><div style="margin:14px 0 4px;font-size:12px;color:'+c+';font-weight:800;letter-spacing:.06em">'+x(m.label).toUpperCase()+'</div><h2 style="margin:0 0 10px;font-size:20px">'+x(m.title)+'</h2><p style="margin:0;line-height:1.6;color:#CBD5E1;white-space:pre-wrap">'+x(m.body)+'</p><button style="margin-top:18px;width:100%;padding:13px;border:0;border-radius:14px;font-weight:800;font-size:15px;color:#fff;background:'+c+'">Acknowledge · বুঝেছি</button></div>';e.querySelector("button").onclick=function(){s.push(m.id);localStorage.setItem(K,JSON.stringify(s.slice(-50)));e.remove()};document.body.appendChild(e)}).catch(function(){})}catch(e){}})();`;
+
+/* usable inside any route: returns a Response when the institution is banned / kicked / suspended / feature-locked, otherwise null */
+async function qvCheckOrg(env, externalId, feature) {
+  const c = await qvOrders(env); const o = c && (c.institutions || []).find((x) => String(x.externalId) === String(externalId)); if (!o) return null;
+  const j = (m, s) => new Response(JSON.stringify({ error: m, by: 'QVMPXT Core High-Command' }), { status: s, headers: { 'content-type': 'application/json' } });
+  if (o.status === 'banned' || o.status === 'kicked') return j('This account has been removed by QVMPXT High-Command.', 403);
+  if (o.status === 'suspended') return j('This account is suspended. Contact QVMPXT.', 402);
+  if (feature && (o.lockedFeatures || []).includes(feature) && !o.vip) return j((o.lockReason || 'This feature is locked') + ' (QVMPXT)', 402);
+  return null;
+}
+const qvOrgState = async (env, id) => { const c = await qvOrders(env); return c ? (c.institutions || []).find((x) => String(x.externalId) === String(id)) || null : null; };
+
+function qvBridge(app) {
+  return {
+    ...app,
+    async scheduled(ev, env, ctx) { if (app.scheduled) await app.scheduled(ev, env, ctx); ctx.waitUntil(qvFlush(env)); },
+    async fetch(req, env, ctx) {
+      if (!qvOn(env)) return app.fetch(req, env, ctx);
+      const url = new URL(req.url), ip = req.headers.get('cf-connecting-ip') || '', co = qvCountry(req), c = await qvOrders(env);
+      if (url.pathname === '/__qvmpxt/notices') {   /* messages for the visitor; on an institution's own sub-domain only that institution's messages (plus "all") are shown */
+        const org = url.searchParams.get('org') || tenantSub(url.hostname.toLowerCase()) || '*', ms = ((c && c.messages) || []).filter((m) => m.target === '*' || m.target === org);
+        return new Response(JSON.stringify({ messages: ms.slice(0, 5) }), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+      }
+      if (url.pathname === '/__qvmpxt/popup.js') return new Response(QV_POPUP, { headers: { 'content-type': 'application/javascript', 'cache-control': 'no-store' } });
+      if (c) {
+        if ((c.blockedIps || []).includes(ip)) return new Response('Blocked by QVMPXT Security', { status: 403 });
+        if (c.project && c.project.lockdown) return new Response('<h1>Temporarily locked</h1><p>Under protection by QVMPXT Security. Please come back soon.</p>', { status: 503, headers: { 'content-type': 'text/html; charset=utf-8', 'retry-after': '600' } });
+      }
+      /* threat detection (report only, nothing is blocked here) */
+      const probe = qvDecode(url.pathname + url.search).slice(0, 2000);
+      if (QV_SQLI.test(probe)) qvReport(env, ip, 'sql_injection', req.method + ' ' + url.pathname + ' ' + url.search.slice(0, 120), 'critical', co);
+      if (url.pathname.startsWith('/api/') && qvTick(QV.hits, ip, 10000) === 120) qvReport(env, ip, 'ddos_spam', '120+ API requests in 10 seconds', 'high', co);
+      const res = await app.fetch(req, env, ctx);
+      if (/login|signin|sign-in|auth|admin/i.test(url.pathname) && req.method === 'POST' && (res.status === 401 || res.status === 403 || res.status === 429) && qvTick(QV.fails, ip, 600000) === 8) qvReport(env, ip, 'brute_force', '8 failed sign-ins from one IP in 10 minutes · ' + url.pathname, 'high', co);
+      else if (res.status === 401 && /^\/(api|admin)/.test(url.pathname) && qvTick(QV.fails, 'u:' + ip, 600000) === 15) qvReport(env, ip, 'unauthorized_access', '15 unauthorized access attempts', 'medium', co);
+      ctx.waitUntil(qvFlush(env));
+      if (/text\/html/.test(res.headers.get('content-type') || '') && typeof HTMLRewriter !== 'undefined')
+        return new HTMLRewriter().on('body', { element(e) { e.append('<script src="/__qvmpxt/popup.js" defer></script>', { html: true }); } }).transform(res);
+      return res;
+    },
+  };
+}
+
+export default qvBridge(csApp);
