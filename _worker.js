@@ -158,6 +158,9 @@ const SCHEMA=[
   'CREATE TABLE IF NOT EXISTS pz_drafts(sub TEXT NOT NULL,sid TEXT NOT NULL,who TEXT NOT NULL,body TEXT NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(sub,sid,who))']] /* signed receipt links (one row per TrxID per institution) + cloud copy of unfinished payment drafts */
 ,['3.3',['CREATE TABLE IF NOT EXISTS gv_prof(sub TEXT NOT NULL,sid TEXT NOT NULL,who TEXT NOT NULL,body TEXT NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(sub,sid,who))']] /* saved profile (photos, details, homework ticks, study hub) of one guardian or student, so every device shows the same after sign-in */
 ,['3.4',['CREATE TABLE IF NOT EXISTS directory_fees(sub TEXT PRIMARY KEY,adm TEXT,mon TEXT,yr TEXT)']] /* admission, monthly and yearly fee text of a published institution */
+,['3.5',['CREATE TABLE IF NOT EXISTS directory_extra(sub TEXT PRIMARY KEY,cls TEXT,modes TEXT)']] /* classes offered (e.g. Nursery to Class 10) and modes (residential, non-residential, day-care) of a published institution */
+,['3.6',['CREATE TABLE IF NOT EXISTS admission_extra(id TEXT PRIMARY KEY,sub TEXT NOT NULL,mother TEXT,mother_no TEXT,father TEXT,father_no TEXT,prev TEXT,addr TEXT)','CREATE INDEX IF NOT EXISTS idx_adm_extra_sub ON admission_extra(sub)']] /* parents, previous institution and permanent address of an online admission form */
+,['3.7',['ALTER TABLE admission_extra ADD COLUMN gno TEXT','ALTER TABLE admission_extra ADD COLUMN rel TEXT']] /* guardian mobile number and relation to the student */
 ];
 let MIGRATED=null;
 function migrate(env){
@@ -1325,8 +1328,9 @@ async function instSearch(C){
    if(qt.length){s=gsScore(qn,qt,x);if(s<=0)continue}
    sc.push([s,x])}
   sc.sort((p,r)=>r[0]-p[0]||String(p[1].name).localeCompare(String(r[1].name)));out=sc.slice(0,50).map(p=>p[1])}
- const hy={};if(out.length){const r=(await sq(env,'SELECT sub,phone,email,wa,about,logo FROM directory WHERE sub IN ('+out.map(()=>'?').join(',')+')',...out.map(x=>x.sub)).all()).results||[];for(const x of r)hy[x.sub]=x;try{const fr=(await sq(env,'SELECT sub,adm,mon,yr FROM directory_fees WHERE sub IN ('+out.map(()=>'?').join(',')+')',...out.map(x=>x.sub)).all()).results||[];for(const x of fr){hy[x.sub]=hy[x.sub]||{};hy[x.sub].adm=x.adm;hy[x.sub].mon=x.mon;hy[x.sub].yr=x.yr}}catch(e){}} /* heavy columns (about, logo) are read only for the few results shown, never for the whole directory */
- return J({items:out.map(x=>{const h=hy[x.sub]||{};return{sub:x.sub,name:x.name,type:x.itype,country:x.country,city:x.city,address:x.address,phone:h.phone||'',email:h.email||'',wa:h.wa||'',admission:x.admission,about:h.about||'',admFee:h.adm||'',monFee:h.mon||'',yrFee:h.yr||'',logo:h.logo||''}})})}
+ const hy={};if(out.length){const r=(await sq(env,'SELECT sub,phone,email,wa,about,logo FROM directory WHERE sub IN ('+out.map(()=>'?').join(',')+')',...out.map(x=>x.sub)).all()).results||[];for(const x of r)hy[x.sub]=x;try{const fr=(await sq(env,'SELECT sub,adm,mon,yr FROM directory_fees WHERE sub IN ('+out.map(()=>'?').join(',')+')',...out.map(x=>x.sub)).all()).results||[];for(const x of fr){hy[x.sub]=hy[x.sub]||{};hy[x.sub].adm=x.adm;hy[x.sub].mon=x.mon;hy[x.sub].yr=x.yr}}catch(e){}
+ try{const ex=(await sq(env,'SELECT sub,cls,modes FROM directory_extra WHERE sub IN ('+out.map(()=>'?').join(',')+')',...out.map(x=>x.sub)).all()).results||[];for(const x of ex){hy[x.sub]=hy[x.sub]||{};hy[x.sub].cls=x.cls;hy[x.sub].modes=x.modes}}catch(e){}} /* heavy columns (about, logo) are read only for the few results shown, never for the whole directory */
+ return J({items:out.map(x=>{const h=hy[x.sub]||{};return{sub:x.sub,name:x.name,type:x.itype,country:x.country,city:x.city,address:x.address,phone:h.phone||'',email:h.email||'',wa:h.wa||'',admission:x.admission,about:h.about||'',admFee:h.adm||'',monFee:h.mon||'',yrFee:h.yr||'',classes:h.cls||'',modes:h.modes||'',logo:h.logo||''}})})}
 async function instPublish(C){
  const{b,env}=C,sub=wsn(b.sub);if(!SUBRX.test(sub))throw new Err(401,'unauthorized');await tenantAuth(C,sub,['Admin']);
  const p=isO(b.profile)?b.profile:{};if(!str(p.name,120))throw new Err(400,'name is required');
@@ -1335,6 +1339,7 @@ async function instPublish(C){
  await sq(env,"INSERT INTO directory(sub,name,itype,country,city,address,phone,email,wa,admission,about,logo,listed,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(sub) DO UPDATE SET name=excluded.name,itype=excluded.itype,country=excluded.country,city=excluded.city,address=excluded.address,phone=excluded.phone,email=excluded.email,wa=excluded.wa,admission=excluded.admission,about=excluded.about,logo=excluded.logo,listed=excluded.listed,updated=excluded.updated",
   sub,str(p.name,120),str(p.type,40),str(p.country,60),str(p.city,60),str(p.address,160),str(p.phone,30),email,str(p.wa,30),adm,str(p.about,400),okLogo(p.logo),p.listed?1:0,iso()).run();
  if(isO(p.fees))await sq(env,'INSERT INTO directory_fees(sub,adm,mon,yr) VALUES(?,?,?,?) ON CONFLICT(sub) DO UPDATE SET adm=excluded.adm,mon=excluded.mon,yr=excluded.yr',sub,str(p.fees.adm,40),str(p.fees.mon,40),str(p.fees.yr,40)).run();
+ await sq(env,'INSERT INTO directory_extra(sub,cls,modes) VALUES(?,?,?) ON CONFLICT(sub) DO UPDATE SET cls=excluded.cls,modes=excluded.modes',sub,str(p.classes,80),str(p.modes,80)).run();
  return J({ok:true})}
 async function admitApply(C){
  const{b,env,ip}=C,sub=wsn(b.sub),a=isO(b.applicant)?b.applicant:{};if(!SUBRX.test(sub))throw new Err(404,'institution not found');
@@ -1343,12 +1348,13 @@ async function admitApply(C){
  if(!d){const w=await sq(env,'SELECT i.name AS name FROM institutions i JOIN ws_meta m ON m.sub=i.sub WHERE i.sub=? AND NOT EXISTS(SELECT 1 FROM directory d WHERE d.sub=i.sub)',sub).first(); /* registered workspace with no published profile: the request goes to its Admin inbox and the admin's e-mail */
   if(w){const ad=await sq(env,"SELECT mail FROM ws_index WHERE sub=? AND role='Admin' AND mail<>'' LIMIT 1",sub).first();d={name:w.name,email:ad&&ad.mail||'',admission:'open'}}}
  if(!d)throw new Err(404,'institution not found');if(d.admission==='closed')throw new Err(403,'Admissions are closed');
- const v={name:str(a.name,80),dob:str(a.dob,12),cls:str(a.cls,80),guardian:str(a.guardian,80),phone:str(a.phone,24),email:str(a.email,80),place:str(a.place,80),note:str(a.note,500)};
+ const v={name:str(a.name,80),dob:str(a.dob,12),cls:str(a.cls,80),guardian:str(a.guardian,80),phone:str(a.phone,24),email:str(a.email,80),place:str(a.place,80),note:str(a.note,500),mother:str(a.mother,80),motherNo:str(a.motherNo,24),father:str(a.father,80),fatherNo:str(a.fatherNo,24),prev:str(a.prev,120),addr:str(a.addr,200),gno:str(a.guardianNo,24),rel:str(a.relation,60)};
  if(!v.name||!v.cls||!v.guardian||!PHONERX.test(v.phone.replace(/[\s-]/g,'')))throw new Err(400,'Fill in name, class, guardian and a valid phone');
  if(v.email&&!MAILRX.test(v.email))throw new Err(400,'Enter a valid email');
  const id='ADM-'+rnd(5).toUpperCase();
  await sq(env,'INSERT INTO admissions(id,sub,name,dob,cls,guardian,phone,email,place,note,at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',id,sub,v.name,v.dob,v.cls,v.guardian,v.phone,v.email,v.place,v.note,iso()).run();
- bg(C,sendMail(env,d.email,'New admission request: '+v.name,`<h3>${E(d.name)}</h3><p><b>${E(v.name)}</b> · ${E(v.cls)}</p><p>Guardian: ${E(v.guardian)}<br>Phone: ${E(v.phone)}<br>Email: ${E(v.email||'-')}<br>From: ${E(v.place||'-')}<br>DOB: ${E(v.dob||'-')}</p><p>${E(v.note||'')}</p>`,`${v.name} · ${v.cls} · ${v.guardian} · ${v.phone}`));
+ if(v.mother||v.father||v.prev||v.addr||v.rel)try{await sq(env,'INSERT INTO admission_extra(id,sub,mother,mother_no,father,father_no,prev,addr,gno,rel) VALUES(?,?,?,?,?,?,?,?,?,?)',id,sub,v.mother,v.motherNo,v.father,v.fatherNo,v.prev,v.addr,v.gno,v.rel).run()}catch(e){}
+ bg(C,sendMail(env,d.email,'New admission request: '+v.name,`<h3>${E(d.name)}</h3><p><b>${E(v.name)}</b> · ${E(v.cls)}</p><p>Guardian: ${E(v.guardian)} · ${E(v.gno||'-')} (${E(v.rel||'-')})<br>Father: ${E(v.father||v.guardian)} · ${E(v.fatherNo||'-')}<br>Mother: ${E(v.mother||'-')} · ${E(v.motherNo||'-')}<br>Previous institution: ${E(v.prev||'-')}<br>Permanent address: ${E(v.addr||'-')}<br>Phone: ${E(v.phone)}<br>Email: ${E(v.email||'-')}<br>From: ${E(v.place||'-')}<br>DOB: ${E(v.dob||'-')}</p><p>${E(v.note||'')}</p>`,`${v.name} · ${v.cls} · ${v.guardian} · ${v.phone}`));
  return J({ok:true,id})}
 async function admitDecide(C){ /* institution decision on an online admission form: approve = status + guardian confirmation (notice board + chat + push + e-mail), reject = status */
  const{b,env}=C,sub=wsn(b.sub);if(!SUBRX.test(sub))throw new Err(401,'unauthorized');await tenantAuth(C,sub,['Admin']);if(hitMem('adc:'+sub,120,3600000))throw new Err(429,'rate limited');
@@ -1365,16 +1371,21 @@ async function admitDecide(C){ /* institution decision on an online admission fo
  if(row.email&&MAILRX.test(row.email)){const body=text.split('\n').map(l=>E(l)).join('<br>');
   bg(C,sendMail(env,row.email,title+(inst?' · '+inst:''),`<div style="background:#0b0f2b;padding:24px;font-family:Arial,Helvetica,sans-serif"><div style="max-width:560px;margin:auto;border-radius:20px;overflow:hidden;background:#ffffff"><div style="background:linear-gradient(135deg,#06b6d4,#6366f1,#34d399);padding:28px;text-align:center;color:#ffffff"><div style="font-size:13px;letter-spacing:2px">${E(inst)}</div><div style="font-size:26px;font-weight:800;margin-top:8px">${E(title)}</div></div><div style="padding:22px;font-size:15px;line-height:1.8;color:#0f172a">${body}</div><div style="background:#f1f5f9;padding:12px;text-align:center;font-size:11px;color:#64748b">ClasSphera · A Sovereign Ecosystem by QVMPXT</div></div></div>`,text))}
  return J({ok:true,status:'approved',sid})}
-async function admitInfo(C){
+async function admitInfo(C){ /* the public card of one institution: what its admission link and QR code open */
  const{b,env,ip}=C,sub=wsn(b.sub);if(!SUBRX.test(sub))throw new Err(404,'institution not found');
  if(hitMem('ai2:'+ip,60,600000))throw new Err(429,'rate limited');
- let d=await sq(env,'SELECT name,itype,admission FROM directory WHERE sub=?',sub).first();
- if(!d){const x=await sq(env,'SELECT i.name AS name,i.itype AS itype FROM institutions i JOIN ws_meta m ON m.sub=i.sub WHERE i.sub=?',sub).first();if(x)d={name:x.name,itype:x.itype,admission:'open'}}
+ let d=await sq(env,'SELECT name,itype,country,city,address,phone,email,wa,about,logo,admission,listed FROM directory WHERE sub=?',sub).first();
+ if(!d){const x=await sq(env,'SELECT i.name AS name,i.itype AS itype FROM institutions i JOIN ws_meta m ON m.sub=i.sub WHERE i.sub=?',sub).first();if(x)d={name:x.name,itype:x.itype,admission:'open',listed:0}}
  if(!d)throw new Err(404,'institution not found');
- return J({sub,name:d.name,type:d.itype||'',admission:d.admission||'open'})}
+ const o={sub,name:d.name,type:d.itype||'',admission:d.admission||'open'};
+ if(d.listed){ /* contact details only when the institution chose to publish them */
+  Object.assign(o,{country:d.country||'',city:d.city||'',address:d.address||'',phone:d.phone||'',email:d.email||'',wa:d.wa||'',about:d.about||'',logo:d.logo||''});
+  try{const f=await sq(env,'SELECT adm,mon,yr FROM directory_fees WHERE sub=?',sub).first();if(f)Object.assign(o,{admFee:f.adm||'',monFee:f.mon||'',yrFee:f.yr||''})}catch(e){}
+  try{const x=await sq(env,'SELECT cls,modes FROM directory_extra WHERE sub=?',sub).first();if(x)Object.assign(o,{classes:x.cls||'',modes:x.modes||''})}catch(e){}}
+ return J(o)}
 async function admitInbox(C){
  const sub=wsn(C.b.sub);if(!SUBRX.test(sub))throw new Err(401,'unauthorized');await tenantAuth(C,sub,['Admin']);
- const r=(await sq(C.env,'SELECT id,name,dob,cls,guardian,phone,email,place,note,at,status FROM admissions WHERE sub=? ORDER BY at DESC LIMIT 200',sub).all()).results||[];return J({items:r})}
+ let r;try{r=(await sq(C.env,'SELECT a.id,a.name,a.dob,a.cls,a.guardian,a.phone,a.email,a.place,a.note,a.at,a.status,x.mother,x.mother_no AS motherNo,x.father,x.father_no AS fatherNo,x.prev,x.addr,x.gno AS guardianNo,x.rel AS relation FROM admissions a LEFT JOIN admission_extra x ON x.id=a.id WHERE a.sub=? ORDER BY a.at DESC LIMIT 200',sub).all()).results||[]}catch(e){r=(await sq(C.env,'SELECT id,name,dob,cls,guardian,phone,email,place,note,at,status FROM admissions WHERE sub=? ORDER BY at DESC LIMIT 200',sub).all()).results||[]}return J({items:r})}
 
 /* ───────────── AI ───────────── */
 /* Free plan: fast model. Paid plans (Starter / Institution / Campus / Sovereign / Institution Pro): stronger model, automatic fallback to the fast one.
@@ -2140,7 +2151,7 @@ function qvNote(C, res) {
 
 /* ---- kick: release the sub-domain so a new account can be opened with it. Nothing is erased: every row moves to an archive table (qva<schema>_<table>) and comes back on "Restore" ---- */
 const QV_TABLES = ['payments', 'devices', 'ws_parts', 'ws_chunks', 'ws_meta', 'ws_index', 'portal', 'portal_inbox', 'portal_out', 'directory', 'admissions', 'events', 'prefs', 'passkeys', 'totp', 'trusted', 'alerts',
-  'portal_rx', 'portal_seen', 'push_subs', 'push_q', 'portal_pin', 'fee_cfg', 'fee_due', 'fee_rule', 'fee_pay', 'fee_receipt', 'pz_drafts', 'gv_prof', 'directory_fees', 'notifications', 'pz_receipts']
+  'portal_rx', 'portal_seen', 'push_subs', 'push_q', 'portal_pin', 'fee_cfg', 'fee_due', 'fee_rule', 'fee_pay', 'fee_receipt', 'pz_drafts', 'gv_prof', 'directory_fees', 'directory_extra', 'admission_extra', 'notifications', 'pz_receipts']
   .map((t) => [t, t === 'notifications' ? 'workspace_sub' : t === 'pz_receipts' ? 'inst' : 'sub']).concat([['institutions', 'sub']]);   /* institutions moves last */
 const QV_PER_PASS = 8;   /* tables per pass: keeps one request inside the D1 query limit of the Workers Free plan */
 const qvVer = () => SCHEMA[SCHEMA.length - 1][0].replace(/\D/g, '');

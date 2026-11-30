@@ -461,6 +461,28 @@ body[data-view="home"] main#app>div:last-child{margin-bottom:0}
 .fcb.call{background:linear-gradient(135deg,#06b6d4,#2563eb);box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 8px 24px rgba(6,182,212,.4)}
 .fcb.mail{background:linear-gradient(135deg,#818cf8,#06b6d4);box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 8px 24px rgba(129,140,248,.4)}
 .fcb.apply span{color:#04141c!important}
+#modal:has(.af2){padding-left:6px!important;padding-right:6px!important}
+#mbox:has(.af2){padding-left:.8rem!important;padding-right:.8rem!important;max-width:680px!important;width:100%}
+.af2 h3{font-size:1.3rem;margin:0}
+.af2 .afi{color:#67e8f9!important;font-weight:700;margin:.15rem 0 .25rem}
+.af2 .afs{margin:1.3rem 0 .1rem;padding:.5rem .85rem;border-radius:12px;background:linear-gradient(90deg,rgba(6,182,212,.2),rgba(52,211,153,.07));color:#a5f3fc!important;font-weight:800;font-size:.85rem}
+.af2 .afg{display:grid;grid-template-columns:1fr;gap:0 .8rem}
+@media(min-width:560px){.af2 .afg{grid-template-columns:1fr 1fr}.af2 .afg .afw{grid-column:1/-1}}
+.af2 input,.af2 textarea{width:100%;min-height:50px;font-size:1rem;border-radius:14px;padding:.8rem 1rem;border:1px solid rgba(103,232,249,.28)}
+.af2 input:focus,.af2 textarea:focus{border-color:#34d399;box-shadow:0 0 0 3px rgba(52,211,153,.22);outline:0}
+.af2 .afe{border-color:#f87171!important;box-shadow:0 0 0 3px rgba(248,113,113,.2)!important}
+.af2 .afr{color:#f87171!important}
+.af2 .afo{color:#94a3b8!important;font-weight:500;font-style:normal;font-size:.75rem}
+.af2 .afb{display:grid;gap:.6rem;margin-top:1.5rem}
+.af2 .afb .btn{width:100%;min-height:52px;font-size:1rem}
+.iact.ia2{flex-direction:column;flex-wrap:nowrap}
+.iar{display:flex;gap:.6rem;width:100%}
+.iar:empty{display:none}
+.iar .fcb{min-width:0;padding:.7rem .4rem}
+.iar.r1 .fcb{flex:1 1 100%!important}
+.iar.r2{flex-wrap:wrap}
+.iar.r2 .fcb{flex:1 1 28%!important;font-size:.85rem;gap:.35rem}
+.iar.r2 .fcb .ico{width:18px;height:18px}
 /* admission */
 .asx{padding:1.2rem!important}
 .asrch{position:relative;width:100%}
@@ -4473,7 +4495,7 @@ addEventListener("offline", stat);
       const k = localStorage.key(i);
       if (!/^cs_ws_[a-z0-9-]+$/.test(k)) continue;
       const x = ls.get(k, null), p = x && x.pub;
-      if (p && p.listed && x.inst) r.push({ sub: k.slice(6), name: x.inst.name, type: x.inst.type, country: p.country || "", city: p.city || "", address: p.address || "", phone: p.phone || "", email: p.email || "", wa: p.wa || "", admission: p.admission || "open", about: p.about || "", admFee: (p.fees || {}).adm || "", monFee: (p.fees || {}).mon || "", yrFee: (p.fees || {}).yr || "", logo: okLogo(x.inst.logo) });
+      if (p && p.listed && x.inst) r.push({ sub: k.slice(6), name: x.inst.name, type: x.inst.type, country: p.country || "", city: p.city || "", address: p.address || "", phone: p.phone || "", email: p.email || "", wa: p.wa || "", admission: p.admission || "open", about: p.about || "", admFee: (p.fees || {}).adm || "", monFee: (p.fees || {}).mon || "", yrFee: (p.fees || {}).yr || "", classes: p.classes || "", modes: p.modes || "", logo: okLogo(x.inst.logo) });
     }
     return r;
   }
@@ -4821,17 +4843,36 @@ addEventListener("offline", stat);
     A2.web = 0;
     show();
   }
+  const AX = {
+    apply: { en: "Apply for admission", bn: "ভর্তির জন্য আবেদন করুন", ar: "قدّم طلب التسجيل", es: "Solicitar admisión", fr: "Demander l'admission", hi: "प्रवेश के लिए आवेदन करें", ur: "داخلے کے لیے درخواست دیں", id: "Daftar penerimaan", tr: "Kayıt için başvur", ru: "Подать заявку на поступление", pt: "Candidatar-se à matrícula", zh: "申请入学", de: "Zur Aufnahme bewerben" },
+    wa: { en: "WhatsApp", bn: "হোয়াটসঅ্যাপ", ar: "واتساب", es: "WhatsApp", fr: "WhatsApp", hi: "व्हाट्सऐप", ur: "واٹس ایپ", id: "WhatsApp", tr: "WhatsApp", ru: "WhatsApp", pt: "WhatsApp", zh: "WhatsApp", de: "WhatsApp" },
+    call: { en: "Call", bn: "কল", ar: "اتصال", es: "Llamar", fr: "Appeler", hi: "कॉल", ur: "کال", id: "Telepon", tr: "Ara", ru: "Позвонить", pt: "Ligar", zh: "致电", de: "Anrufen" },
+    det: { en: "Details", bn: "বিস্তারিত", ar: "التفاصيل", es: "Detalles", fr: "Détails", hi: "विवरण", ur: "تفصیل", id: "Detail", tr: "Ayrıntılar", ru: "Подробнее", pt: "Detalhes", zh: "详情", de: "Details" },
+    cls: { en: "Classes", bn: "ক্লাস সমূহ", ar: "الصفوف", es: "Clases", fr: "Classes", hi: "कक्षाएँ", ur: "جماعتیں", id: "Kelas", tr: "Sınıflar", ru: "Классы", pt: "Turmas", zh: "开设班级", de: "Klassen" },
+    mod: { en: "Available modes", bn: "কী কী মাধ্যম আছে", ar: "الأنظمة المتاحة", es: "Modalidades disponibles", fr: "Modes disponibles", hi: "उपलब्ध माध्यम", ur: "دستیاب طریقے", id: "Layanan tersedia", tr: "Mevcut seçenekler", ru: "Доступные форматы", pt: "Modalidades disponíveis", zh: "可选方式", de: "Verfügbare Formen" },
+    cls2: { en: "Classes offered (e.g. Nursery to Class 10)", bn: "ক্লাস সমূহ (কোন ক্লাস থেকে কোন ক্লাস পর্যন্ত)", ar: "الصفوف المتوفرة (من أي صف إلى أي صف)", es: "Clases ofrecidas (de qué clase a cuál)", fr: "Classes proposées (de quelle classe à laquelle)", hi: "उपलब्ध कक्षाएँ (किस कक्षा से किस कक्षा तक)", ur: "دستیاب جماعتیں (کس جماعت سے کس جماعت تک)", id: "Kelas yang tersedia (dari kelas berapa sampai berapa)", tr: "Sunulan sınıflar (hangi sınıftan hangisine)", ru: "Доступные классы (с какого по какой)", pt: "Turmas oferecidas (de qual a qual)", zh: "开设班级（从哪个年级到哪个年级）", de: "Angebotene Klassen (von welcher bis welcher)" },
+    mod2: { en: "Available modes (Residential, Non-residential, Day-care)", bn: "কী কী মাধ্যম আছে (আবাসিক, অনাবাসিক, ডে-কেয়ার)", ar: "الأنظمة المتاحة (داخلي، خارجي، رعاية نهارية)", es: "Modalidades (interno, externo, guardería diurna)", fr: "Modes (pensionnat, externat, garderie)", hi: "उपलब्ध माध्यम (आवासीय, गैर-आवासीय, डे-केयर)", ur: "دستیاب طریقے (اقامتی، غیر اقامتی، ڈے کیئر)", id: "Layanan (asrama, non-asrama, penitipan harian)", tr: "Seçenekler (yatılı, gündüzlü, gündüz bakımı)", ru: "Форматы (с проживанием, без проживания, продлёнка)", pt: "Modalidades (interno, externo, creche)", zh: "可选方式（住宿、走读、日托）", de: "Formen (Internat, Externat, Tagesbetreuung)" },
+    ph1: { en: "e.g. Nursery to Class 10", bn: "যেমন: প্লে থেকে দশম শ্রেণি", ar: "مثال: من الروضة إلى العاشر", es: "p. ej. Infantil a 10.º", fr: "ex. Maternelle à la 10e", hi: "जैसे नर्सरी से 10वीं", ur: "مثلاً نرسری سے دسویں", id: "mis. TK sampai kelas 10", tr: "örn. Anaokulu - 10. sınıf", ru: "напр. детсад – 10 класс", pt: "ex.: Infantil ao 10.º", zh: "如：幼儿班至十年级", de: "z. B. Vorschule bis Klasse 10" },
+    ph2: { en: "e.g. Residential, Non-residential, Day-care", bn: "যেমন: আবাসিক, অনাবাসিক, ডে-কেয়ার", ar: "مثال: داخلي، خارجي، رعاية نهارية", es: "p. ej. interno, externo, guardería diurna", fr: "ex. pensionnat, externat, garderie", hi: "जैसे आवासीय, गैर-आवासीय, डे-केयर", ur: "مثلاً اقامتی، غیر اقامتی، ڈے کیئر", id: "mis. asrama, non-asrama, penitipan harian", tr: "örn. yatılı, gündüzlü, gündüz bakımı", ru: "напр. с проживанием, без проживания, продлёнка", pt: "ex.: interno, externo, creche", zh: "如：住宿、走读、日托", de: "z. B. Internat, Externat, Tagesbetreuung" }
+  }, axT = (k) => {
+    let l = "en";
+    try {
+      l = LNG;
+    } catch (e) {
+    }
+    return AX[k] && (AX[k][l] || AX[k].en) || k;
+  };
   const aDet = () => {
     const i = A2.sel;
     if (!i) return "";
     if (A2.det) return aInfo(i);
     const s = stOf(i), em = EM.test(i.email || "") ? i.email : "", ph = wd(i.phone), wa = wd(i.wa), loc = [i.address, i.city, i.country].filter(Boolean).join(", "), msg = encodeURIComponent("Hello, I would like to ask about admission at " + i.name + "."), row = (ic2, lb, v) => `<div class="ir"><span class="ir-i">${ic2}</span><div><small>${lb}</small><div>${v}</div></div></div>`;
-    return `<div class="icard"><div class="ihd">${okLogo(i.logo) ? `<img src="${esc(i.logo)}" class="ilogo" alt="">` : `<span class="ilogo">${esc((i.name || "?")[0])}</span>`}<div class="gf1"><h3 class="iname">${esc(i.name)}</h3><div class="ityp">${esc([i.type, i.country].filter(Boolean).join(" · ") || "Institution")}</div></div></div><em class="abd" style="color:${s[1]};border-color:${s[1]}">${s[0]}</em><div class="irows">${row(I8('<path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/>'), "Address", esc(loc || "Not provided"))}${row(I8('<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>'), "Phone", esc(i.phone || "Not provided"))}${row(I8('<rect x="2" y="4" width="20" height="16" rx="3"/><path d="m22 7-9.2 6.1a1.5 1.5 0 0 1-1.6 0L2 7"/>'), "Admission email", esc(em || "Not provided"))}${row(WAI, "WhatsApp admission", esc(i.wa || "Not provided"))}</div>${i.about ? `<div class="iabout"><small>Institutional profile</small><p>${esc(i.about)}</p></div>` : ""}${i.ext ? `<div class="iabout"><small>Source</small><p>${i.loading ? "Searching the web for more details…" : "Information gathered from public online sources (OpenStreetMap, Wikidata, Wikipedia and web search). This institution has not joined ClasSphera." + (i.applyUrl ? " It has an online admission page of its own: use Apply online." : " No online admission page was found, so please contact it directly using the buttons below.")}</p></div>` : ""}<div class="iact">${wa ? `<a class="fcb wa" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${msg}">${WAI}<span>WhatsApp admission</span></a>` : ""}${em && !i.ext ? `<a class="fcb mail" href="mailto:${esc(em)}?subject=${encodeURIComponent("Admission inquiry")}">${I8('<rect x="2" y="4" width="20" height="16" rx="3"/><path d="m22 7-9.2 6.1a1.5 1.5 0 0 1-1.6 0L2 7"/>')}<span>Email</span></a>` : ""}${ph ? `<a class="fcb call" href="tel:+${ph}">${I8('<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>')}<span>Call</span></a>` : ""}${i.ext && /^https?:\/\//i.test(i.applyUrl || "") ? `<a class="fcb apply" target="_blank" rel="noopener" href="${esc(i.applyUrl)}"><span>Apply online</span></a>` : ""}${i.admission === "closed" || i.ext ? "" : '<button class="fcb apply" onclick="aForm()"><span>Apply online</span></button>'}<button type="button" class="fcb" onclick="aDetail()"><span>Details</span></button></div></div>`;
+    return `<div class="icard"><div class="ihd">${okLogo(i.logo) ? `<img src="${esc(i.logo)}" class="ilogo" alt="">` : `<span class="ilogo">${esc((i.name || "?")[0])}</span>`}<div class="gf1"><h3 class="iname">${esc(i.name)}</h3><div class="ityp">${esc([i.type, i.country].filter(Boolean).join(" · ") || "Institution")}</div></div></div><em class="abd" style="color:${s[1]};border-color:${s[1]}">${s[0]}</em><div class="irows">${row(I8('<path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/>'), "Address", esc(loc || "Not provided"))}${row(I8('<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>'), "Phone", esc(i.phone || "Not provided"))}${row(I8('<rect x="2" y="4" width="20" height="16" rx="3"/><path d="m22 7-9.2 6.1a1.5 1.5 0 0 1-1.6 0L2 7"/>'), "Admission email", esc(em || "Not provided"))}${row(WAI, "WhatsApp admission", esc(i.wa || "Not provided"))}${i.ext ? "" : row(I8('<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>'), `<span translate="no">${axT("cls")}</span>`, `<span translate="no">${esc(i.classes || "Not provided")}</span>`)}${i.ext ? "" : row(I8('<path d="m3 11 9-8 9 8"/><path d="M5 10v10h14V10"/>'), `<span translate="no">${axT("mod")}</span>`, `<span translate="no">${esc(i.modes || "Not provided")}</span>`)}</div>${i.about ? `<div class="iabout"><small>Institutional profile</small><p>${esc(i.about)}</p></div>` : ""}${i.ext ? `<div class="iabout"><small>Source</small><p>${i.loading ? "Searching the web for more details…" : "Information gathered from public online sources (OpenStreetMap, Wikidata, Wikipedia and web search). This institution has not joined ClasSphera." + (i.applyUrl ? " It has an online admission page of its own: use Apply online." : " No online admission page was found, so please contact it directly using the buttons below.")}</p></div>` : ""}<div class="iact ia2"><div class="iar r1">${i.ext && /^https?:\/\//i.test(i.applyUrl || "") ? `<a class="fcb apply" target="_blank" rel="noopener" href="${esc(i.applyUrl)}"><span translate="no">${axT("apply")}</span></a>` : ""}${i.admission === "closed" || i.ext ? "" : '<button class="fcb apply" onclick="aForm()"><span translate="no">' + axT("apply") + '</span></button>'}</div><div class="iar r2">${wa ? `<a class="fcb wa" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${msg}">${WAI}<span translate="no">${axT("wa")}</span></a>` : ""}${em && !i.ext ? `<a class="fcb mail" href="mailto:${esc(em)}?subject=${encodeURIComponent("Admission inquiry")}">${I8('<rect x="2" y="4" width="20" height="16" rx="3"/><path d="m22 7-9.2 6.1a1.5 1.5 0 0 1-1.6 0L2 7"/>')}<span>Email</span></a>` : ""}${ph ? `<a class="fcb call" href="tel:+${ph}">${I8('<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>')}<span translate="no">${axT("call")}</span></a>` : ""}<button type="button" class="fcb" onclick="aDetail()"><span translate="no">${axT("det")}</span></button></div></div></div>`;
   };
   function aDraw() {
     const r = $("#ares");
     if (!r) return;
-    r.innerHTML = A2.busy || A2.web && !A2.items.length ? '<p class="mu text-sm">Searching…</p>' : (A2.err ? `<p class="text-xs mu mb-2" style="grid-column:1/-1">${esc(A2.err)}</p>` : "") + (A2.items.length ? A2.items.map((i, n) => `<button class="glass p-3 w-full text-start flex gap-3 items-center ares-i ${A2.sel && A2.sel.sub === i.sub ? "asel" : ""}" onclick="aPick(${n})">${okLogo(i.logo) ? `<img src="${esc(i.logo)}" class="alg" alt="">` : `<span class="alg">${esc((i.name || "?")[0])}</span>`}<span class="gf1"><b>${esc(i.name)}</b><small class="block mu">${esc([i.type, i.city, i.country].filter(Boolean).join(" · "))}</small></span><em class="abd" style="color:${stOf(i)[1]}">${stOf(i)[0]}</em></button>`).join("") : '<div class="empty" style="grid-column:1/-1">No institutions found. Try another name, country or type.</div>') + (A2.web && A2.items.length ? '<p class="text-xs mu" style="grid-column:1/-1">Searching public sources…</p>' : "");
+    r.innerHTML = A2.busy || A2.web && !A2.items.length ? '<p class="mu text-sm">Searching…</p>' : (A2.err ? `<p class="text-xs mu mb-2" style="grid-column:1/-1">${esc(A2.err)}</p>` : "") + (A2.items.length ? A2.items.map((i, n) => `<button class="glass p-3 w-full text-start flex gap-3 items-center ares-i ${A2.sel && A2.sel.sub === i.sub ? "asel" : ""}" onclick="aPick(${n})">${okLogo(i.logo) ? `<img src="${esc(i.logo)}" class="alg" alt="">` : `<span class="alg">${esc((i.name || "?")[0])}</span>`}<span class="gf1"><b>${esc(i.name)}</b><small class="block mu" style="display:block">${esc([i.city, i.country].filter(Boolean).join(" · "))}</small></span><span style="display:flex;flex-direction:column;align-items:flex-end;gap:.45rem;flex:none">${i.type ? `<small class="mu">${esc(i.type)}</small>` : ""}<em class="abd" style="color:${stOf(i)[1]}">${stOf(i)[0]}</em></span></button>`).join("") : '<div class="empty" style="grid-column:1/-1">No institutions found. Try another name, country or type.</div>') + (A2.web && A2.items.length ? '<p class="text-xs mu" style="grid-column:1/-1">Searching public sources…</p>' : "");
   }
   window.aPick = (n) => {
     A2.sel = A2.items[n] || null;
@@ -4878,48 +4919,116 @@ addEventListener("offline", stat);
     }
   }
   V.admit = () => `<h2 class="sh">Global Online Admission</h2><p class="ss">Find a school, madrasah, college or university anywhere in the world and apply directly.</p><div class="dform asx"><div class="asrch">${I8('<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>', "as-l")}<input id="aq" type="search" placeholder="Search institution, city or country" value="${esc(A2.q)}" autocomplete="off" aria-label="Search institutions"><button class="asgo" onclick="aGo()" aria-label="Search">${I8('<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>')}</button></div><div class="as3"><div><label for="at">Institution type</label><select id="at" onchange="aSet('t',this.value)">${TYPES.map((x) => `<option value="${x}" ${A2.t === x ? "selected" : ""}>${x === "All" ? "All types" : x}</option>`).join("")}</select></div><div><label for="ac">Country</label><select id="ac" onchange="aSet('c',this.value)">${CTRY.map((x) => `<option value="${x}" ${A2.c === x ? "selected" : ""}>${x === "All" ? "All countries" : x}</option>`).join("")}</select></div><div><label for="aloc">Location</label><input id="aloc" placeholder="City or area" value="${esc(A2.loc)}" autocomplete="off"></div></div></div><div id="ares" class="agrid mt-4"></div>`;
+  const AF = {
+    gn: { en: "Guardian's name", bn: "অভিভাবকের নাম", ar: "اسم ولي الأمر", es: "Nombre del tutor", fr: "Nom du tuteur", hi: "अभिभावक का नाम", ur: "سرپرست کا نام", id: "Nama wali", tr: "Velinin adı", ru: "Имя опекуна", pt: "Nome do encarregado", zh: "监护人姓名", de: "Name des Erziehungsberechtigten" },
+    gp: { en: "Guardian's mobile number", bn: "অভিভাবকের মোবাইল নম্বর", ar: "رقم هاتف ولي الأمر", es: "Móvil del tutor", fr: "Mobile du tuteur", hi: "अभिभावक का मोबाइल नंबर", ur: "سرپرست کا موبائل نمبر", id: "Nomor HP wali", tr: "Velinin telefonu", ru: "Телефон опекуна", pt: "Telemóvel do encarregado", zh: "监护人手机号", de: "Handynummer des Erziehungsberechtigten" },
+    gr: { en: "Guardian's relation to the student (e.g. brother, uncle)", bn: "শিক্ষার্থীর সাথে অভিভাবকের সম্পর্ক (যেমন: ভাই, চাচা)", ar: "صلة ولي الأمر بالطالب (مثل: أخ، عم)", es: "Relación del tutor con el estudiante (p. ej. hermano, tío)", fr: "Lien du tuteur avec l'élève (ex. frère, oncle)", hi: "छात्र से अभिभावक का संबंध (जैसे भाई, चाचा)", ur: "طالب علم سے سرپرست کا رشتہ (مثلاً بھائی، چچا)", id: "Hubungan wali dengan siswa (mis. kakak, paman)", tr: "Velinin öğrenciyle yakınlığı (örn. abi, amca)", ru: "Кем опекун приходится ученику (напр. брат, дядя)", pt: "Relação do encarregado com o aluno (ex.: irmão, tio)", zh: "监护人与学生的关系（如：哥哥、叔叔）", de: "Beziehung zum Schüler (z. B. Bruder, Onkel)" },
+    s5: { en: "Guardian", bn: "অভিভাবকের তথ্য", ar: "بيانات ولي الأمر", es: "Datos del tutor", fr: "Informations sur le tuteur", hi: "अभिभावक की जानकारी", ur: "سرپرست کی معلومات", id: "Data wali", tr: "Veli bilgileri", ru: "Данные опекуна", pt: "Dados do encarregado", zh: "监护人信息", de: "Angaben zum Erziehungsberechtigten" },
+    t: { en: "Admission application", bn: "ভর্তির আবেদন", ar: "طلب التسجيل", es: "Solicitud de admisión", fr: "Demande d'admission", hi: "प्रवेश आवेदन", ur: "داخلہ درخواست", id: "Permohonan penerimaan", tr: "Kayıt başvurusu", ru: "Заявление о поступлении", pt: "Pedido de matrícula", zh: "入学申请", de: "Aufnahmeantrag" },
+    n: { en: "Your request goes only to this institution.", bn: "আপনার আবেদন শুধু এই প্রতিষ্ঠানের কাছেই যাবে।", ar: "يصل طلبك إلى هذه المؤسسة فقط.", es: "Tu solicitud solo llega a esta institución.", fr: "Votre demande n'est envoyée qu'à cet établissement.", hi: "आपका आवेदन केवल इसी संस्था को जाएगा।", ur: "آپ کی درخواست صرف اسی ادارے کو جائے گی۔", id: "Permohonan Anda hanya dikirim ke lembaga ini.", tr: "Başvurunuz yalnızca bu kuruma gider.", ru: "Ваша заявка уходит только в это учреждение.", pt: "O seu pedido vai apenas para esta instituição.", zh: "您的申请只会发送给这所学校。", de: "Ihr Antrag geht nur an diese Einrichtung." },
+    s1: { en: "Applicant", bn: "আবেদনকারীর তথ্য", ar: "بيانات المتقدم", es: "Datos del solicitante", fr: "Informations du candidat", hi: "आवेदक की जानकारी", ur: "درخواست گزار کی معلومات", id: "Data pemohon", tr: "Başvuran bilgileri", ru: "Данные абитуриента", pt: "Dados do candidato", zh: "申请人信息", de: "Angaben zum Bewerber" },
+    s2: { en: "Parents", bn: "পিতা-মাতার তথ্য", ar: "بيانات الوالدين", es: "Datos de los padres", fr: "Informations sur les parents", hi: "माता-पिता की जानकारी", ur: "والدین کی معلومات", id: "Data orang tua", tr: "Ebeveyn bilgileri", ru: "Данные родителей", pt: "Dados dos pais", zh: "父母信息", de: "Angaben zu den Eltern" },
+    s3: { en: "Education", bn: "শিক্ষাগত তথ্য", ar: "التعليم", es: "Educación", fr: "Scolarité", hi: "शिक्षा", ur: "تعلیم", id: "Pendidikan", tr: "Eğitim", ru: "Образование", pt: "Escolaridade", zh: "教育情况", de: "Bildung" },
+    s4: { en: "Contact and address", bn: "যোগাযোগ ও ঠিকানা", ar: "الاتصال والعنوان", es: "Contacto y dirección", fr: "Contact et adresse", hi: "संपर्क और पता", ur: "رابطہ اور پتہ", id: "Kontak dan alamat", tr: "İletişim ve adres", ru: "Контакты и адрес", pt: "Contacto e morada", zh: "联系方式与地址", de: "Kontakt und Adresse" },
+    name: { en: "Applicant full name", bn: "আবেদনকারীর পূর্ণ নাম", ar: "الاسم الكامل للمتقدم", es: "Nombre completo del solicitante", fr: "Nom complet du candidat", hi: "आवेदक का पूरा नाम", ur: "درخواست گزار کا پورا نام", id: "Nama lengkap pemohon", tr: "Başvuranın tam adı", ru: "Полное имя абитуриента", pt: "Nome completo do candidato", zh: "申请人全名", de: "Vollständiger Name des Bewerbers" },
+    dob: { en: "Date of birth", bn: "জন্ম তারিখ", ar: "تاريخ الميلاد", es: "Fecha de nacimiento", fr: "Date de naissance", hi: "जन्म तिथि", ur: "تاریخ پیدائش", id: "Tanggal lahir", tr: "Doğum tarihi", ru: "Дата рождения", pt: "Data de nascimento", zh: "出生日期", de: "Geburtsdatum" },
+    mn: { en: "Mother's name", bn: "মায়ের নাম", ar: "اسم الأم", es: "Nombre de la madre", fr: "Nom de la mère", hi: "माता का नाम", ur: "والدہ کا نام", id: "Nama ibu", tr: "Annenin adı", ru: "Имя матери", pt: "Nome da mãe", zh: "母亲姓名", de: "Name der Mutter" },
+    mp: { en: "Mother's mobile number", bn: "মায়ের মোবাইল নম্বর", ar: "رقم هاتف الأم", es: "Móvil de la madre", fr: "Mobile de la mère", hi: "माता का मोबाइल नंबर", ur: "والدہ کا موبائل نمبر", id: "Nomor HP ibu", tr: "Annenin telefonu", ru: "Телефон матери", pt: "Telemóvel da mãe", zh: "母亲手机号", de: "Handynummer der Mutter" },
+    fn: { en: "Father's name", bn: "বাবার নাম", ar: "اسم الأب", es: "Nombre del padre", fr: "Nom du père", hi: "पिता का नाम", ur: "والد کا نام", id: "Nama ayah", tr: "Babanın adı", ru: "Имя отца", pt: "Nome do pai", zh: "父亲姓名", de: "Name des Vaters" },
+    fp: { en: "Father's mobile number", bn: "বাবার মোবাইল নম্বর", ar: "رقم هاتف الأب", es: "Móvil del padre", fr: "Mobile du père", hi: "पिता का मोबाइल नंबर", ur: "والد کا موبائل نمبر", id: "Nomor HP ayah", tr: "Babanın telefonu", ru: "Телефон отца", pt: "Telemóvel do pai", zh: "父亲手机号", de: "Handynummer des Vaters" },
+    cls: { en: "Class / program applying for", bn: "যে ক্লাস / বিভাগে ভর্তি হতে চান", ar: "الصف / البرنامج المطلوب", es: "Clase / programa solicitado", fr: "Classe / programme souhaité", hi: "आवेदन की कक्षा / कार्यक्रम", ur: "درخواست کی جماعت / پروگرام", id: "Kelas / program yang dituju", tr: "Başvurulan sınıf / program", ru: "Класс / программа", pt: "Turma / programa pretendido", zh: "申请的班级/专业", de: "Gewünschte Klasse / Programm" },
+    prev: { en: "Previous institution attended", bn: "আগে যে প্রতিষ্ঠানে পড়েছে", ar: "المؤسسة التي درس فيها سابقًا", es: "Institución anterior", fr: "Établissement précédent", hi: "पहले पढ़ी हुई संस्था", ur: "پہلے جس ادارے میں پڑھا", id: "Lembaga sebelumnya", tr: "Önceki okul", ru: "Прежнее учебное заведение", pt: "Instituição anterior", zh: "此前就读学校", de: "Frühere Einrichtung" },
+    ph: { en: "Mobile / WhatsApp number", bn: "মোবাইল / হোয়াটসঅ্যাপ নম্বর", ar: "رقم الجوال / واتساب", es: "Móvil / WhatsApp", fr: "Mobile / WhatsApp", hi: "मोबाइल / व्हाट्सऐप नंबर", ur: "موبائل / واٹس ایپ نمبر", id: "Nomor HP / WhatsApp", tr: "Cep / WhatsApp numarası", ru: "Телефон / WhatsApp", pt: "Telemóvel / WhatsApp", zh: "手机 / WhatsApp 号码", de: "Handy / WhatsApp" },
+    em: { en: "Email", bn: "ইমেইল", ar: "البريد الإلكتروني", es: "Correo electrónico", fr: "E-mail", hi: "ईमेल", ur: "ای میل", id: "Email", tr: "E-posta", ru: "Эл. почта", pt: "E-mail", zh: "电子邮箱", de: "E-Mail" },
+    pa: { en: "Permanent address", bn: "স্থায়ী ঠিকানা", ar: "العنوان الدائم", es: "Dirección permanente", fr: "Adresse permanente", hi: "स्थायी पता", ur: "مستقل پتہ", id: "Alamat tetap", tr: "Kalıcı adres", ru: "Постоянный адрес", pt: "Morada permanente", zh: "永久地址", de: "Dauerhafte Adresse" },
+    pl: { en: "Country and city", bn: "দেশ ও শহর", ar: "الدولة والمدينة", es: "País y ciudad", fr: "Pays et ville", hi: "देश और शहर", ur: "ملک اور شہر", id: "Negara dan kota", tr: "Ülke ve şehir", ru: "Страна и город", pt: "País e cidade", zh: "国家和城市", de: "Land und Stadt" },
+    ms: { en: "Message", bn: "বার্তা", ar: "رسالة", es: "Mensaje", fr: "Message", hi: "संदेश", ur: "پیغام", id: "Pesan", tr: "Mesaj", ru: "Сообщение", pt: "Mensagem", zh: "留言", de: "Nachricht" },
+    opt: { en: "optional", bn: "ঐচ্ছিক", ar: "اختياري", es: "opcional", fr: "facultatif", hi: "वैकल्पिक", ur: "اختیاری", id: "opsional", tr: "isteğe bağlı", ru: "необязательно", pt: "opcional", zh: "选填", de: "optional" },
+    req: { en: "Please fill in all required fields", bn: "সব আবশ্যক ঘর পূরণ করুন", ar: "يرجى ملء جميع الحقول المطلوبة", es: "Completa todos los campos obligatorios", fr: "Remplissez tous les champs obligatoires", hi: "कृपया सभी आवश्यक खाने भरें", ur: "براہ کرم تمام لازمی خانے پُر کریں", id: "Isi semua kolom wajib", tr: "Tüm zorunlu alanları doldurun", ru: "Заполните все обязательные поля", pt: "Preencha todos os campos obrigatórios", zh: "请填写所有必填项", de: "Bitte alle Pflichtfelder ausfüllen" },
+    bp: { en: "Enter a valid phone number", bn: "সঠিক মোবাইল নম্বর দিন", ar: "أدخل رقم هاتف صحيحًا", es: "Introduce un teléfono válido", fr: "Entrez un numéro valide", hi: "सही फ़ोन नंबर दर्ज करें", ur: "درست فون نمبر درج کریں", id: "Masukkan nomor telepon yang valid", tr: "Geçerli bir telefon numarası girin", ru: "Введите корректный номер", pt: "Introduza um número válido", zh: "请输入有效的电话号码", de: "Gültige Telefonnummer eingeben" },
+    be: { en: "Enter a valid email", bn: "সঠিক ইমেইল দিন", ar: "أدخل بريدًا صحيحًا", es: "Introduce un correo válido", fr: "Entrez un e-mail valide", hi: "सही ईमेल दर्ज करें", ur: "درست ای میل درج کریں", id: "Masukkan email yang valid", tr: "Geçerli bir e-posta girin", ru: "Введите корректный e-mail", pt: "Introduza um e-mail válido", zh: "请输入有效的邮箱", de: "Gültige E-Mail eingeben" },
+    sb: { en: "Submit application", bn: "আবেদন জমা দিন", ar: "إرسال الطلب", es: "Enviar solicitud", fr: "Envoyer la demande", hi: "आवेदन जमा करें", ur: "درخواست جمع کریں", id: "Kirim permohonan", tr: "Başvuruyu gönder", ru: "Отправить заявку", pt: "Enviar pedido", zh: "提交申请", de: "Antrag senden" },
+    sbe: { en: "Submit by email", bn: "ইমেইলে জমা দিন", ar: "إرسال بالبريد", es: "Enviar por correo", fr: "Envoyer par e-mail", hi: "ईमेल से जमा करें", ur: "ای میل سے جمع کریں", id: "Kirim lewat email", tr: "E-posta ile gönder", ru: "Отправить по почте", pt: "Enviar por e-mail", zh: "通过邮件提交", de: "Per E-Mail senden" },
+    sbw: { en: "Submit on WhatsApp", bn: "হোয়াটসঅ্যাপে জমা দিন", ar: "إرسال عبر واتساب", es: "Enviar por WhatsApp", fr: "Envoyer sur WhatsApp", hi: "व्हाट्सऐप पर जमा करें", ur: "واٹس ایپ پر جمع کریں", id: "Kirim lewat WhatsApp", tr: "WhatsApp ile gönder", ru: "Отправить в WhatsApp", pt: "Enviar por WhatsApp", zh: "通过 WhatsApp 提交", de: "Per WhatsApp senden" },
+    ok: { en: "Application submitted", bn: "আবেদন জমা হয়েছে", ar: "تم إرسال الطلب", es: "Solicitud enviada", fr: "Demande envoyée", hi: "आवेदन जमा हो गया", ur: "درخواست جمع ہو گئی", id: "Permohonan terkirim", tr: "Başvuru gönderildi", ru: "Заявка отправлена", pt: "Pedido enviado", zh: "申请已提交", de: "Antrag gesendet" }
+  }, afT = (k) => {
+    let l = "en";
+    try {
+      l = LNG;
+    } catch (e) {
+    }
+    return AF[k] && (AF[k][l] || AF[k].en) || k;
+  };
   window.aForm = () => {
     const i = A2.sel;
     if (!i) return;
-    modal(`<div class="aform"><h3 class="text-lg font-bold">Apply to ${esc(i.name)}</h3><p class="text-xs mu">Your request goes only to this institution.</p><label>Applicant full name</label><input id="ap1" maxlength="80"><label>Date of birth</label><input id="ap2" type="date"><label>Class / program applying for</label><input id="ap3" maxlength="80"><label>Parent or guardian name</label><input id="ap4" maxlength="80"><label>Mobile / WhatsApp number</label><input id="ap5" type="tel" maxlength="20"><label>Email</label><input id="ap6" type="email" maxlength="80"><label>Country and city</label><input id="ap7" maxlength="80"><label>Message (optional)</label><textarea id="ap8" rows="3" maxlength="500"></textarea>${i.ext ? `<div class="grid grid-cols-2 gap-2 mt-5"><button class="btn pri" onclick="aSend('email')">Submit by email</button><button class="btn" onclick="aSend('wa')">Submit on WhatsApp</button></div>` : `<div class="flex justify-end mt-5"><button class="btn pri" onclick="aSend('app')">SUBMIT</button></div>`}</div>`);
+    const fld = (n, k, o) => `<div class="aff${o.w ? " afw" : ""}"><label for="ap${n}">${afT(k)}${o.opt ? ` <i class="afo">(${afT("opt")})</i>` : ` <b class="afr">*</b>`}</label>${o.ta ? `<textarea id="ap${n}" rows="3" maxlength="500" oninput="this.classList.remove('afe')"></textarea>` : `<input id="ap${n}" type="${o.ty || "text"}" ${o.ty === "tel" ? 'inputmode="tel" ' : ""}${o.ty === "date" ? `max="${new Date().toISOString().slice(0, 10)}" ` : ""}maxlength="${o.m || 80}" autocomplete="${o.ac || "off"}" oninput="this.classList.remove('afe')">`}</div>`;
+    modal(`<div class="aform af2" translate="no"><h3 class="text-lg font-bold">${afT("t")}</h3><div class="afi">${esc(i.name)}</div><p class="text-xs mu">${afT("n")}</p>`
+      + `<div class="afs">${afT("s1")}</div><div class="afg">${fld(1, "name", { w: 1 })}${fld(2, "dob", { ty: "date", w: 1 })}</div>`
+      + `<div class="afs">${afT("s2")}</div><div class="afg">${fld(9, "mn", {})}${fld(10, "mp", { ty: "tel", m: 20 })}${fld(4, "fn", {})}${fld(11, "fp", { ty: "tel", m: 20 })}</div>`
+      + `<div class="afs">${afT("s3")}</div><div class="afg">${fld(3, "cls", { w: 1 })}${fld(12, "prev", { w: 1, m: 120 })}</div>`
+      + `<div class="afs">${afT("s5")}</div><div class="afg">${fld(14, "gn", {})}${fld(15, "gp", { ty: "tel", m: 20 })}${fld(16, "gr", { w: 1 })}</div>`
+      + `<div class="afs">${afT("s4")}</div><div class="afg">${fld(5, "ph", { ty: "tel", m: 20, w: 1 })}${fld(6, "em", { ty: "email", opt: 1, w: 1 })}${fld(13, "pa", { w: 1, m: 200 })}${fld(7, "pl", { w: 1 })}${fld(8, "ms", { opt: 1, ta: 1, w: 1 })}</div>`
+      + (i.ext ? `<div class="afb"><button class="btn pri" onclick="aSend('email')">${afT("sbe")}</button><button class="btn" onclick="aSend('wa')">${afT("sbw")}</button></div>` : `<div class="afb"><button class="btn pri" onclick="aSend('app')">${afT("sb")}</button></div>`) + `</div>`);
   };
   window.aoOpenApply = async (sub) => {
     try {
       const j = await gp2("/api/admit/info", { sub });
-      A2.sel = { sub: j.sub, name: j.name, ext: false, wa: "", email: "" };
-      if (j.admission === "closed") {
-        modal(`<div class="aform"><h3 class="text-lg font-bold">${esc(j.name)}</h3><p class="mu mt-2">Admissions are closed at the moment.</p></div>`);
-        return;
-      }
-      aForm();
+      A2.sel = { sub: j.sub, name: j.name, type: j.type || "", ext: false, country: j.country || "", city: j.city || "", address: j.address || "", phone: j.phone || "", email: j.email || "", wa: j.wa || "", about: j.about || "", admission: j.admission || "open", admFee: j.admFee || "", monFee: j.monFee || "", yrFee: j.yrFee || "", classes: j.classes || "", modes: j.modes || "", logo: j.logo || "" };
+      A2.det = false;
+      modal(aDet());
     } catch (e) {
       toast(e.message || "Institution not found");
     }
   };
   window.aSend = async (m) => {
-    const i = A2.sel, v = (n) => ($("#ap" + n).value || "").trim();
+    const i = A2.sel, v = (n) => ($("#ap" + n).value || "").trim(), mark = (ns) => {
+      ns.forEach((n) => $("#ap" + n).classList.add("afe"));
+      const f = $("#ap" + ns[0]);
+      f.focus();
+      try {
+        f.scrollIntoView({ block: "center", behavior: "smooth" });
+      } catch (e) {
+      }
+    };
     if (!i) return;
-    if (!v(1) || !v(3) || !v(4) || !v(5)) return toast("Fill in name, class, guardian and phone");
-    if (!/^\+?\d{7,15}$/.test(v(5).replace(/[\s-]/g, ""))) return toast("Enter a valid phone number");
-    if (v(6) && !EM.test(v(6))) return toast("Enter a valid email");
-    if ([1, 2, 3, 4, 5, 6, 7, 8].some((n) => risky(v(n)))) {
+    document.querySelectorAll(".af2 .afe").forEach((e) => e.classList.remove("afe"));
+    const miss = [1, 2, 9, 10, 4, 11, 3, 12, 14, 15, 16, 5, 13, 7].filter((n) => !v(n));
+    if (miss.length) {
+      mark(miss);
+      return toast(afT("req"));
+    }
+    const phOk = (s) => /^\+?\d{7,15}$/.test(s.replace(/[\s-]/g, "")), badPh = [5, 10, 11, 15].filter((n) => !phOk(v(n)));
+    if (badPh.length) {
+      mark(badPh);
+      return toast(afT("bp"));
+    }
+    if (v(6) && !EM.test(v(6))) {
+      mark([6]);
+      return toast(afT("be"));
+    }
+    if ([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].some((n) => risky(v(n)))) {
       threat("Injection in admission form", v(1));
       return;
     }
     const body = `Admission request · ${i.name}
 Applicant: ${v(1)}
-Date of birth: ${v(2) || "-"}
+Date of birth: ${v(2)}
 Class / program: ${v(3)}
-Guardian: ${v(4)}
+Previous institution: ${v(12)}
+Father: ${v(4)} · ${v(11)}
+Mother: ${v(9)} · ${v(10)}
+Guardian: ${v(14)} · ${v(15)} (${v(16)})
 Phone: ${v(5)}
 Email: ${v(6) || "-"}
-From: ${v(7) || "-"}
-Message: ${v(8) || "-"}`;
+Permanent address: ${v(13)}
+From: ${v(7)}
+Message: ${v(8) || "-"}`, ap = { name: v(1), dob: v(2), cls: v(3), guardian: v(14), guardianNo: v(15), relation: v(16), phone: v(5), email: v(6), place: v(7), note: v(8), mother: v(9), motherNo: v(10), father: v(4), fatherNo: v(11), prev: v(12), addr: v(13) };
     if (m === "app") {
       try {
-        await gp2("/api/admit/apply", { sub: i.sub, applicant: { name: v(1), dob: v(2), cls: v(3), guardian: v(4), phone: v(5), email: v(6), place: v(7), note: v(8) } });
+        await gp2("/api/admit/apply", { sub: i.sub, applicant: ap });
         closeM();
-        toast("Application submitted to " + i.name);
+        toast(afT("ok") + " · " + i.name);
       } catch (e) {
         toast(e.message || "Could not send. Please try again.");
       }
@@ -4929,14 +5038,14 @@ Message: ${v(8) || "-"}`;
       const n = wd(i.wa);
       if (!n) return toast("This institution has no WhatsApp number");
       window.open("https://wa.me/" + n + "?text=" + encodeURIComponent(body), "_blank", "noopener");
-      if (!i.ext) gp2("/api/admit/apply", { sub: i.sub, applicant: { name: v(1), dob: v(2), cls: v(3), guardian: v(4), phone: v(5), email: v(6), place: v(7), note: v(8) } }).then(() => toast("Application also filed with " + i.name)).catch(() => {
+      if (!i.ext) gp2("/api/admit/apply", { sub: i.sub, applicant: ap }).then(() => toast(afT("ok") + " · " + i.name)).catch(() => {
       });
       return;
     }
     try {
-      await gp2("/api/admit/apply", { sub: i.sub, applicant: { name: v(1), dob: v(2), cls: v(3), guardian: v(4), phone: v(5), email: v(6), place: v(7), note: v(8) } });
+      await gp2("/api/admit/apply", { sub: i.sub, applicant: ap });
       closeM();
-      toast("Application submitted to " + i.name);
+      toast(afT("ok") + " · " + i.name);
     } catch (e) {
       if (EM.test(i.email || "")) {
         location.href = "mailto:" + i.email + "?subject=" + encodeURIComponent("Admission request: " + v(1)) + "&body=" + encodeURIComponent(body);
@@ -4951,7 +5060,7 @@ Message: ${v(8) || "-"}`;
   D.web = () => wb0() + (adm() ? pubCard() : "");
   window.gaPub = async () => {
     if (!adm()) return;
-    const v = (i) => ($("#" + i).value || "").trim(), x = w(), p = { listed: $("#pb0").checked, country: v("pb1"), city: v("pb2"), address: v("pb3"), phone: v("pb4"), email: v("pb5"), wa: v("pb6"), admission: v("pb7"), about: v("pb8"), fees: (x.pub || {}).fees };
+    const v = (i) => ($("#" + i).value || "").trim(), x = w(), p = { listed: $("#pb0").checked, country: v("pb1"), city: v("pb2"), address: v("pb3"), phone: v("pb4"), email: v("pb5"), wa: v("pb6"), admission: v("pb7"), about: v("pb8"), fees: (x.pub || {}).fees, classes: (x.pub || {}).classes, modes: (x.pub || {}).modes };
     if (Object.values(p).some((a) => typeof a === "string" && bad(a))) return;
     if (p.email && !EM.test(p.email)) return toast("Enter a valid email");
     x.pub = p;
@@ -4979,7 +5088,7 @@ Message: ${v(8) || "-"}`;
       const p = w().pub || {}, f = (id, l, v, ty, ph, m) => `<label for="${id}">${l}</label><input id="${id}" type="${ty}" value="${esc(v || "")}" maxlength="${m}" placeholder="${ph}" autocomplete="off">`;
       setTimeout(() => window.aoLoad && window.aoLoad(), 0);
       setTimeout(() => window.aoQrDraw && window.aoQrDraw(), 0);
-      return hd + (window.aoLinkCard ? aoLinkCard() : "") + `<div id="aoapps" class="mb-4"><p class="text-xs mu">Loading applications…</p></div><p class="text-sm mu mb-3">These details appear on your institution card in Global Online Admission.</p><div class="dform"><label>Address (saved at sign-up)</label><input value="${esc(adF())}" readonly disabled>${f("ao1", "Admission phone number", p.phone, "tel", "+8801…", 30)}${f("ao2", "Admission email", p.email, "email", "admission@yourschool.com", 80)}${f("ao3", "WhatsApp admission number (with country code)", p.wa, "tel", "+8801…", 30)}${f("ao4", "Admission fee", (p.fees || {}).adm, "text", "e.g. ৳5,000", 40)}${f("ao5", "Monthly fee", (p.fees || {}).mon, "text", "e.g. ৳1,500 per month", 40)}${f("ao6", "Yearly fee", (p.fees || {}).yr, "text", "e.g. ৳15,000 per year", 40)}<label for="ao7">About the institution</label><textarea id="ao7" rows="4" maxlength="400" placeholder="Write a short introduction of your institution">${esc(p.about || "")}</textarea><button class="btn pri w-full mt-4" onclick="aoSave()">Save</button></div>`;
+      return hd + (window.aoLinkCard ? aoLinkCard() : "") + `<div id="aoapps" class="mb-4"><p class="text-xs mu">Loading applications…</p></div><p class="text-sm mu mb-3">These details appear on your institution card in Global Online Admission.</p><div class="dform"><label>Address (saved at sign-up)</label><input value="${esc(adF())}" readonly disabled>${f("ao1", "Admission phone number", p.phone, "tel", "+8801…", 30)}${f("ao2", "Admission email", p.email, "email", "admission@yourschool.com", 80)}${f("ao3", "WhatsApp admission number (with country code)", p.wa, "tel", "+8801…", 30)}${f("ao8", `<span translate="no">${axT("cls2")}</span>`, p.classes, "text", axT("ph1"), 80)}${f("ao9", `<span translate="no">${axT("mod2")}</span>`, p.modes, "text", axT("ph2"), 80)}${f("ao4", "Admission fee", (p.fees || {}).adm, "text", "e.g. ৳5,000", 40)}${f("ao5", "Monthly fee", (p.fees || {}).mon, "text", "e.g. ৳1,500 per month", 40)}${f("ao6", "Yearly fee", (p.fees || {}).yr, "text", "e.g. ৳15,000 per year", 40)}<label for="ao7">About the institution</label><textarea id="ao7" rows="4" maxlength="400" placeholder="Write a short introduction of your institution">${esc(p.about || "")}</textarea><button class="btn pri w-full mt-4" onclick="aoSave()">Save</button></div>`;
     };
     const st1 = D.settings;
     D.settings = function() {
@@ -4988,12 +5097,12 @@ Message: ${v(8) || "-"}`;
     };
     window.aoSave = async () => {
       if (!adm()) return;
-      const v = (i) => ($("#" + i).value || "").trim(), ph = v("ao1"), em = v("ao2"), wa = v("ao3"), fa = v("ao4"), fm = v("ao5"), fy = v("ao6"), ab = v("ao7");
-      if ([ph, em, wa, fa, fm, fy, ab].some((a2) => bad(a2))) return;
+      const v = (i) => ($("#" + i).value || "").trim(), ph = v("ao1"), em = v("ao2"), wa = v("ao3"), fa = v("ao4"), fm = v("ao5"), fy = v("ao6"), ab = v("ao7"), cl = v("ao8"), md = v("ao9");
+      if ([ph, em, wa, fa, fm, fy, ab, cl, md].some((a2) => bad(a2))) return;
       if (em && !EM.test(em)) return toast("Enter a valid email");
       if (ph && !PH.test(ph)) return toast("Enter a valid phone number");
       if (wa && !PH.test(wa)) return toast("Enter a valid WhatsApp number");
-      const x = w(), a = (x.inst || {}).addr || {}, o = x.pub || {}, p = __spreadProps(__spreadValues({}, o), { phone: ph, email: em, wa, country: o.country || a.k || "", city: o.city || a.c || "", address: o.address || adS(), admission: o.admission || "open", about: ab, fees: { adm: fa, mon: fm, yr: fy }, listed: o.listed !== false });
+      const x = w(), a = (x.inst || {}).addr || {}, o = x.pub || {}, p = __spreadProps(__spreadValues({}, o), { phone: ph, email: em, wa, country: o.country || a.k || "", city: o.city || a.c || "", address: o.address || adS(), admission: o.admission || "open", about: ab, classes: cl, modes: md, fees: { adm: fa, mon: fm, yr: fy }, listed: o.listed !== false });
       x.pub = p;
       save();
       try {
@@ -5051,7 +5160,7 @@ Message: ${v(8) || "-"}`;
       s.onerror = no;
       document.head.appendChild(s);
     });
-    window.aoLinkCard = () => `<div class="dform mb-4"><h3 class="font-bold">Admission link and QR code</h3><p class="text-xs mu mb-3">Anyone who scans the QR code or opens the link lands directly on your admission form. Print it on a poster, banner or ID card, or send it on WhatsApp.</p><div style="display:flex;gap:1rem;flex-wrap:wrap;align-items:center"><div id="aoqr" style="background:#fff;padding:10px;border-radius:14px;width:220px;min-height:220px;display:flex;align-items:center;justify-content:center"></div><div style="flex:1;min-width:210px"><label for="aolk">Your admission link</label><input id="aolk" readonly value="${esc(aoLink())}" onclick="this.select()"><div class="flex flex-wrap gap-2 mt-3"><button class="btn pri" onclick="aoCopy()">Copy link</button><button class="btn" onclick="aoShare()">Share</button><button class="btn" onclick="aoQrDl()">Download QR</button><button class="btn" onclick="aoQrPrint()">Print poster</button></div></div></div></div>`;
+    window.aoLinkCard = () => `<div class="dform mb-4"><h3 class="font-bold">Admission link and QR code</h3><p class="text-xs mu mb-3">Anyone who scans the QR code or opens the link lands directly on your institution page, with the apply button. Print it on a poster, banner or ID card, or send it on WhatsApp.</p><div style="display:flex;gap:1rem;flex-wrap:wrap;align-items:center"><div id="aoqr" style="background:#fff;padding:10px;border-radius:14px;width:220px;min-height:220px;display:flex;align-items:center;justify-content:center"></div><div style="flex:1;min-width:210px"><label for="aolk">Your admission link</label><input id="aolk" readonly value="${esc(aoLink())}" onclick="this.select()"><div class="flex flex-wrap gap-2 mt-3"><button class="btn pri" onclick="aoCopy()">Copy link</button><button class="btn" onclick="aoShare()">Share</button><button class="btn" onclick="aoQrDl()">Download QR</button><button class="btn" onclick="aoQrPrint()">Print poster</button></div></div></div></div>`;
     const aoQrFont = '"Pinyon Script","Great Vibes","Segoe Script","Snell Roundhand","Apple Chancery","Lucida Handwriting",cursive';
     const aoQrLoad = (src, cors) => new Promise((ok) => {
       const im = new Image();
@@ -5256,7 +5365,7 @@ Message: ${v(8) || "-"}`;
     const aoRow = (l, v, wd2) => `<div class="${wd2 ? "w" : ""}"><small>${l}</small><b>${esc(v || "-")}</b></div>`;
     const aoCard = (a) => {
       const st = a.status === "approved" ? ["Approved", "#34d399"] : a.status === "rejected" ? ["Rejected", "#f87171"] : ["New", "#fbbf24"], id = esc(a.id);
-      return `<div class="apf"><div class="apf-h"><div><div class="apf-t">Admission application form</div><div class="text-xs mu">${esc((w().inst || {}).name || "")}</div></div><div class="text-right"><div class="font-bold">${id}</div><div class="text-xs mu">${esc(String(a.at || "").slice(0, 10))}</div><em class="abd" style="color:${st[1]};border-color:${st[1]}">${st[0]}</em></div></div><div class="apf-g">${aoRow("Applicant full name", a.name, 1)}${aoRow("Date of birth", a.dob)}${aoRow("Class / program", a.cls)}${aoRow("Parent or guardian", a.guardian)}${aoRow("Mobile / WhatsApp", a.phone)}${aoRow("Email", a.email, 1)}${aoRow("Country and city", a.place, 1)}${a.note ? aoRow("Message", a.note, 1) : ""}</div><div class="apf-a">${a.status === "approved" || a.status === "rejected" ? "" : `<button class="btn pri" onclick="aoOk('${id}')">Approve</button><button class="btn" onclick="aoNo('${id}')">Reject</button>`}<button class="btn" onclick="aoPrint('${id}')">Print</button></div></div>`;
+      return `<div class="apf"><div class="apf-h"><div><div class="apf-t">Admission application form</div><div class="text-xs mu">${esc((w().inst || {}).name || "")}</div></div><div class="text-right"><div class="font-bold">${id}</div><div class="text-xs mu">${esc(String(a.at || "").slice(0, 10))}</div><em class="abd" style="color:${st[1]};border-color:${st[1]}">${st[0]}</em></div></div><div class="apf-g">${aoRow("Applicant full name", a.name, 1)}${aoRow("Date of birth", a.dob)}${aoRow("Class / program", a.cls)}${a.father || a.mother ? aoRow("Father's name", a.father || a.guardian) + aoRow("Father's mobile", a.fatherNo) + aoRow("Mother's name", a.mother) + aoRow("Mother's mobile", a.motherNo) : a.relation ? "" : aoRow("Parent or guardian", a.guardian)}${a.relation ? aoRow("Guardian's name", a.guardian) + aoRow("Guardian's mobile", a.guardianNo) + aoRow("Relation to student", a.relation, 1) : ""}${a.prev ? aoRow("Previous institution", a.prev, 1) : ""}${aoRow("Mobile / WhatsApp", a.phone)}${aoRow("Email", a.email, 1)}${a.addr ? aoRow("Permanent address", a.addr, 1) : ""}${aoRow("Country and city", a.place, 1)}${a.note ? aoRow("Message", a.note, 1) : ""}</div><div class="apf-a">${a.status === "approved" || a.status === "rejected" ? "" : `<button class="btn pri" onclick="aoOk('${id}')">Approve</button><button class="btn" onclick="aoNo('${id}')">Reject</button>`}<button class="btn" onclick="aoPrint('${id}')">Print</button></div></div>`;
     };
     const aoDraw = () => {
       const el = $("#aoapps");
@@ -5324,7 +5433,7 @@ Message: ${v(8) || "-"}`;
       if (!a) return;
       const x = w(), r = (l, v) => `<tr><th>${l}</th><td>${esc(v || "-")}</td></tr>`, p = window.open("", "_blank");
       if (!p) return toast("Allow pop-ups to print");
-      p.document.write(`<!doctype html><meta charset="utf-8"><title>${esc(a.id)}</title><style>body{font:15px Arial,sans-serif;margin:32px;color:#111}h1{font-size:20px;margin:0}h2{font-size:13px;letter-spacing:.12em;color:#555;margin:4px 0 18px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:9px;text-align:left;vertical-align:top}th{width:34%;background:#f1f5f9}.s{margin-top:60px;display:flex;justify-content:space-between}.s div{border-top:1px solid #333;padding-top:6px;width:40%;text-align:center;font-size:13px}</style><h1>${esc((x.inst || {}).name || "")}</h1><h2>ADMISSION APPLICATION FORM · ${esc(a.id)} · ${esc(String(a.at || "").slice(0, 10))}</h2><table>${r("Applicant full name", a.name)}${r("Date of birth", a.dob)}${r("Class / program", a.cls)}${r("Parent or guardian", a.guardian)}${r("Mobile / WhatsApp", a.phone)}${r("Email", a.email)}${r("Country and city", a.place)}${r("Message", a.note)}</table><div class="s"><div>Guardian signature</div><div>Head of institution</div></div>`);
+      p.document.write(`<!doctype html><meta charset="utf-8"><title>${esc(a.id)}</title><style>body{font:15px Arial,sans-serif;margin:32px;color:#111}h1{font-size:20px;margin:0}h2{font-size:13px;letter-spacing:.12em;color:#555;margin:4px 0 18px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:9px;text-align:left;vertical-align:top}th{width:34%;background:#f1f5f9}.s{margin-top:60px;display:flex;justify-content:space-between}.s div{border-top:1px solid #333;padding-top:6px;width:40%;text-align:center;font-size:13px}</style><h1>${esc((x.inst || {}).name || "")}</h1><h2>ADMISSION APPLICATION FORM · ${esc(a.id)} · ${esc(String(a.at || "").slice(0, 10))}</h2><table>${r("Applicant full name", a.name)}${r("Date of birth", a.dob)}${r("Class / program", a.cls)}${a.father || a.mother ? r("Father's name", a.father || a.guardian) + r("Father's mobile", a.fatherNo) + r("Mother's name", a.mother) + r("Mother's mobile", a.motherNo) : a.relation ? "" : r("Parent or guardian", a.guardian)}${a.relation ? r("Guardian's name", a.guardian) + r("Guardian's mobile", a.guardianNo) + r("Relation to student", a.relation) : ""}${a.prev ? r("Previous institution", a.prev) : ""}${r("Mobile / WhatsApp", a.phone)}${r("Email", a.email)}${a.addr ? r("Permanent address", a.addr) : ""}${r("Country and city", a.place)}${r("Message", a.note)}</table><div class="s"><div>Guardian signature</div><div>Head of institution</div></div>`);
       p.document.close();
       p.focus();
       setTimeout(() => p.print(), 300);
