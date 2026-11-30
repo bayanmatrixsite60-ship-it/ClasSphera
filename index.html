@@ -1,5 +1,28 @@
 <!DOCTYPE html>
-<html lang="en" spellcheck="false"><head><meta charset="utf-8">
+<html lang="en" spellcheck="false"><head>
+<script id="cs-compat">
+/* ClasSphera compatibility guard (plain ES5, runs before the app).
+   Old browsers and WebViews (common on Huawei phones without Google services) cannot run the app code.
+   Instead of a blank screen the person sees what to do. */
+(function(){
+ var old=false;
+ try{new Function('var a={};return a?.b??1')()}catch(e){if(e instanceof SyntaxError)old=true}
+ try{if(!(window.Promise&&window.fetch&&window.Map&&Object.assign&&Array.prototype.includes))old=true}catch(e){old=true}
+ var bn=/^bn/i.test(navigator.language||'');
+ function show(){
+  if(document.getElementById('cs-old')||!document.body)return;
+  var u=location.origin+'/',d=document.createElement('div');d.id='cs-old';
+  d.setAttribute('style','position:fixed;left:0;right:0;top:0;bottom:0;z-index:2147483000;background:#070812;color:#e6e9f5;display:flex;align-items:center;justify-content:center;padding:20px;font-family:sans-serif;text-align:center;overflow:auto');
+  d.innerHTML='<div style="max-width:420px"><div style="font-size:42px">&#9888;</div><h2 style="margin:.4em 0">'+(bn?'\u098f\u0987 \u09ac\u09cd\u09b0\u09be\u0989\u099c\u09be\u09b0\u09c7 \u0985\u09cd\u09af\u09be\u09aa\u099f\u09bf \u099a\u09b2\u099b\u09c7 \u09a8\u09be':'This browser cannot run ClasSphera')+'</h2><p style="line-height:1.6;color:#b8c0e0">'+(bn?'\u09ac\u09cd\u09b0\u09be\u0989\u099c\u09be\u09b0 \u09ac\u09be \u0993\u09af\u09bc\u09c7\u09ac\u09ad\u09bf\u0989 \u09aa\u09c1\u09b0\u09a8\u09cb\u0964 Huawei Browser \u09ac\u09be Chrome \u0986\u09aa\u09a1\u09c7\u099f \u0995\u09b0\u09c1\u09a8, \u0985\u09a5\u09ac\u09be \u09a8\u09bf\u099a\u09c7\u09b0 \u09b2\u09bf\u0982\u0995\u099f\u09bf \u0995\u09aa\u09bf \u0995\u09b0\u09c7 Huawei Browser / Chrome-\u098f \u0996\u09c1\u09b2\u09c1\u09a8\u0964 Facebook/Messenger-\u098f\u09b0 \u09ad\u09c7\u09a4\u09b0\u09c7 \u09a5\u09be\u0995\u09b2\u09c7 \u09ac\u09cd\u09b0\u09be\u0989\u099c\u09be\u09b0\u09c7 \u0996\u09c1\u09b2\u09c1\u09a8\u0964':'Your browser or WebView is too old. Update Huawei Browser or Chrome, or copy the link below and open it in Huawei Browser / Chrome. If you are inside Facebook or Messenger, open the page in your browser instead.')+'</p><input id="cs-old-u" readonly value="'+u+'" style="width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #334;background:#0d1230;color:#fff;font-size:15px;text-align:center"><button id="cs-old-b" style="margin-top:12px;width:100%;padding:13px;border:0;border-radius:12px;background:#2563eb;color:#fff;font-weight:700;font-size:16px">'+(bn?'\u09b2\u09bf\u0982\u0995 \u0995\u09aa\u09bf':'Copy link')+'</button></div>';
+  document.body.appendChild(d);
+  document.getElementById('cs-old-b').onclick=function(){var i=document.getElementById('cs-old-u');i.focus();i.select();try{i.setSelectionRange(0,999)}catch(e){}try{document.execCommand('copy');this.textContent=bn?'\u0995\u09aa\u09bf \u09b9\u09af\u09bc\u09c7\u099b\u09c7':'Copied'}catch(e){}};
+ }
+ window.__csOld=old;
+ if(old){if(document.body)show();else document.addEventListener('DOMContentLoaded',show)}
+ addEventListener('error',function(e){var m=String((e&&e.message)||'');if(/SyntaxError|Unexpected token|Unexpected identifier|Invalid or unexpected|missing \)/i.test(m))show()});
+})();
+</script>
+<meta charset="utf-8">
 <meta name="cs-version" content="2.7.0"><meta name="cs-schema" content="2.8.0">
 <meta name="google-site-verification" content="c2kkdcGb1mOK7Zj4Ppc6GtQpc48Symzqh5dEc0KPRxM" />
 <meta name="google-site-verification" content="XVoOHobZLMEv1gjql6eKQEKkWTCYlQdgvLxKpLx2WF4" />
@@ -815,6 +838,22 @@ body.wsx #wsbar{display:flex;align-items:center;justify-content:space-between;di
 body.wsx #back{display:none!important}
 body.wsx:has(#back:not([hidden])) main#app{padding-top:1rem!important}
 </style>
+<style id="cs-inset-fb">
+/* old WebViews ignore inset:0, which left modals unpositioned */
+#splash,#modal,#e-k,#cs9-prof,#gxd,#cs-np{top:0;right:0;bottom:0;left:0}
+.csb-sw input[type=color],.gv::before,.gv::after,body #app .mx.mbox .mic::before,body #app .mx.mbox .mic::after{top:0;right:0;bottom:0;left:0}
+</style>
+<style id="cs-notes-css">
+.nt-g{padding:0!important;margin-bottom:.6rem;overflow:hidden}
+.nt-g>summary{list-style:none;display:flex;align-items:center;gap:.6rem;padding:.9rem 1rem;cursor:pointer;font-weight:800;min-height:48px}
+.nt-g>summary::-webkit-details-marker{display:none}
+.nt-g>summary::after{content:"+";margin-inline-start:auto;font-weight:700;opacity:.8}
+.nt-g[open]>summary::after{content:"\2212"}
+.nt-l{padding:0 .5rem .5rem}
+.nt-r{display:flex;width:100%;justify-content:space-between;align-items:center;gap:.5rem;padding:.7rem .6rem;background:none;border:0;border-top:1px solid var(--line,#ffffff22);color:inherit;font:inherit;text-align:start;cursor:pointer;min-height:44px}
+.nt-r small{opacity:.7;white-space:nowrap}
+.nt-r[hidden],.nt-g[hidden]{display:none}
+</style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="gv" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#818cf8"/><stop offset="1" stop-color="#34d399"/></linearGradient><linearGradient id="gw" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fbbf24"/><stop offset="1" stop-color="#f472b6"/></linearGradient><linearGradient id="ga" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#34d399" stop-opacity=".5"/><stop offset="1" stop-color="#34d399" stop-opacity="0"/></linearGradient><linearGradient id="ig" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#a5b4fc"/><stop offset="1" stop-color="#34d399"/></linearGradient></defs></svg>
@@ -910,14 +949,14 @@ const closeD=()=>$('#drawer').classList.remove('open');
 function wsOn(){return !!S.user&&S.view!=='home'&&S.view!=='guard'}
 function wsChrome(){const b=$('#wsbar'),on=wsOn();document.body.classList.toggle('wsx',on);if(!b)return;if(!on){b.innerHTML='';return}const a=admAvGet(),n=((S.user&&S.user.name)||'').trim();b.innerHTML=`<button type="button" class="wsl" aria-label="Profile" title="Profile" onclick="nav('dash:overview')">${a?`<img src="${a}" alt="">`:`<span>${esc((n[0]||'?').toUpperCase())}</span>`}</button><button type="button" class="btn ib" id="wsburger" aria-label="Open menu" onclick="document.getElementById('drawer').classList.add('open')"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>`}
 /* hamburger sub-options: a lone child that only repeats its parent's name is dropped; Donor receipts' lone "Receipts" repeats Finance vault > Receipts */
-const drSubs=x=>{const a=(window.SUBS&&SUBS[x[0]])||[];if(x[0]==='rcpt')return[];if(a.length===1&&String(a[0][0]).trim().toLowerCase()===String(x[1]).trim().toLowerCase())return[];return a};
+const drSubs=x=>{const a=(window.SUBS&&SUBS[x[0]])||[];if(x[0]==='rcpt')return[];if(a.length===1&&String(a[0][0]).trim().toLowerCase()===String(x[1]).trim().toLowerCase())return[];const g=window.csNoteN?csNoteN(x[0]):0;return a.map((n,i)=>[n[0],i]).filter(p=>p[1]>=g)};
 /* hamburger only: a sub-option that is named after a plan-restricted feature is shown only when the institution's current plan includes that feature */ const DRPT={students:{'Batch and section planner':'batch'},staff:{'Payroll notes':'hr','Leave balances':'hr'},marks:{'Exam schedule':'exam','Grade scale setup':'grade'},finance:{'Donations and Sadaqah':'sadaqah','Salary disbursement':'hr'},ai:{'Parent update drafts':'aia'},settings:{'Branding':'brand'}},DRDUP={settings:['Institution profile','Team and roles','Branding']},drPlanOk=(tb,n)=>{if((DRDUP[tb]||[]).includes(String(n&&n[0])))return false;const k=(DRPT[tb]||{})[String(n&&n[0])];return !k||planOk(k)}; function drawer(){const ws=wsOn(),O=S.open=S.open||{},lab=i=>(t('m')||TX.en.m)[i],
  g=(k,i0,l,inner)=>`<button class="mi" data-x="${k}">${ic(i0)}${l}<span class="ms-auto">${O[k]?'−':'+'}</span></button>`+(O[k]?inner:''),
  s=(l,to,c='sub')=>`<button class="mi ${c}" data-g="${to}">${l}</button>`,
  SD=['Student records','Staff management','Financial ledgers','Institutional hierarchies'],
  sol=['Schools','Madrassas','Coaching centers','Colleges','Universities'].map(n=>`<button class="mi sub" data-x="t_${n}">${n}<span class="ms-auto">${O['t_'+n]?'−':'+'}</span></button>`+(O['t_'+n]?SD.map(a=>s(a,'sol','sub2')).join(''):'')).join('');
  $('#drawer').innerHTML=`<div class="flex justify-between items-center mb-2"><div><div class="hd font-extrabold">${ws?esc(w().inst.name):'ClasSphera'}</div>${ws?`<div class="text-xs mu">${esc(S.user.name||'')} · ${esc(w().id)}</div>`:''}</div><button class="btn" id="cx" aria-label="Close menu">✕</button></div>`+
- (ws?`<button class="mi" data-g="home">${ic('home')}Home</button>`+TABS.filter(x=>can(x[0])).map(x=>{const sb=drSubs(x);return `<div class="flex"><button class="mi ${S.tab===x[0]?'on':''}" data-t="${x[0]}">${ic(x[2])}${x[1]}</button>`+(sb.length?`<button class="mi" style="width:3rem;justify-content:center" data-x="s_${x[0]}" aria-label="Sub-options of ${x[1]}">${O['s_'+x[0]]?'−':'+'}</button>`:'')+`</div>`+(O['s_'+x[0]]&&sb.length?sb.map((n,i)=>drPlanOk(x[0],n)?`<button class="mi sub2" data-ts="${x[0]}:${i}">${n[0]}</button>`:'').join(''):'')}).join('')+`<div class="text-xs mu mt-3 mb-1 px-2">Platform and public pages</div><button class="mi" data-g="os">${ic('os')}${lab(0)}</button><button class="mi" data-g="products">${ic('products')}${lab(1)}</button><button class="mi" data-g="sol">${ic('sol')}${lab(2)}</button>`+(adm()?`<button class="mi" data-v="plans">${ic('price')}Plans and pricing</button>`:'')+`<button class="mi ${S.view==='enterprise'?'on':''}" data-g="enterprise">${ic('shield')}Enterprise Suite</button><button class="mi" data-g="admit">${ic('sol')}Global Online Admission</button><button class="mi" data-g="connect">${ic('chat')}Connect Us</button><button class="mi" data-g="help">${ic('help')}Help &amp; Support</button><button class="mi" data-o="1">${ic('out')}Log out</button>`:
+ (ws?`<button class="mi" data-g="home">${ic('home')}Home</button>`+(window.csDrTabs?csDrTabs():TABS.filter(x=>can(x[0]))).map(x=>{const sb=drSubs(x);return `<div class="flex"><button class="mi ${S.tab===x[0]?'on':''}" data-t="${x[0]}">${ic(x[2])}${x[1]}</button>`+(sb.length?`<button class="mi" style="width:3rem;justify-content:center" data-x="s_${x[0]}" aria-label="Sub-options of ${x[1]}">${O['s_'+x[0]]?'−':'+'}</button>`:'')+`</div>`+(O['s_'+x[0]]&&sb.length?sb.map((n,i)=>drPlanOk(x[0],n)?`<button class="mi sub2" data-ts="${x[0]}:${n[1]}">${n[0]}</button>`:'').join(''):'')}).join('')+`<div class="text-xs mu mt-3 mb-1 px-2">Platform and public pages</div><button class="mi" data-g="os">${ic('os')}${lab(0)}</button><button class="mi" data-g="products">${ic('products')}${lab(1)}</button><button class="mi" data-g="sol">${ic('sol')}${lab(2)}</button>`+(adm()?`<button class="mi" data-v="plans">${ic('price')}Plans and pricing</button>`:'')+`<button class="mi ${S.view==='enterprise'?'on':''}" data-g="enterprise">${ic('shield')}Enterprise Suite</button><button class="mi" data-g="admit">${ic('sol')}Global Online Admission</button><button class="mi" data-g="connect">${ic('chat')}Connect Us</button><button class="mi" data-g="help">${ic('help')}Help &amp; Support</button><button class="mi" data-o="1">${ic('out')}Log out</button>`:
  `<button class="mi" data-g="home">${ic('home')}Home</button><button class="mi" data-v="guardian">${ic('shield')}Guardian Isolated View</button><button class="mi" data-v="student">${ic('book')}Student Isolated View</button><button class="mi" data-g="admit">${ic('sol')}Global Online Admission</button><button class="mi" data-g="connect">${ic('chat')}Connect Us</button><button class="mi" data-g="help">${ic('help')}Help &amp; Support</button>`)+
  `<div class="lg"><label for="lang">Language</label><select id="lang">${Object.entries(LN).map(([k,v])=>`<option value="${k}" ${k===LNG?'selected':''}>${v}</option>`).join('')}</select></div><div class="mt-5">${SIG}</div>`;
  $('#cx').onclick=closeD}
@@ -1217,7 +1256,15 @@ async function sendFb(){const m=$('#fm').value.trim();if(!m)return toast('Write 
  modal(`<h3 class="font-bold mb-2">${ok?'Sent to the founder':'Saved, will send when the service is reachable'}</h3><div class="glass p-4 text-sm"><div class="font-bold">${esc(S.ws?.inst.name||'Visitor')}</div><div class="mu text-xs">${S.ws?`${S.ws.id} · ${esc(S.user.sub)}.classphera.com`:'Not signed in'}</div><div class="mt-2"><b>${esc(tp)}</b></div><div>${esc(m)}</div></div><button class="btn w-full mt-4" onclick="closeM()">Close</button>`)}
 /* footer, install, boot */
 let DP=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();DP=e});
-function install(){if(DP){DP.prompt();return}if(BRAND.appUrl)return window.open(BRAND.appUrl,'_blank');modal(`<h3 class="font-bold text-lg">Install ClasSphera</h3><p class="text-sm mu mt-2">In your browser menu choose “Add to Home screen” (Android, iOS) or “Install app” (desktop Chrome and Edge).</p><button class="btn w-full mt-4" onclick="closeM()">Close</button>`)}
+window.csCopyUrl=async()=>{const u=location.origin+'/';try{await navigator.clipboard.writeText(u)}catch(e){try{const t=document.createElement('textarea');t.value=u;document.body.appendChild(t);t.select();document.execCommand('copy');t.remove()}catch(x){}}toast(typeof LNG!=='undefined'&&LNG==='bn'?'\u09b2\u09bf\u0982\u0995 \u0995\u09aa\u09bf \u09b9\u09af\u09bc\u09c7\u099b\u09c7':'Link copied')};
+function install(){if(DP){const p=DP;DP=null;try{p.prompt();return}catch(e){}}if(BRAND.appUrl)return window.open(BRAND.appUrl,'_blank');
+ /* browsers that never fire beforeinstallprompt (Huawei Browser, in-app browsers, iOS) get steps for their own menu */
+ const ua=navigator.userAgent||'',bn=typeof LNG!=='undefined'&&LNG==='bn',hw=/HuaweiBrowser|HMSCore|HarmonyOS|HONOR|HUAWEI/i.test(ua),inapp=/FBAN|FBAV|FB_IAB|Instagram|Messenger|Line\/|Snapchat|TikTok|MicroMessenger|;\s*wv\)/i.test(ua),ios=/iPhone|iPad|iPod/i.test(ua);
+ const T=inapp?(bn?'\u098f\u0996\u09be\u09a8\u09c7 \u0987\u09a8\u09cd\u09b8\u099f\u09b2 \u09b8\u09ae\u09cd\u09ad\u09ac \u09a8\u09af\u09bc\u0964 \u09b2\u09bf\u0982\u0995 \u0995\u09aa\u09bf \u0995\u09b0\u09c7 Huawei Browser \u09ac\u09be Chrome-\u098f \u0996\u09c1\u09b2\u09c1\u09a8, \u09a4\u09be\u09b0\u09aa\u09b0 \u09ae\u09c7\u09a8\u09c1 \u2192 Add to Home screen\u0964':'You are inside another app\u2019s browser (Facebook, Messenger, etc.), which cannot install apps. Copy the link, open it in Huawei Browser or Chrome, then use menu \u2192 Add to Home screen.'):
+  hw?(bn?'Huawei Browser-\u098f \u09aa\u09c7\u099c\u099f\u09bf \u0996\u09c1\u09b2\u09c1\u09a8, \u09ae\u09c7\u09a8\u09c1 (\u2630 \u09ac\u09be \u22ee) \u2192 \u201cAdd to\u201d \u2192 \u201cHome screen\u201d \u09aa\u09be\u09a8\u0964 \u098f\u09ad\u09be\u09ac\u09c7 Chrome \u099b\u09be\u09a1\u09bc\u09be\u0987 \u0985\u09cd\u09af\u09be\u09aa \u0986\u0987\u0995\u09a8 \u09b9\u09af\u09bc\u09c7 \u09af\u09be\u09ac\u09c7\u0964':'Open this page in Huawei Browser, tap the menu (\u2630 or \u22ee) \u2192 \u201cAdd to\u201d \u2192 \u201cHome screen\u201d. This works without Chrome or Google services.'):
+  ios?(bn?'Safari-\u098f Share \u09ac\u09cb\u09a4\u09be\u09ae \u2192 Add to Home Screen\u0964':'In Safari tap Share \u2192 Add to Home Screen.'):
+  (bn?'\u09ac\u09cd\u09b0\u09be\u0989\u099c\u09be\u09b0 \u09ae\u09c7\u09a8\u09c1\u09a4\u09c7 \u201cAdd to Home screen\u201d (Android) \u09ac\u09be \u201cInstall app\u201d (desktop) \u09ac\u09c7\u099b\u09c7 \u09a8\u09bf\u09a8\u0964':'In your browser menu choose \u201cAdd to Home screen\u201d (Android) or \u201cInstall app\u201d (desktop Chrome and Edge).');
+ modal(`<h3 class="font-bold text-lg">${bn?'ClasSphera \u0987\u09a8\u09cd\u09b8\u099f\u09b2':'Install ClasSphera'}</h3><p class="text-sm mu mt-2">${T}</p><button class="btn w-full mt-4" onclick="csCopyUrl()">${bn?'\u09b2\u09bf\u0982\u0995 \u0995\u09aa\u09bf':'Copy link'}</button><button class="btn w-full mt-2" onclick="closeM()">${bn?'\u09ac\u09a8\u09cd\u09a7':'Close'}</button>`)}
 function footer(){const L=(g,n)=>`<button class="fl" onclick="go('${g}')">${n}</button>`,H=n=>`<div class="fsec">${n}</div>`;
  {const f=$('#foot');if(S.view!=='home'){f.innerHTML='';f.style.display='none';return}f.style.display='';f.innerHTML=window.__FT()}}
 function stat(){const e=$('#st');if(!e)return;e.textContent=navigator.onLine?'● All systems operational':'● Offline, working from local cache';e.className=navigator.onLine?'ok':'bad'}
@@ -1331,7 +1378,7 @@ window.mAdd=k=>{const a=$('#ma').value.trim(),b=$('#mb').value.trim(),s=$('#mc')
 window.mCyc=(k,i)=>{const r=w()['m_'+k][i];r.s=ST[(ST.indexOf(r.s)+1)%3];save();render()};
 window.mDel=(k,i)=>{w()['m_'+k].splice(i,1);save();render()};
 TABS.splice(TABS.findIndex(a=>a[0]==='settings'),0,...MODS.map(m=>[m[0],m[1],m[2]]));
-const o=D.overview;D.overview=()=>o()+`<h3 class="font-extrabold mt-6 mb-3" style="font-size:1.1rem">${X('All modules','সব মডিউল')}</h3><div class="mg">${TABS.filter(a=>can(a[0])&&a[0]!=='overview').map((a,i)=>`<button class="mt" data-t="${a[0]}" style="--c:${AC[i%6]}">${ic(a[2])}<span>${a[1]}</span></button>`).join('')}</div>`;
+const o=D.overview;D.overview=()=>o()+`<h3 class="font-extrabold mt-6 mb-3" style="font-size:1.1rem">${X('All modules','সব মডিউল')}</h3><div class="mg">${(window.csModTabs?csModTabs():TABS.filter(a=>can(a[0])&&a[0]!=='overview')).map((a,i)=>`<button class="mt" data-t="${a[0]}" style="--c:${AC[i%6]}">${ic(a[2])}<span>${a[1]}</span></button>`).join('')}</div>`;
 })();
 
 
@@ -1380,7 +1427,7 @@ D.fbk=()=>H('Feedback portal',`<button class="btn pri" onclick="go('fb')">Send f
 /* sub-option pages: a small record manager per sub-option, stored in the workspace */
 const sk=(k,i)=>k+'_'+i;
 function subPage(k,i){const x=w(),a=(x.sub||{})[sk(k,i)]||[],n=SUBS[k][i][0];
- return H(esc(n),`<button class="btn" onclick="nav('dash:${k}')">Return to ${esc(tn(k))}</button>`)+`<p class="text-sm mu mb-3">${esc(tn(k))} · tool ${i+1} of ${SUBS[k].length}</p><div class="glass p-4 mb-4"><div class="mf"><input id="sa" placeholder="Title" maxlength="80"><input id="sb" placeholder="Details" maxlength="160"><select id="sc">${STS.map(s=>`<option>${s}</option>`).join('')}</select><button class="btn pri" onclick="subAdd('${k}',${i})">Add</button></div></div><div class="glass">${a.length?a.map((r,j)=>`<div class="mrow"><button class="chip" style="color:${SCS[STS.indexOf(r.s)]};border-color:${SCS[STS.indexOf(r.s)]}" onclick="subCyc('${k}',${i},${j})">${esc(r.s)}</button><span class="f1"><b>${esc(r.a)}</b><small>${esc(r.b||'')} · ${esc(r.d)}</small></span><button class="btn" onclick="subDel('${k}',${i},${j})" aria-label="Delete">✕</button></div>`).join(''):'<div class="empty m-4">Nothing here yet. Add your first record above.</div>'}</div>`}
+ return H(esc(n),`<button class="btn" onclick="nav('dash:notes')">Return to Notes</button>`)+`<p class="text-sm mu mb-3">${esc(tn(k))} · note ${i+1} of ${(window.csNoteN&&csNoteN(k))||SUBS[k].length}</p><div class="glass p-4 mb-4"><div class="mf"><input id="sa" placeholder="Title" maxlength="80"><input id="sb" placeholder="Details" maxlength="160"><select id="sc">${STS.map(s=>`<option>${s}</option>`).join('')}</select><button class="btn pri" onclick="subAdd('${k}',${i})">Add</button></div></div><div class="glass">${a.length?a.map((r,j)=>`<div class="mrow"><button class="chip" style="color:${SCS[STS.indexOf(r.s)]};border-color:${SCS[STS.indexOf(r.s)]}" onclick="subCyc('${k}',${i},${j})">${esc(r.s)}</button><span class="f1"><b>${esc(r.a)}</b><small>${esc(r.b||'')} · ${esc(r.d)}</small></span><button class="btn" onclick="subDel('${k}',${i},${j})" aria-label="Delete">✕</button></div>`).join(''):'<div class="empty m-4">Nothing here yet. Add your first record above.</div>'}</div>`}
 function tools(k){const x=w();return`<h3 class="font-extrabold mt-8 mb-3" style="font-size:1.1rem">Specialized tools</h3><div class="tg">${SUBS[k].map((n,i)=>`<button onclick="nav('dash:${k}:${i}')">${esc(n[0])}<small>${((x.sub||{})[sk(k,i)]||[]).length} records</small></button>`).join('')}</div>`}
 window.subAdd=(k,i)=>{const a=$('#sa').value.trim(),b=$('#sb').value.trim(),s=$('#sc').value;if(!a)return toast('Enter a title');if(bad(a)||bad(b))return;const x=w();x.sub=x.sub||{};(x.sub[sk(k,i)]=x.sub[sk(k,i)]||[]).unshift({a,b,s,d:today()});save();render()};
 window.subCyc=(k,i,j)=>{const r=w().sub[sk(k,i)][j];r.s=STS[(STS.indexOf(r.s)+1)%3];save();render()};
@@ -1552,7 +1599,31 @@ window.vrBub=m=>{const u=m&&typeof m.au==='string'?m.au:'';
  return esc(m.x)};
 })();
 /* wrap last, so every tab (including the student directory) gets sub-pages and the tools grid */
-Object.keys(D).forEach(k=>{if(!SUBS[k])return;const f=D[k];D[k]=()=>{if(S.sub!=null&&SUBS[k][S.sub])return subPage(k,S.sub);const r=f();return k!=='overview'?r:r+tools(k)}});
+Object.keys(D).forEach(k=>{if(!SUBS[k])return;const f=D[k];D[k]=()=>{if(S.sub!=null&&SUBS[k][S.sub])return subPage(k,S.sub);return f()}});
+/* ---- Notes: every plain Title / Details / Status note list lives under one "Notes" tab (data keys unchanged, nothing deleted) ---- */
+/*cs-notes-start*/
+const NGEN=['overview','students','staff','attend','marks','ai','finance','chat','portal','adm','tt','exam','lib','trn','hst','ntc','inv','hr','cert','alu','rep','settings','system','web','fbk'];
+/* notepad modules that move into Notes; Exams (feeds the student and guardian portals), Notices (broadcast) and Public website (publishing form) stay in the menu */
+const NMOD=['adm','tt','lib','trn','hst','inv','hr','cert','alu','rep'];
+const NGRP=['students','staff','attend','marks','finance','overview','chat','portal','ai','exam','ntc','settings','system','web','fbk','adm','tt','lib','trn','hst','inv','hr','cert','alu','rep'];
+const PRI=['overview','students','staff','attend','finance','marks','exam','ntc','chat','portal','idc','rcard','ptm','hw','ptt','grade','batch','mcq','hifz','dept','mess','leave','sadaqah','rcpt','ovr','credit','gpa','thesis','ai','aia','cctv','notes','web','fbk','brand','campus','bkp','cfg','settings','system'];
+const nB=()=>{try{return LNG==='bn'}catch(e){return false}},nT=(e,b)=>nB()?b:e;
+window.csNoteN=k=>NGEN.includes(k)?Math.min(10,(SUBS[k]||[]).length):0;
+if(!TABS.some(a=>a[0]==='notes')){PERM.notes='ATCG';TABS.splice(Math.max(0,TABS.findIndex(a=>a[0]==='settings')),0,['notes','Notes','book'])}
+const nRank=k=>{const i=PRI.indexOf(k);return i<0?PRI.indexOf('notes')-.5:i};
+const nOrd=()=>TABS.map((a,i)=>[a,i]).filter(p=>!NMOD.includes(p[0][0])&&can(p[0][0])).sort((p,q)=>nRank(p[0][0])-nRank(q[0][0])||p[1]-q[1]).map(p=>p[0]);
+window.csDrTabs=nOrd;window.csModTabs=()=>nOrd().filter(a=>a[0]!=='overview');
+D.notes=()=>{const x=w(),cnt=(k,i)=>((x.sub||{})[sk(k,i)]||[]).length;
+ const gs=NGRP.map(k=>{const tb=TABS.find(a=>a[0]===k);if(!tb||!can(k))return null;const rows=[];
+  if(NMOD.includes(k))rows.push([nT('Main notes','মূল নোট'),'dash:'+k,(x['m_'+k]||[]).length]);
+  for(let i=0;i<csNoteN(k);i++)rows.push([SUBS[k][i][0],'dash:'+k+':'+i,cnt(k,i)]);
+  return{t:tb[1],rows,tot:rows.reduce((a,r)=>a+r[2],0)}}).filter(Boolean);
+ return H(nT('Notes','নোটস'))+`<p class="text-sm mu mb-3">${nT('All your simple note lists in one place. Open a group, then pick a list. Your earlier records are unchanged.','আপনার সব সাধারণ নোট এক জায়গায়। একটি গ্রুপ খুলে তালিকা বেছে নিন। আগের সব রেকর্ড অপরিবর্তিত আছে।')}</p><input id="ntq" type="search" class="mb-3" style="width:100%" placeholder="${nT('Search notes','নোট খুঁজুন')}" oninput="csNoteQ(this.value)">`+
+ (gs.length?gs.map(g=>`<details class="nt-g glass"><summary><span>${esc(g.t)}</span><span class="chip">${g.tot}</span></summary><div class="nt-l">${g.rows.map(r=>`<button type="button" class="nt-r" data-q="${esc((g.t+' '+r[0]).toLowerCase())}" onclick="nav('${r[1]}')"><span>${esc(r[0])}</span><small>${r[2]}</small></button>`).join('')}</div></details>`).join(''):`<div class="empty">${nT('No notes are available for your role.','আপনার ভূমিকার জন্য কোনো নোট নেই।')}</div>`)};
+window.csNoteQ=v=>{const q=String(v||'').trim().toLowerCase();document.querySelectorAll('.nt-g').forEach(g=>{let n=0;g.querySelectorAll('.nt-r').forEach(r=>{const m=!q||(r.dataset.q||'').includes(q);r.hidden=!m;if(m)n++});g.hidden=!n;g.open=!!q&&n>0})};
+NMOD.forEach(k=>{const f=D[k];if(!f)return;D[k]=()=>S.sub!=null&&SUBS[k]&&SUBS[k][S.sub]?f():`<div class="mb-2"><button type="button" class="btn" onclick="nav('dash:notes')">${nT('Return to Notes','নোটসে ফিরুন')}</button></div>`+f()});
+try{if(typeof drawer==='function')drawer()}catch(e){}
+/*cs-notes-end*/
 })();
 
 /* ===== v5: install banner + guardian/student portal (additive; nothing above is changed) ===== */
@@ -1573,9 +1644,9 @@ function banner(){let b=$('#ib2');if(S.view!=='home'||standalone()||ls.get('cs_i
  const br=brand();if(!b){b=document.createElement('div');b.id='ib2';document.body.appendChild(b)}
  b.innerHTML=`<div class="ib2 glass">${br.l?`<img src="${esc(br.l)}" alt="">`:`<span class="ib2l">${LOGO('ib')}</span>`}<div class="gf1"><b>${esc(br.n)}</b><small>Download &amp; install ClasSphera App for seamless mobile access</small></div><button class="btn pri" onclick="gInstall()">Install App</button><button class="btn ib" aria-label="Dismiss" onclick="gIbX()">✕</button></div>`}
 window.gIbX=()=>{ls.set('cs_ib',Date.now()+7*864e5);const b=$('#ib2');if(b)b.remove()};
-window.gInstall=()=>{if(DP){DP.prompt();DP.userChoice&&DP.userChoice.then(()=>{DP=null;gIbX()})}else install()};
+window.gInstall=()=>{if(DP){const p=DP;DP=null;try{p.prompt();p.userChoice&&p.userChoice.then(()=>gIbX());return}catch(e){}}install()};
 addEventListener('appinstalled',()=>gIbX());
-function manifest(){const l=document.querySelector('link[rel=manifest]');if(!l)return;const br=brand(),k=br.n+br.l.length;if(manifest.k===k)return;manifest.k=k;
+function manifest(){const l=document.querySelector('link[rel=manifest]');if(!l)return;const br=brand(),k=br.n+br.l.length;if(manifest.k===k)return;manifest.k=k;if(!manifest.o)manifest.o=l.getAttribute('href')||'/manifest.webmanifest';if(!br.l||/Android|Huawei|HarmonyOS/i.test(navigator.userAgent)){if(l.getAttribute('href')!==manifest.o)l.setAttribute('href',manifest.o);return}
  const O=location.origin,put=ic=>{l.href=URL.createObjectURL(new Blob([JSON.stringify({name:br.n,short_name:br.n.slice(0,12),start_url:O+'/',scope:O+'/',display:'standalone',background_color:'#070812',theme_color:'#070812',icons:ic})],{type:'application/manifest+json'}))};
  /* default icons are full-bleed dark squares (no white launcher background); custom logos are composited on the same dark background */
  if(!br.l)return put([{src:O+'/icon-192.png',sizes:'192x192',type:'image/png',purpose:'any'},{src:O+'/icon-512.png',sizes:'512x512',type:'image/png',purpose:'any'},{src:O+'/icon-maskable-512.png',sizes:'512x512',type:'image/png',purpose:'maskable'},{src:O+'/favicon.svg',sizes:'any',type:'image/svg+xml',purpose:'any'}]);
@@ -3357,7 +3428,10 @@ const tm=(L,k)=>{const l=k.endsWith(':l'),b=l?k.slice(0,-2):k,i=K.indexOf(b),T=(
 const PROT=/ClasSphera|Classphera|QVMPXT|Privacy Policy|Terms of (?:Service|Use)|Terms & Conditions|Terms and Conditions|[a-z0-9-]+\.classphera\.(?:com|pages\.dev)|classphera\.(?:com|pages\.dev)|\/api\/[\w\/-]+|bKash|Nagad|Rocket|SSLCommerz|Stripe|PayPal|Visa|Mastercard|Bitcoin|USDT|WhatsApp|Telegram/g;
 const NEVER=/^(?:Terms|Privacy|Privacy Policy|Terms of (?:Service|Use)|Terms & Conditions)$|Sovereign Ecosystem|^[\w.-]+@[\w.-]+$|^https?:\/\//;
 /* dictionary: English | Bengali | Arabic (natural phrasing, not word-for-word) */
-const CORE=`Log in|লগইন|تسجيل الدخول
+const CORE=`Notes|নোটস|ملاحظات
+Search notes|নোট খুঁজুন|ابحث في الملاحظات
+Return to Notes|নোটসে ফিরুন|العودة إلى الملاحظات
+Log in|লগইন|تسجيل الدخول
 Sign up|সাইন আপ|إنشاء حساب
 Home|হোম|الرئيسية
 Language|ভাষা|اللغة
