@@ -1387,10 +1387,7 @@ async function claimOAuth(c) {
   }
 }
 function findWs(d) {
-  d = d.trim().toLowerCase();
-  const pm = /classphera\.pages\.dev.*?(?:[?&]sub=|\/i\/)([a-z0-9-]+)/.exec(d);
-  if (pm) return [pm[1], null];
-  d = d.replace(/^https?:\/\//, "").replace(/\.classphera\.com.*$/, "").replace(/\.classsphera\.com.*$/, "").replace(/[\/:?#].*$/, "");
+  d = d.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\.classphera\.com.*$/, "").replace(/\.classsphera\.com.*$/, "").replace(/[\/:?#].*$/, "");
   return [d, null];
 }
 const idTaken = (id) => {
@@ -1428,7 +1425,7 @@ async function override() {
   if (!k || !sub) return toast("Enter the subdomain and master key");
   try {
     const j = await rq("/api/master-override", { key: k, sub, fp: await Promise.resolve(window.csFp ? window.csFp() : "").catch(() => "") });
-    modal(`<h3 class="font-bold">New administrator credentials</h3><p class="text-sm mt-2">Institution: <b>${esc(j.inst || "—")}</b><br>Workspace: <b>${esc(j.domain || "classphera.pages.dev/?sub=" + sub)}</b>${j.admin && j.admin.name ? "<br>Administrator: <b>" + esc(j.admin.name) + "</b>" : ""}</p><p class="text-sm mt-2">Temporary password: <b class="ok">${esc(j.temp)}</b></p><p class="text-sm mt-2">Sign in with phone <b>${esc(j.phone)}</b> and email <b>${esc(j.mail)}</b></p><p class="text-xs mu mt-2">After login you will be asked for the recovery code to unlock the encrypted ledger.</p>`);
+    modal(`<h3 class="font-bold">New administrator credentials</h3><p class="text-sm mt-2">Institution: <b>${esc(j.inst || "—")}</b><br>Workspace: <b>${esc(j.domain || sub + ".classphera.com")}</b>${j.admin && j.admin.name ? "<br>Administrator: <b>" + esc(j.admin.name) + "</b>" : ""}</p><p class="text-sm mt-2">Temporary password: <b class="ok">${esc(j.temp)}</b></p><p class="text-sm mt-2">Sign in with phone <b>${esc(j.phone)}</b> and email <b>${esc(j.mail)}</b></p><p class="text-xs mu mt-2">After login you will be asked for the recovery code to unlock the encrypted ledger.</p>`);
   } catch (e) {
     threat("Master key attempt", `workspace ${sub}`);
     toast("Override rejected");
@@ -1468,7 +1465,7 @@ function wiz(n) {
   if (n === 1) $("#wu").oninput = (e) => {
     const v = e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "");
     e.target.value = v;
-    $("#sd").textContent = v ? `classphera.pages.dev/?sub=${v}` : "";
+    $("#sd").textContent = v ? `${v}.classphera.com` : "";
   };
 }
 async function wst(n, d) {
@@ -2117,7 +2114,7 @@ function doCollect(id) {
 }
 function receipt(rc) {
   const l = S.L.find((a) => a.rc === rc), i = w().inst;
-  modal(`<div class="text-center"><div class="hd font-extrabold text-xl">${esc(i.name)}</div><div class="text-xs mu">classphera.pages.dev/?sub=${esc(S.user.sub)}</div></div><hr class="my-3" style="border-color:var(--line)"><table><tr><td>Receipt</td><td>${l.rc}</td></tr><tr><td>Date</td><td>${l.d}</td></tr><tr><td>Type</td><td>${l.t}</td></tr><tr><td>For</td><td>${esc(l.c)}</td></tr><tr><td>Method</td><td>${esc(l.m)}</td></tr><tr><td><b>Amount</b></td><td><b>${l.cur} ${l.a.toLocaleString()}</b></td></tr></table><p class="text-center mt-3">${SIG}</p><div class="flex gap-2 mt-4"><button class="btn flex-1" onclick="closeM()">Close</button><button class="btn pri flex-1" onclick="window.print()">Print</button></div>`);
+  modal(`<div class="text-center"><div class="hd font-extrabold text-xl">${esc(i.name)}</div><div class="text-xs mu">${esc(S.user.sub)}.classphera.com</div></div><hr class="my-3" style="border-color:var(--line)"><table><tr><td>Receipt</td><td>${l.rc}</td></tr><tr><td>Date</td><td>${l.d}</td></tr><tr><td>Type</td><td>${l.t}</td></tr><tr><td>For</td><td>${esc(l.c)}</td></tr><tr><td>Method</td><td>${esc(l.m)}</td></tr><tr><td><b>Amount</b></td><td><b>${l.cur} ${l.a.toLocaleString()}</b></td></tr></table><p class="text-center mt-3">${SIG}</p><div class="flex gap-2 mt-4"><button class="btn flex-1" onclick="closeM()">Close</button><button class="btn pri flex-1" onclick="window.print()">Print</button></div>`);
 }
 function send() {
   if (window.vrBusy && window.vrBusy()) return window.vrSend();
@@ -8293,7 +8290,7 @@ setTimeout(() => {
             let m = $("#sd");
             if (!m) return;
             m.className = "text-xs mt-1 " + (v && !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(v) ? "cs-msg" : "mu");
-            if (v) m.textContent = "classphera.pages.dev/?sub=" + v;
+            if (v) m.textContent = v + ".classphera.com";
           });
           let cT = 0, tT = null;
           u.addEventListener("input", () => {
@@ -8307,10 +8304,10 @@ setTimeout(() => {
               if (!m) return;
               if (r2 === "ok") {
                 m.className = "cs-good";
-                m.textContent = "✓ classphera.pages.dev/?sub=" + v + " is available";
+                m.textContent = "✓ " + v + ".classphera.com is available";
               } else if (r2 === "taken") {
                 m.className = "cs-msg";
-                m.textContent = "✗ " + v + " is already taken";
+                m.textContent = "✗ " + v + ".classphera.com is already taken";
               } else if (r2 === "invalid") {
                 m.className = "cs-msg";
                 m.textContent = "✗ This subdomain is not allowed";
@@ -8594,7 +8591,7 @@ setTimeout(() => {
     };
     const c0 = window.createWs;
     window.createWs = async function(x) {
-      const f = await fp(), cn = CM.get(String(x.wk).toLowerCase()) || [x.wk], ex = { sub: x.wu, url: `https://classphera.pages.dev/?sub=${x.wu}`, country: cn[0], address: [x.wb, x.wr, x.wa, x.wc, cn[0]].join(", "), founder: x.we, email: String(x.wm).trim().toLowerCase(), phone: x.wh, fp: f.slice(0, 16), utc: (/* @__PURE__ */ new Date()).toISOString(), v: V };
+      const f = await fp(), cn = CM.get(String(x.wk).toLowerCase()) || [x.wk], ex = { sub: x.wu, url: `https://${x.wu}.classphera.com`, country: cn[0], address: [x.wb, x.wr, x.wa, x.wc, cn[0]].join(", "), founder: x.we, email: String(x.wm).trim().toLowerCase(), phone: x.wh, fp: f.slice(0, 16), utc: (/* @__PURE__ */ new Date()).toISOString(), v: V };
       const r0 = window.relay;
       window.relay = (t, p) => r0(t, t === "NEW_INSTITUTION" ? Object.assign({}, p, ex) : p);
       try {
@@ -12055,7 +12052,7 @@ body.cs9-chat .igr .cin.cs9-cin{flex:none;display:block;border:0!important;paddi
       });
     }, resetModal2 = function() {
       const R = P.rec || {};
-      modal(`<h3 class="text-xl font-bold">Set a new password</h3><p class="text-xs mu mt-1">Workspace <b>${esc(R.sub || "")}</b>. Choose a new PIN / password. You will be signed in straight away.</p><label>New PIN / password (8+ characters)</label><input id="rnp" type="password" autocomplete="new-password"><label>Confirm new PIN / password</label><input id="rnc" type="password" autocomplete="new-password"><div id="rnm"></div><button type="button" id="rnb" class="btn pri w-full mt-4" onclick="csLukReset()">Set password and open workspace</button><button type="button" class="btn w-full mt-2" onclick="csLukBack()">Back to sign in</button>`);
+      modal(`<h3 class="text-xl font-bold">Set a new password</h3><p class="text-xs mu mt-1">Workspace <b>${esc(R.sub || "")}.classphera.com</b>. Choose a new PIN / password. You will be signed in straight away.</p><label>New PIN / password (8+ characters)</label><input id="rnp" type="password" autocomplete="new-password"><label>Confirm new PIN / password</label><input id="rnc" type="password" autocomplete="new-password"><div id="rnm"></div><button type="button" id="rnb" class="btn pri w-full mt-4" onclick="csLukReset()">Set password and open workspace</button><button type="button" class="btn w-full mt-2" onclick="csLukBack()">Back to sign in</button>`);
       const x = $("#mbox .mx");
       if (x) {
         x.onclick = csLukBack;
