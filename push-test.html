@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Push diagnostic · ClasSphera</title>
+<style>
+  :root { color-scheme: dark; --bg:#0b1020; --fg:#e8ecf5; --mut:#8a93ab; --ok:#2ee59d; --bad:#ff6b6b; --line:#1f2a48; }
+  body { margin:0; padding:16px; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui, sans-serif; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  p { color:var(--mut); margin:0 0 14px; }
+  button { font:inherit; font-weight:600; padding:12px 18px; border-radius:10px; border:0; background:var(--ok); color:#04170e; }
+  button:disabled { opacity:.5; }
+  #log { margin-top:16px; }
+  .row { border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-bottom:8px; word-break:break-word; }
+  .row b { display:block; }
+  .ok b { color:var(--ok); } .bad { border-color:var(--bad); } .bad b { color:var(--bad); }
+  code { font-size:13px; color:var(--mut); }
+</style>
+</head>
+<body>
+<h1>পুশ নোটিফিকেশন ডায়াগনস্টিক (শিক্ষক)</h1>
+<p>আগে শিক্ষক হিসেবে সাইটে লগইন করুন, তারপর <b>একই ঠিকানায় (একই হোস্টে)</b> এই পেজ খুলে টেস্ট চালান। এটি আপনার নিজের ডিভাইসে টেস্ট পুশ পাঠায়।</p>
+<button id="go">টেস্ট চালান</button>
+<div id="log"></div>
+<script>
+var log = document.getElementById('log'), btn = document.getElementById('go');
+
+function add(ok, title, detail) {
+  var d = document.createElement('div');
+  d.className = 'row ' + (ok ? 'ok' : 'bad');
+  var b = document.createElement('b'); b.textContent = (ok ? '✓ ' : '✗ ') + title; d.appendChild(b);
+  if (detail) { var c = document.createElement('code'); c.textContent = detail; d.appendChild(c); }
+  log.appendChild(d);
+  return ok;
+}
+function u8(s) {
+  s = String(s || '').replace(/-/g, '+').replace(/_/g, '/');
+  while (s.length % 4) s += '=';
+  var r = atob(s), a = new Uint8Array(r.length);
+  for (var i = 0; i < r.length; i++) a[i] = r.charCodeAt(i);
+  return a;
+}
+function err(e) { return (e && e.name ? e.name + ': ' : '') + (e && e.message ? e.message : String(e)); }
+function post(u, b) {
+  return fetch(u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b || {}), credentials: 'same-origin' })
+    .then(function (r) { return r.text().then(function (t) { var j = {}; try { j = JSON.parse(t); } catch (e) {} return { status: r.status, ok: r.ok, j: j, t: t }; }); });
+}
+
+async function run() {
+  log.textContent = ''; btn.disabled = true;
+  try {
+    // 1. browser support and permission
+    var sup = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+    add(sup, 'ব্রাউজার পুশ সাপোর্ট করে', 'serviceWorker / PushManager / Notification');
+    if (!sup) return;
+    if (Notification.permission === 'default') await Notification.requestPermission();
+    if (!add(Notification.permission === 'granted', 'নোটিফিকেশন অনুমতি', Notification.permission)) return;
+
+    // 2. service worker
+    var sw = await fetch('/sw.js', { cache: 'no-store' }).then(function (r) { return r.text(); }).catch(function () { return ''; });
+    add(/addEventListener\(\s*['"]push['"]/.test(sw), 'sw.js-এ push হ্যান্ডলার আছে', 'দৈর্ঘ্য ' + sw.length + ' অক্ষর');
+    await navigator.serviceWorker.register('/sw.js');
+    var reg = await navigator.serviceWorker.ready;
+    add(true, 'সার্ভিস ওয়ার্কার চালু', reg.scope);
+
+    // 3. login (session cookie)
+    var sc = await post('/api/session/check', {});
+    if (!add(sc.ok, 'শিক্ষক হিসেবে লগইন আছে', 'HTTP ' + sc.status + (sc.ok ? '' : ' — আগে এই হোস্টেই সাইটে লগইন করুন, তারপর পেজ রিফ্রেশ করুন'))) return;
+
+    // 4. VAPID key
+    var k = await post('/api/push/key', {});
+    var key = k.j && k.j.key;
+    if (!add(!!key, 'সার্ভারে VAPID_PUBLIC আছে', key ? 'দৈর্ঘ্য ' + key.length : 'সেট নেই — Cloudflare-এ VAPID_PUBLIC যোগ করে আবার ডিপ্লয় করুন')) return;
+    if (!add(!!(k.j && k.j.on), 'সার্ভারে প্রাইভেট কী আছে', k.j && k.j.on ? 'পুশ চালু' : 'VAPID_PRIVATE_JWK সেট নেই বা খালি')) return;
+
+    // 5. drop any old subscription so it is created fresh with the current key
+    var old = await reg.pushManager.getSubscription();
+    if (old) { await old.unsubscribe().catch(function () {}); add(true, 'পুরনো সাবস্ক্রিপশন মুছে ফেলা হলো'); }
+
+    // 6. subscribe in the browser
+    var sub;
+    try {
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8(key) });
+      add(true, 'ব্রাউজারে সাবস্ক্রিপশন তৈরি', new URL(sub.endpoint).host);
+    } catch (e) { add(false, 'ব্রাউজার সাবস্ক্রিপশন তৈরি করতে পারেনি', err(e)); return; }
+
+    // 7. save on the server (same call the site makes)
+    var keys = (sub.toJSON() || {}).keys || {};
+    var sv = await post('/api/push/sub', { endpoint: sub.endpoint, keys: keys });
+    if (!add(sv.ok && sv.j && sv.j.ok === true, 'সার্ভারে সাবস্ক্রিপশন সেভ', 'HTTP ' + sv.status + ' ' + sv.t.slice(0, 200))) return;
+    add(!!(sv.j && sv.j.keys), 'এনক্রিপশন কী সেভ হয়েছে', sv.j && sv.j.keys ? 'বার্তার পুরো লেখা যাবে' : 'কী ছাড়া সেভ হয়েছে — শুধু খালি পুশ যাবে');
+
+    // 8. server -> phone test push
+    var t = await post('/api/push/test', {});
+    var why = { vapid_missing: 'VAPID কী সেট নেই', no_subscription: 'এই অ্যাকাউন্টের কোনো ডিভাইস সেভ হয়নি', push_service_rejected: 'পুশ সার্ভিস প্রত্যাখ্যান করেছে (কী জোড়া মিলছে না? পাবলিক ও প্রাইভেট কী একই জোড়ার হতে হবে)' };
+    add(t.ok && t.j && t.j.ok === true, 'সার্ভার থেকে টেস্ট পুশ',
+      'HTTP ' + t.status + ' · পাঠানো ' + (t.j.sent || 0) + '/' + (t.j.devices || 0) + (t.j.status ? ' · পুশ সার্ভিস HTTP ' + t.j.status : '') + (t.j.why ? ' · ' + (why[t.j.why] || t.j.why) : ''));
+    add(true, 'এখন স্ক্রিনে "✅ পুশ নোটিফিকেশন কাজ করছে" নোটিফিকেশন এসেছে কি না দেখুন');
+  } catch (e) {
+    add(false, 'অপ্রত্যাশিত ত্রুটি', err(e));
+  } finally { btn.disabled = false; }
+}
+btn.addEventListener('click', run);
+</script>
+</body>
+</html>

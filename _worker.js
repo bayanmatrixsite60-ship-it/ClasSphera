@@ -2,7 +2,7 @@
    "One platform. Complete control. Zero compromise."
 
    BINDINGS   DB (D1) · KV (KV namespace) · ASSETS (automatic on Pages) · R2 (optional: snapshots, backups, audit) · AI (optional: Workers AI)
-   SECRETS    TG_TOKEN, TG_CHAT, MASTER_KEY (16+ chars; also signs sessions unless JWT_SECRET is set)
+   SECRETS    TG_TOKEN, TG_CHAT, VAPID_PUBLIC, VAPID_PRIVATE_JWK (web push), MASTER_KEY (16+ chars; also signs sessions unless JWT_SECRET is set)
    WEB SEARCH BRAVE_KEY or SERPER_KEY or (GOOGLE_CSE_KEY + GOOGLE_CSE_CX) · WEB_DAILY_CAP  (Global Admission live web lookup, /api/inst/web)
    OPTIONAL   JWT_SECRET · GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET · STRIPE_KEY · STRIPE_WEBHOOK_SECRET
               EMAIL (Cloudflare Send Email binding) + MAIL_FROM · MAIL_KEY (Resend, fallback only) · FOUNDER_EMAIL
@@ -1049,7 +1049,7 @@ async function gNotice(C){ /* notice / urgent broadcast to every guardian: one r
   if(body){h['Content-Encoding']='aes128gcm';h['Content-Type']='application/octet-stream'}
   const res=await fetch(r.ep,{method:'POST',headers:h,body:body||undefined});
   if(res.status===404||res.status===410){await sq(env,'DELETE FROM push_subs WHERE id=?',r.id).run();return 0}
-  return res.ok?1:0}
+  pushOne.st=res.status;return res.ok?1:0}
  async function pushSend(env,rows,pl){const jw={};const r=await Promise.all(rows.map(x=>pushOne(env,x,pl,jw).catch(e=>{console.error('web push failed:',e&&e.message);return 0})));return r.reduce((a,b)=>a+b,0)}
  const pushRows=async(env,sub,who,sid,cur,n)=>(await sq(env,'SELECT id,sid,ep,p256dh,auth FROM push_subs WHERE sub=?1 AND who=?2 AND (?3 IS NULL OR sid=?3) AND id>?4 ORDER BY id LIMIT ?5',sub,who,sid==null||sid==='*'?null:String(sid),cur||'',n).all()).results||[];
  async function pushTo(env,sub,who,sid,pl){try{if(!pushOn(env))return 0;if(hitMem('pu:'+sub+':'+who+':'+sid,40,60000))return 0;
@@ -1073,6 +1073,14 @@ async function gNotice(C){ /* notice / urgent broadcast to every guardian: one r
   const u=await sq(env,'UPDATE push_q SET cur=? WHERE id=? AND cur=?',rows[rows.length-1].id,j.id,j.cur).run();if(!(u.meta&&u.meta.changes))return; /* another instance took this batch */
   let pl=null;try{pl=JSON.parse(j.pl)}catch{}await pushSend(env,rows,pl)}catch(e){console.error('push queue failed:',e&&e.message)}}
  async function pushKey(C){return J({key:vapidPub(C.env),on:!!(vapidPub(C.env)&&vapidPriv(C.env))})}
+ /* diagnostic: pushes a test message to the signed-in staff member's own saved devices and reports why it failed, if it did */
+ async function pushTest(C){const s=await need(C),env=C.env,sid=String(s.ph||'');
+  if(!pushOn(env))return J({ok:false,why:'vapid_missing'});
+  if(hitMem('ptt:'+s.sub+':'+sid,10,600000))throw new Err(429,'rate limited');
+  const rows=await pushRows(env,s.sub,'s',sid,'',20);if(!rows.length)return J({ok:false,why:'no_subscription'});
+  const pl=await mkPl(env,C.u.origin,s.sub,{k:'msg',x:'✅ পুশ নোটিফিকেশন কাজ করছে',at:Date.now(),sid}),jw={};let sent=0,st=0;
+  for(const r of rows){try{pushOne.st=0;sent+=await pushOne(env,r,pl,jw);st=pushOne.st||st}catch(e){console.error('push test failed:',e&&e.message)}}
+  return J({ok:sent>0,sent,devices:rows.length,status:st,why:sent>0?'':'push_service_rejected'})}
  async function pushSub(C){const b=C.b,ep=String(b.endpoint||'').slice(0,700);if(!PUSHHOST.test(ep))throw new Err(400,'invalid endpoint');let sub,who,sid;
   if(typeof b.token==='string'&&/^[0-9a-f]{48}$/.test(b.token)){const t=JSON.parse(await C.env.KV.get('gt:'+b.token)||'null');if(!t||(t.who!=='guardian'&&t.who!=='student'))throw new Err(401,'expired');sub=t.sub;who=t.who==='student'?'st':'g';sid=t.sid}
   else{const s=await need(C);sub=s.sub;who='s';sid=String(s.ph||'')}
@@ -1502,7 +1510,7 @@ const R={
  '/api/preferences':prefs,'/api/schema/fields':schemaFields,'/api/audit':clientEvent,'/api/sync':clientEvent,
  '/api/notify':notifyLegacy,'/api/notify/sms':notifyCh,'/api/notify/whatsapp':notifyCh,'/api/notify/push':notifyCh,
  '/api/checkout':checkout,'/api/checkout/verify':checkoutVerify,'/api/pay/sms':paySms,'/api/backup':backup,'/api/stripe/webhook':stripeHook,
- '/api/g/sync':gSync,'/api/g/login':gLogin,'/api/g/data':gData,'/api/g/send':gSend,'/api/g/reply':gReply,'/api/g/notice':gNotice,'/api/g/inbox':gInbox,'/api/g/otp':gOtp,'/api/g/quick':gQuick,'/api/g/react':gReact,'/api/g/seen':gSeen,'/api/g/typing':gTyping,'/api/push/key':pushKey,'/api/push/sub':pushSub,'/api/push/peek':pushPeek,
+ '/api/g/sync':gSync,'/api/g/login':gLogin,'/api/g/data':gData,'/api/g/send':gSend,'/api/g/reply':gReply,'/api/g/notice':gNotice,'/api/g/inbox':gInbox,'/api/g/otp':gOtp,'/api/g/quick':gQuick,'/api/g/react':gReact,'/api/g/seen':gSeen,'/api/g/typing':gTyping,'/api/push/key':pushKey,'/api/push/sub':pushSub,'/api/push/test':pushTest,'/api/push/peek':pushPeek,
  '/api/inst/search':instSearch,'/api/inst/publish':instPublish,'/api/admit/apply':admitApply,'/api/admit/info':admitInfo,'/api/admit/inbox':admitInbox,'/api/admit/decide':admitDecide,
  '/api/ai':aiPaper,'/api/ai/report':aiReport,
  '/api/founder/system-alert':fAlert,'/api/founder/webhook':fAlert,'/api/founder/email-fallback':fMail,'/api/founder/health':fHealth,'/api/founder/payment':fPayment,'/api/founder/plan-reminders':fRemind,'/api/founder/restore':fRestore};

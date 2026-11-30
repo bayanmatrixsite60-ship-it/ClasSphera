@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>VAPID key tool · ClasSphera</title>
+<style>
+  :root { color-scheme: dark; --bg:#0b1020; --fg:#e8ecf5; --mut:#8a93ab; --ok:#2ee59d; --bad:#ff6b6b; --line:#1f2a48; }
+  body { margin:0; padding:16px; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui, sans-serif; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  h2 { font-size:17px; margin:22px 0 6px; }
+  p { color:var(--mut); margin:0 0 10px; }
+  button { font:inherit; font-weight:600; padding:11px 16px; border-radius:10px; border:0; background:var(--ok); color:#04170e; margin:0 6px 6px 0; }
+  button.alt { background:#26335a; color:var(--fg); }
+  .box { border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin:8px 0; word-break:break-all; }
+  .box b { display:block; margin-bottom:4px; }
+  .box code { font-size:13px; color:#cfd6ea; }
+  .ok b { color:var(--ok); } .bad { border-color:var(--bad); } .bad b { color:var(--bad); }
+</style>
+</head>
+<body>
+<h1>VAPID কী টুল (ClasSphera)</h1>
+<p>সবকিছু আপনার ব্রাউজারেই চলে। নতুন কী কোথাও পাঠানো হয় না। কাজ শেষে এই ফাইল সাইট থেকে মুছে দিন।</p>
+
+<h2>১. সার্ভারে কী সেট আছে কি না</h2>
+<p>এই সাইটের <code>/api/push/key</code> দেখে।</p>
+<button id="chk">সার্ভারের কী যাচাই করুন</button>
+<div id="r1"></div>
+
+<h2>২. নতুন কী জোড়া বানান</h2>
+<p>পাবলিক কী ৮৭ অক্ষরের, প্রাইভেট কী ৪৩ অক্ষরের। Cloudflare Pages → Settings → Variables and Secrets-এ এভাবে বসান: <b>VAPID_PUBLIC</b> = পাবলিক কী, <b>VAPID_PRIVATE_JWK</b> = প্রাইভেট কী (Secret)। তারপর আবার ডিপ্লয় করুন। প্রাইভেট কী কাউকে দেখাবেন না।</p>
+<button id="gen">নতুন কী বানান</button>
+<div id="r2"></div>
+
+<script>
+function b64u(buf) { var s = ''; new Uint8Array(buf).forEach(function (c) { s += String.fromCharCode(c); }); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+function unb64u(s) { s = String(s).replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; var r = atob(s), a = new Uint8Array(r.length); for (var i = 0; i < r.length; i++) a[i] = r.charCodeAt(i); return a; }
+function box(host, ok, title, text, copy) {
+  var d = document.createElement('div'); d.className = 'box ' + (ok ? 'ok' : 'bad');
+  var b = document.createElement('b'); b.textContent = (ok ? '✓ ' : '✗ ') + title; d.appendChild(b);
+  var c = document.createElement('code'); c.textContent = text; d.appendChild(c);
+  if (copy) {
+    var br = document.createElement('div'); var bt = document.createElement('button'); bt.className = 'alt'; bt.textContent = 'কপি করুন';
+    bt.onclick = function () { navigator.clipboard.writeText(text).then(function () { bt.textContent = 'কপি হয়েছে ✓'; }, function () { bt.textContent = 'কপি হয়নি — চেপে ধরে নির্বাচন করুন'; }); };
+    br.appendChild(bt); d.appendChild(br);
+  }
+  host.appendChild(d);
+}
+document.getElementById('chk').onclick = async function () {
+  var out = document.getElementById('r1'); out.textContent = '';
+  try {
+    var j = await fetch('/api/push/key', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).then(function (r) { return r.json(); });
+    if (!j || !j.key) { box(out, false, location.host, 'VAPID_PUBLIC সেট করা নেই (পুশ বন্ধ): ' + JSON.stringify(j)); return; }
+    var k = j.key, why = '';
+    try {
+      var raw = unb64u(k);
+      if (raw.length !== 65 || raw[0] !== 4) why = 'ডিকোড করা দৈর্ঘ্য ' + raw.length + ' বাইট (হতে হবে ৬৫)';
+      else await crypto.subtle.importKey('raw', raw, { name: 'ECDH', namedCurve: 'P-256' }, true, []);
+    } catch (e) { why = why || ('অবৈধ কী: ' + e.name); }
+    box(out, !why, location.host, 'পাবলিক কী দৈর্ঘ্য ' + k.length + ' অক্ষর (হতে হবে ৮৭)' + (why ? ' — ' + why : ' — কী বৈধ'));
+    box(out, !!j.on, 'প্রাইভেট কী', j.on ? 'সেট আছে — পুশ চালু' : 'VAPID_PRIVATE_JWK সেট করা নেই বা খালি — পুশ বন্ধ');
+  } catch (e) { box(out, false, location.host, 'পৌঁছানো যায়নি: ' + e.message); }
+};
+document.getElementById('gen').onclick = async function () {
+  var out = document.getElementById('r2'); out.textContent = '';
+  try {
+    var kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    var pub = b64u(await crypto.subtle.exportKey('raw', kp.publicKey));
+    var jwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
+    box(out, true, 'VAPID_PUBLIC (' + pub.length + ' অক্ষর)', pub, true);
+    box(out, true, 'VAPID_PRIVATE_JWK (' + jwk.d.length + ' অক্ষর) — গোপন রাখুন', jwk.d, true);
+  } catch (e) { box(out, false, 'কী বানানো যায়নি', e.name + ': ' + e.message); }
+};
+</script>
+</body>
+</html>
