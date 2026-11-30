@@ -22,6 +22,7 @@ const APP_V='2.8.2',API_SCHEMA='2.8.0',DATA_SCHEMA=3,MIN_CLIENT_MAJOR=2;
 const TAG='One platform. Complete control. Zero compromise.',BRAND='ClasSphera by QVMPXT',BN_KW='স্কুল ম্যানেজমেন্ট সফটওয়্যার, কোচিং ম্যানেজম্যান্ট সফটওয়্যার, কলেজ ম্যানেজম্যান্ট সফটওয়্যার, নিরাপদ মাদ্রাসা ম্যানেজম্যান্ট সফটওয়্যার, মাদ্রাসা ফি ম্যানেজমেন্ট, অনলাইন স্কুল ম্যানেজমেন্ট সিস্টেম, মাদ্রাসার হিসাব রাখার সফটওয়্যার, স্কুলের বেতন ম্যানেজমেন্ট সিস্টেম, অনলাইন ফি কালেকশন সফটওয়্যার, ডিজিটাল ফি ও ডোনেশন রিকনসিলিয়েশন, মাদ্রাসা ম্যানেজম্যান্ট সফটওয়্যার, সুরক্ষিত স্কুল সফটওয়্যার, ক্লাউড স্কুল ম্যানেজমেন্ট বাংলাদেশ, মাদ্রাসা অটোমেশন সফটওয়্যার, নিরাপদ চ্যাট ও নোটিফিকেশন সিস্টেম',BN_DESC=' স্কুল, কলেজ, কোচিং ও মাদ্রাসার জন্য নিরাপদ ম্যানেজমেন্ট সফটওয়্যার: অনলাইন ফি কালেকশন, ডিজিটাল ফি ও ডোনেশন রিকনসিলিয়েশন, ক্লাউড স্কুল ম্যানেজমেন্ট বাংলাদেশ।';
 const FOUNDER_MAIL='marufchowdhury579@gmail.com',FOUNDER_PHONE='+8801347272307',FOUNDER='M MARUF CHOWDHURY';
 const ROOTS=[APEX,'classphera.com','classsphera.com'];
+const tlink=s=>SITE+'/?sub='+encodeURIComponent(s); /* institution link that works on classphera.pages.dev (no wildcard DNS needed) */
 const AL='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const GATES=['bKash','Nagad','Rocket','Upay','SureCash','SSLCommerz','Visa','Mastercard','Stripe','PayPal','Bitcoin','USDT Vault','Cash','Bank transfer'];
 const GATE_KEY=new Map(GATES.map(g=>[g.toLowerCase().replace(/[^a-z]/g,''),g])); /* 'bkash', 'BKASH', 'Sure Cash', 'sure-cash' all resolve to the canonical name */
@@ -348,7 +349,7 @@ async function planRemind(env,only){
   if(!(until>now&&left>=1&&left<=7))continue;
   const k='prem:'+r.sub+':'+day;try{if(await env.KV.get(k))continue}catch{}
   const us=await getJson(env,r.sub,'users'),a=Array.isArray(us)?us.find(u=>u&&u.role==='Admin'&&MAILRX.test(String(u.mail||''))):null;if(!a)continue;
-  const pn=((/^(starter|institution pro|institution|campus|sovereign)/i.exec(String(r.item))||[])[0]||'Paid').replace(/\b\w/g,c=>c.toUpperCase()),end=new Date(until).toISOString().slice(0,10),url='https://'+r.sub+'.classphera.com';
+  const pn=((/^(starter|institution pro|institution|campus|sovereign)/i.exec(String(r.item))||[])[0]||'Paid').replace(/\b\w/g,c=>c.toUpperCase()),end=new Date(until).toISOString().slice(0,10),url=tlink(r.sub);
   const en=`Your ClasSphera ${pn} plan ends in ${left} day${left>1?'s':''} (on ${end}). After that the workspace returns to the Free plan (up to 100 student records). Your data stays safe, but you cannot add students beyond the Free limit until you renew. Renew from Plans and pricing inside your workspace: ${url}`,
    bn=`আপনার ClasSphera ${pn} প্ল্যান আর ${left} দিন পরে (${end}) শেষ হবে। এরপর ওয়ার্কস্পেস ফ্রী প্ল্যানে (সর্বোচ্চ ১০০ শিক্ষার্থী) ফিরে যাবে। আপনার তথ্য নিরাপদ থাকবে, কিন্তু নবায়ন না করা পর্যন্ত ফ্রী সীমার বেশি শিক্ষার্থী যোগ করা যাবে না। ওয়ার্কস্পেসের Plans and pricing থেকে নবায়ন করুন: ${url}`;
   const ok=await sendMail(env,a.mail,`ClasSphera: your ${pn} plan ends in ${left} day${left>1?'s':''}`,`<p>${X(en)}</p><p>${X(bn)}</p>`,en+'\n\n'+bn);
@@ -441,7 +442,7 @@ async function wsCreate(C){
 🏛️ <b>Institution:</b> ${v(w.inst.name,120)}
 🎓 <b>Type:</b> ${v(w.inst.type,40)}
 🧑‍🤝‍🧑 <b>Students &amp; Staff:</b> ${v(w.inst.size,20)}
-🔗 <b>Subdomain:</b> ${X(sub)}.classphera.com
+🔗 <b>Workspace link:</b> ${X(tlink(sub))}
 🗺️ <b>Address:</b> ${X(ad)}
 🧭 <b>Country:</b> ${v(a.k,80)}
 ✦━━━━━━━━━━━━━━━━✦
@@ -616,7 +617,7 @@ async function masterOverride(C){
  if(!done)throw new Err(404,'workspace not found');
  await env.KV.put('sxr:'+sub,String(nowS()),{expirationTtl:90000});memoDel('rv:'+sub+':');
  await env.KV.put('skipotp:'+sub,'1',{expirationTtl:1800});
- const ins=await dbInst(env,sub).catch(()=>null),inst=(ins&&ins.name)||'',domain=sub+'.classphera.com';
+ const ins=await dbInst(env,sub).catch(()=>null),inst=(ins&&ins.name)||'',domain=tlink(sub).replace(/^https:\/\//,'');
  await alert(env,ip,'Master override used',`workspace ${sub}${inst?' · '+inst:''}`);
  return J({temp,phone:info.phone,mail:info.mail,sub,inst,iname:inst,itype:(ins&&ins.itype)||'',country:(ins&&ins.country)||'',domain,admin:{name:info.name,phone:info.phone,mail:info.mail}})}
 
@@ -2041,7 +2042,8 @@ async function site(req,env,ctx,u,host,main,tenant){
    const label=name||tenant;
    return page(req,env,ctx,u,true,BYPATH['/'],{sub:tenant,host,title:`${label} | Secure Login · ${BRAND}`,desc:`${TAG} Secure sign-in for ${label}. Student records, attendance, marksheets and fees on ${BRAND}.`})}
   if(BYPATH[path]||ALIAS[path])return Response.redirect(SITE+(ALIAS[path]||path),301)}
- if(path==='/robots.txt')return file(main?ROBOTS():'User-agent: *\nDisallow: /\n','text/plain',main);
+ {const mi=/^\/i\/([a-z0-9-]{3,30})\/?$/.exec(path);if(mi&&SUBRX.test(mi[1])&&!RESERVED.includes(mi[1]))return Response.redirect(u.origin+'/?sub='+mi[1]+u.search.replace(/^\?/,'&'),302)} /* classphera.pages.dev/i/<institution> opens that institution's login */
+  if(path==='/robots.txt')return file(main?ROBOTS():'User-agent: *\nDisallow: /\n','text/plain',main);
  if(path==='/sitemap.xml')return main?file(SITEMAP(env),'application/xml',main):notFound();
  if(path==='/manifest.webmanifest')return file(MANIFEST,'application/manifest+json',main,86400);
  if(path==='/favicon.svg')return file(FAVICON,'image/svg+xml',main,86400);
