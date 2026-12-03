@@ -29,7 +29,7 @@ const gateOf=v=>GATE_KEY.get(String(v==null?'':v).toLowerCase().replace(/[^a-z]/
 const SUBRX=/^[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])$/,MAILRX=/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/,PHONERX=/^\+?\d{7,15}$/,FPRX=/^[0-9a-f]{64}$/,KEYRX=/^[A-Za-z0-9_]{1,40}$/;
 const RESERVED=['www','app','api','admin','mail','ftp','root','support','status','cdn','static','login','signup','classphera','classsphera','qvmpxt'];
 const ROLES=['Admin','Teacher','Accountant','Guardian','Supervisor'];
-const INLINE_MAX=400000,CHUNK=400000,PART_MAX=24e6;
+const INLINE_MAX=400000,CHUNK=400000,PART_MAX=24e6,WS_TOTAL_MAX=300e6; /* WS_TOTAL_MAX: one institution may hold up to ~300 MB of sections, far above 10,000 students; it only stops a runaway workspace from filling the shared database */
 
 /* ───────────── core helpers ───────────── */
 class Err extends Error{constructor(s,m,x){super(m);this.status=s;this.extra=x||{}}}
@@ -183,6 +183,7 @@ const SCHEMA=[
   "CREATE UNIQUE INDEX IF NOT EXISTS ux_don_trx ON donations(sub,method_id,trx) WHERE trx<>'' AND status<>'rejected'",
   'CREATE INDEX IF NOT EXISTS idx_don_list ON donations(sub,status,at)','CREATE INDEX IF NOT EXISTS idx_don_fund ON donations(sub,fund_id,status)']] /* donations & fund-raising: funds, payment methods, settings and every donor's submission (status pending → verified | rejected) */
 ,['3.9',['CREATE TABLE IF NOT EXISTS don_receipt(code TEXT PRIMARY KEY,no TEXT NOT NULL,don_id TEXT NOT NULL UNIQUE,sub TEXT NOT NULL,inst TEXT,fund TEXT,donor TEXT NOT NULL DEFAULT \'\',anon INTEGER NOT NULL DEFAULT 0,amt_minor INTEGER NOT NULL,cur TEXT NOT NULL,method TEXT,trx TEXT NOT NULL DEFAULT \'\',pat TEXT,at INTEGER NOT NULL,sig TEXT NOT NULL,appr TEXT)','CREATE INDEX IF NOT EXISTS idx_don_rc_sub ON don_receipt(sub,at)']] /* permanent, HMAC-signed donor receipt (one per verified donation), opened from /api/donate/receipt?c=<code> */
+,['4.0',['CREATE INDEX IF NOT EXISTS idx_events_at ON events(at)','CREATE INDEX IF NOT EXISTS idx_portal_inbox_at ON portal_inbox(at)','CREATE INDEX IF NOT EXISTS idx_portal_out_at ON portal_out(at)','CREATE INDEX IF NOT EXISTS idx_trusted_seen ON trusted(last_seen)','CREATE INDEX IF NOT EXISTS idx_kvx_exp ON kvx(exp)','CREATE INDEX IF NOT EXISTS idx_payments_sub_status ON payments(sub,status,at)']] /* scale: the daily clean-up and the plan lookup no longer scan whole tables when thousands of institutions are stored */
 ];
 let MIGRATED=null;
 function migrate(env){
@@ -268,15 +269,26 @@ async function trustDevice(env,sub,uid,fp,ip){const t=iso();
   sq(env,'DELETE FROM trusted WHERE sub=?1 AND uid=?2 AND fp NOT IN (SELECT fp FROM trusted WHERE sub=?1 AND uid=?2 ORDER BY last_seen DESC LIMIT 20)',sub,uid)])}
 
 /* ───────────── workspace store: sections with revisions, atomic optimistic writes ───────────── */
-async function partMeta(env,sub,keys){const out=new Map();for(let i=0;i<keys.length;i+=80){const ks=keys.slice(i,i+80),r=await sq(env,`SELECT k,rev,big,deleted FROM ws_parts WHERE sub=? AND k IN (${ks.map(()=>'?').join(',')})`,sub,...ks).all();for(const x of r.results||[])out.set(x.k,x)}return out}
+async function partMeta(env,sub,keys){const out=new Map();for(let i=0;i<keys.length;i+=80){const ks=keys.slice(i,i+80),r=await sq(env,`SELECT k,rev,big,deleted,CASE WHEN big=2 THEN data END AS dk FROM ws_parts WHERE sub=? AND k IN (${ks.map(()=>'?').join(',')})`,sub,...ks).all();for(const x of r.results||[])out.set(x.k,x)}return out}
 async function readParts(env,sub,keys){
  const out=new Map(),groups=[];if(keys){for(let i=0;i<keys.length;i+=80)groups.push(keys.slice(i,i+80))}else groups.push(null);
  for(const g of groups){
   const w=g?` AND k IN (${g.map(()=>'?').join(',')})`:'',a=g?[sub,...g]:[sub];
   const[r1,r2]=await env.DB.batch([sq(env,`SELECT k,rev,big,deleted,data FROM ws_parts WHERE sub=?${w}`,...a),sq(env,`SELECT k,i,data FROM ws_chunks WHERE sub=?${w} ORDER BY k,i`,...a)]);
   const ch=new Map();for(const c of r2.results||[]){if(!ch.has(c.k))ch.set(c.k,[]);ch.get(c.k).push(c.data)}
-  for(const x of r1.results||[])out.set(x.k,{rev:x.rev,deleted:!!x.deleted,raw:x.deleted?null:(x.big?(ch.get(x.k)||[]).join(''):x.data)})}
+  const big2=(r1.results||[]).filter(x=>!x.deleted&&+x.big===2),got=new Map();
+  if(big2.length)await Promise.all(big2.map(async x=>got.set(x.k,await r2Part(env,sub,x.k,x.data))));
+  for(const x of r1.results||[])out.set(x.k,{rev:x.rev,deleted:!!x.deleted,raw:x.deleted?null:(+x.big===2?got.get(x.k):(x.big?(ch.get(x.k)||[]).join(''):x.data))})}
  return out}
+/* Large sections (above INLINE_MAX) live in R2 when it is connected, so the D1 database only keeps small rows and the 10 GB D1 limit is never the ceiling for big institutions. Every write goes to a brand-new R2 object first; only then does the atomic D1 commit switch the row to point at it, so a failed or conflicting save can never damage the data a reader sees. The previous object is removed afterwards. Without R2 the old chunked-in-D1 storage is used unchanged. */
+async function r2Part(env,sub,k,key){
+ if(!env.R2)throw new Err(503,'Data storage is reconnecting. Please try again in a moment.');
+ for(let i=0;i<3;i++){
+  const o=await env.R2.get(key);if(o)return await o.text();
+  const r=await sq(env,'SELECT big,data FROM ws_parts WHERE sub=? AND k=?',sub,k).first(); /* a save may have just replaced the object: follow the new pointer */
+  if(!r||+r.big!==2)throw new Err(409,'Workspace is busy, try again');
+  if(r.data===key&&i>=1)break;key=r.data}
+ throw new Err(503,'Data storage is reconnecting. Please try again in a moment.')}
 async function getJson(env,sub,k){const m=await readParts(env,sub,[k]),x=m.get(k);if(!x||x.deleted||!x.raw)return null;try{return JSON.parse(x.raw)}catch{return null}}
 const UPSERT='INSERT INTO ws_parts(sub,k,rev,big,deleted,size,data,updated) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(sub,k) DO UPDATE SET rev=excluded.rev,big=excluded.big,deleted=excluded.deleted,size=excluded.size,data=excluded.data,updated=excluded.updated';
 /* parts: {key: json string}; del: [keys]; revs: {key: expected revision}. All-or-nothing. */
@@ -286,14 +298,21 @@ async function commitParts(env,sub,o){
  for(const k of keys){const r=cur.get(k)?cur.get(k).rev:0;if(r!==(+o.revs[k]||0))conf.push(k)}
  if(conf.length)return{conflict:conf};
  const exp={};for(const k of keys)exp[k]=+o.revs[k]||0;
- const st=[sq(env,'INSERT INTO ws_guard(ok) SELECT 1 WHERE EXISTS (SELECT 1 FROM json_each(?1) AS j WHERE COALESCE((SELECT rev FROM ws_parts WHERE sub=?2 AND k=j.key),0)<>j.value)',JSON.stringify(exp),sub)],nr={},at=iso();
- for(const[k,s]of Object.entries(o.parts)){const old=cur.get(k),rev=(old?old.rev:0)+1,big=s.length>INLINE_MAX?1:0;nr[k]=rev;
-  if((old&&old.big)||big)st.push(sq(env,'DELETE FROM ws_chunks WHERE sub=? AND k=?',sub,k));
-  if(big)for(let i=0,n=0;i<s.length;i+=CHUNK,n++)st.push(sq(env,'INSERT INTO ws_chunks(sub,k,rev,i,data) VALUES(?,?,?,?,?)',sub,k,rev,n,s.slice(i,i+CHUNK)));
-  st.push(sq(env,UPSERT,sub,k,rev,big,0,s.length,big?null:s,at))}
- for(const k of o.del){const old=cur.get(k),rev=(old?old.rev:0)+1;nr[k]=rev;if(old&&old.big)st.push(sq(env,'DELETE FROM ws_chunks WHERE sub=? AND k=?',sub,k));st.push(sq(env,UPSERT,sub,k,rev,0,1,0,null,at))}
+ const st=[sq(env,'INSERT INTO ws_guard(ok) SELECT 1 WHERE EXISTS (SELECT 1 FROM json_each(?1) AS j WHERE COALESCE((SELECT rev FROM ws_parts WHERE sub=?2 AND k=j.key),0)<>j.value)',JSON.stringify(exp),sub)],nr={},at=iso(),made=[],drop=[];
+ try{
+ for(const[k,s]of Object.entries(o.parts)){const old=cur.get(k),rev=(old?old.rev:0)+1,mode=s.length>INLINE_MAX?(env.R2?2:1):0;nr[k]=rev;
+  if(old&&old.dk)drop.push(old.dk);
+  let dk=null;if(mode===2){dk=`parts/${sub}/${k}/${rev}-${rnd(6)}`;await env.R2.put(dk,s,{httpMetadata:{contentType:'application/json'}});made.push(dk)}
+  if((old&&+old.big===1)||mode===1)st.push(sq(env,'DELETE FROM ws_chunks WHERE sub=? AND k=?',sub,k));
+  if(mode===1)for(let i=0,n=0;i<s.length;i+=CHUNK,n++)st.push(sq(env,'INSERT INTO ws_chunks(sub,k,rev,i,data) VALUES(?,?,?,?,?)',sub,k,rev,n,s.slice(i,i+CHUNK)));
+  st.push(sq(env,UPSERT,sub,k,rev,mode,0,s.length,mode===2?dk:(mode===1?null:s),at))}
+ for(const k of o.del){const old=cur.get(k),rev=(old?old.rev:0)+1;nr[k]=rev;if(old&&old.dk)drop.push(old.dk);if(old&&+old.big===1)st.push(sq(env,'DELETE FROM ws_chunks WHERE sub=? AND k=?',sub,k));st.push(sq(env,UPSERT,sub,k,rev,0,1,0,null,at))}
  st.push(sq(env,'UPDATE ws_meta SET updated=? WHERE sub=?',at,sub));
- try{await env.DB.batch(st)}catch(e){if(/CHECK constraint failed/i.test(String(e&&e.message)))return{conflict:keys};throw e}
+ await env.DB.batch(st)
+ }catch(e){
+  if(made.length&&env.R2)for(const x of made)try{await env.R2.delete(x)}catch{} /* nothing was committed: remove the unused new objects */
+  if(/CHECK constraint failed/i.test(String(e&&e.message)))return{conflict:keys};throw e}
+ if(drop.length&&env.R2)for(const x of drop)try{await env.R2.delete(x)}catch{}
  return{ok:true,revs:nr}}
 async function mutatePart(env,sub,k,fn){
  for(let i=0;i<4;i++){const m=await readParts(env,sub,[k]),x=m.get(k);let v;if(x&&!x.deleted&&x.raw){try{v=JSON.parse(x.raw)}catch{}}
@@ -368,12 +387,16 @@ const planTierOf=name=>{name=String(name||'');return /^institution pro/i.test(na
 /* plan renewal reminders: a paid plan ends 31 days (monthly) or 366 days (annual) after its payment; for the last 7 days one e-mail a day goes to the institution administrator */
 async function planRemind(env,only){
  const now=Date.now(),day=iso().slice(0,10);let sent=0;
- const rows=(await sq(env,"SELECT sub,item,MAX(at) AS at FROM payments WHERE status='paid' AND item LIKE '%plan%' AND sub IS NOT NULL"+(only?' AND sub=?':'')+' GROUP BY sub',...(only?[only]:[])).all()).results||[];
- for(const r of rows){
+ const rows=(await sq(env,"SELECT sub,item,MAX(at) AS at FROM payments WHERE status='paid' AND item LIKE '%plan%' AND sub IS NOT NULL"+(only?' AND sub=?':'')+' AND at>? GROUP BY sub',...(only?[only]:[]),new Date(now-367*864e5).toISOString()).all()).results||[];
+ /* only plans that really end within 7 days are looked at, the soonest first, and at most 150 e-mails go out per run (the rest follow on the next run), so thousands of institutions can never exhaust one run */
+ const due=[];for(const r of rows){const u0=new Date(r.at).getTime()+(/annual/i.test(r.item)?366:31)*864e5,l0=Math.ceil((u0-now)/864e5);if(u0>now&&l0>=1&&l0<=7)due.push({r,u0})}
+ due.sort((a,b)=>a.u0-b.u0);let tried=0;
+ for(const{r}of due){
   const qe=await qvEnt(env,r.sub);if(qe&&qe.plan)continue;
   const until=new Date(r.at).getTime()+(/annual/i.test(r.item)?366:31)*864e5,left=Math.ceil((until-now)/864e5);
   if(!(until>now&&left>=1&&left<=7))continue;
   const k='prem:'+r.sub+':'+day;try{if(await env.KV.get(k))continue}catch{}
+  if(tried++>=150)break;
   const us=await getJson(env,r.sub,'users'),a=Array.isArray(us)?us.find(u=>u&&u.role==='Admin'&&MAILRX.test(String(u.mail||''))):null;if(!a)continue;
   const pn=((/^(starter|institution pro|institution|campus|sovereign)/i.exec(String(r.item))||[])[0]||'Paid').replace(/\b\w/g,c=>c.toUpperCase()),end=new Date(until).toISOString().slice(0,10),url='https://'+r.sub+'.classphera.com';
   const en=`Your ClasSphera ${pn} plan ends in ${left} day${left>1?'s':''} (on ${end}). After that the workspace returns to the Free plan (up to 100 student records). Your data stays safe, but you cannot add students beyond the Free limit until you renew. Renew from Plans and pricing inside your workspace: ${url}`,
@@ -560,6 +583,8 @@ async function wsSave(C){
   if(P.students.length>lim){const old=await getJson(env,s.sub,'students');if(P.students.length>(Array.isArray(old)?old.length:0))throw new Err(403,'Plan limit reached ('+lim+' students). Upgrade your plan to add more students.',{code:'plan_limit',limit:lim})}}
  let kept=false;if(isO(P.xm)&&await qvLocked(env,s.sub,'reports')){const old=await getJson(env,s.sub,'xm'),was=isO(old)?old.rep:undefined;if(JSON.stringify(P.xm.rep||[])!==JSON.stringify(was||[])){P.xm={...P.xm};if(was===undefined)delete P.xm.rep;else P.xm.rep=was;kept=true}}
  const S2={};for(const[k,v]of Object.entries(P)){const t=JSON.stringify(v===undefined?null:v);if(t.length>PART_MAX)throw new Err(413,`Section ${k} is too large`);S2[k]=t}
+ {const ks=Object.keys(S2),inc=ks.reduce((n,k)=>n+S2[k].length,0),q=await sq(env,'SELECT COALESCE(SUM(size),0) AS t,COALESCE(SUM(CASE WHEN k IN (SELECT value FROM json_each(?2)) THEN 0 ELSE size END),0) AS o FROM ws_parts WHERE sub=?1 AND deleted=0',s.sub,JSON.stringify(ks)).first();
+  if(q&&inc+(+q.o||0)>WS_TOTAL_MAX&&inc+(+q.o||0)>(+q.t||0))throw new Err(413,'This workspace has reached its storage limit. Remove old data or contact QVMPXT.',{code:'storage_limit'})} /* growth past the cap is refused; saving, editing or shrinking data always works */
  const oldUsers=P.users!==undefined?await getJson(env,s.sub,'users'):null;
  const r=await commitParts(env,s.sub,{parts:S2,del:D,revs});
  if(r.conflict){const cur=await partMeta(env,s.sub,[...Object.keys(S2),...D]),cf=[...Object.keys(S2),...D].filter(k=>(cur.get(k)?cur.get(k).rev:0)!==(+revs[k]||0));return conflictResp(env,s.sub,cf.length?cf:r.conflict,s.ph)}
@@ -2396,8 +2421,10 @@ async function site(req,env,ctx,u,host,main,tenant){
 /* housekeeping: runs from a Cron trigger when this file is deployed as a standalone Worker */
 async function maintenance(env){
  await migrate(env);const d90=new Date(Date.now()-90*864e5).toISOString(),d180=new Date(Date.now()-180*864e5).toISOString();
- await env.DB.batch([sq(env,"DELETE FROM events WHERE at<? AND kind IN ('audit','sync')",d90),sq(env,'DELETE FROM alerts WHERE at<?',d90),sq(env,'DELETE FROM kvx WHERE exp>0 AND exp<?',Math.floor(Date.now()/1000)),sq(env,'DELETE FROM portal_inbox WHERE at<?',Date.now()-90*864e5),sq(env,'DELETE FROM portal_out WHERE at<?',Date.now()-90*864e5),sq(env,'DELETE FROM trusted WHERE last_seen<?',d180),sq(env,'DELETE FROM audit WHERE at<?',new Date(Date.now()-365*864e5).toISOString())]);
- await planRemind(env).catch(e=>console.error('plan reminders',e&&e.message))}
+ const mrs=await env.DB.batch([sq(env,"DELETE FROM events WHERE at<? AND kind IN ('audit','sync')",d90),sq(env,'DELETE FROM alerts WHERE at<?',d90),sq(env,'DELETE FROM kvx WHERE exp>0 AND exp<?',Math.floor(Date.now()/1000)),sq(env,'DELETE FROM portal_inbox WHERE at<?',Date.now()-90*864e5),sq(env,'DELETE FROM portal_out WHERE at<?',Date.now()-90*864e5),sq(env,'DELETE FROM trusted WHERE last_seen<?',d180),sq(env,'DELETE FROM audit WHERE at<?',new Date(Date.now()-365*864e5).toISOString())]);
+ await planRemind(env).catch(e=>console.error('plan reminders',e&&e.message));
+ /* early warning: the founder is told well before the D1 database (10 GB limit) fills up */
+ try{const m=mrs&&mrs.length?mrs[mrs.length-1].meta:null,mb=Math.round(((m&&m.size_after)||0)/1048576);if(mb>=4000)await sysAlert(env,'DB_CAPACITY',`The D1 database is about ${mb} MB of its 10 GB limit${env.R2?'':' and R2 is NOT connected, so large sections still live inside D1. Connect R2 now.'}. Plan the next storage step before it fills.`,{key:'dbcap',ttl:86400})}catch(e){console.error('capacity check',e&&e.message)}}
 
 const csApp={
  async fetch(req,env,ctx){
@@ -2573,7 +2600,7 @@ async function qvHeld(env, sub) {   /* names nobody may register: banned, kicked
 const QV_KEYS = ['pend', 'sxu', 'acctbak', 'pkc', 'lf', 'otp', 'otps', 'rcf', 'gqf', 'gq', 'prem', 'aim', 'ai', 'aic', 'ac', 'ads', 'go', 'tvu'];
 async function qvPurgeFiles(env, sub, from, to) {   /* only files written during that account's life time; true when none are left */
   if (!env.R2) return true;
-  for (const dir of ['snapshots', 'backups', 'account-backups', 'media']) {
+  for (const dir of ['snapshots', 'backups', 'account-backups', 'media', 'parts']) {
     let cursor;
     for (let page = 0; ; page++) {
       if (page >= 5) return false;
