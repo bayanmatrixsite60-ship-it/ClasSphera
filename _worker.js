@@ -2,7 +2,7 @@
    "One platform. Complete control. Zero compromise."
 
    BINDINGS   DB (D1) · KV (KV namespace) · ASSETS (automatic on Pages) · R2 (optional: snapshots, backups, audit) · AI (optional: Workers AI)
-   SECRETS    TG_TOKEN, TG_CHAT, VAPID_PUBLIC, VAPID_PRIVATE_JWK (web push), MASTER_KEY (16+ chars; also signs sessions unless JWT_SECRET is set)
+   SECRETS    TG_TOKEN, TG_CHAT, VAPID_PUBLIC, VAPID_PRIVATE_JWK (web push), MASTER_KEY (16+ chars; also signs sessions unless JWT_SECRET is set), ROOT_KEY (optional; normally not needed: the server freezes its own root secret in KV on first run)
    WEB SEARCH BRAVE_KEY or SERPER_KEY or (GOOGLE_CSE_KEY + GOOGLE_CSE_CX) · WEB_DAILY_CAP  (Global Admission live web lookup, /api/inst/web)
    OPTIONAL   JWT_SECRET · GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET · STRIPE_KEY · STRIPE_WEBHOOK_SECRET
               EMAIL (Cloudflare Send Email binding) + MAIL_FROM · MAIL_KEY (Resend, fallback only) · FOUNDER_EMAIL
@@ -92,12 +92,26 @@ function gcfg(env){const id=envStr(env&&env.GOOGLE_CLIENT_ID),sec=envStr(env&&en
  if(id&&!/^[\w.-]+\.apps\.googleusercontent\.com$/i.test(id))console.warn('[ClasSphera] GOOGLE_CLIENT_ID does not look like a Google Web Client ID (<number>-<hash>.apps.googleusercontent.com).');
  return{id,sec,missing,ok:!missing.length}}
 const HK=new Map();
-async function hkey(env){const s=secret(env);let k=HK.get(s);if(!k){k=await crypto.subtle.importKey('raw',u8(s),{name:'HMAC',hash:'SHA-256'},false,['sign']);HK.set(s,k)}return k}
-const hmac=async(env,m)=>hex(await crypto.subtle.sign('HMAC',await hkey(env),u8(m)));
+/* Two different jobs, two different secrets.
+   Sign-in sessions use JWT_SECRET / MASTER_KEY: change it and everybody just has to sign in again, nothing else happens.
+   Everything stored or derived for the long term (MFA secrets, receipt signatures, donor keys, photo links, SMS keys, push keys) uses a separate "root" secret that is
+   frozen the first time the server runs (it keeps the value MASTER_KEY had then, so nothing that already exists stops working) and is kept in KV. After that, rotating
+   MASTER_KEY can never lock anyone out of those. An optional ROOT_KEY secret, when present, wins over the frozen value. */
+let ROOTV='';
+async function rootLoad(env){
+ if(ROOTV)return ROOTV;
+ const r=env.ROOT_KEY;if(r&&String(r).length>=16)return ROOTV=String(r);
+ let got=null,failed=false;try{got=await env.KV.get('sys:root')}catch{failed=true}
+ if(got&&String(got).length>=16)return ROOTV=String(got);
+ const v=secret(env);
+ if(!failed){try{await env.KV.put('sys:root',v);const chk=await env.KV.get('sys:root');if(chk&&String(chk).length>=16)return ROOTV=String(chk)}catch{}}
+ return v}   /* KV unavailable right now: use the live secret for this request only, without freezing it */
+async function hkey(env,root){const s=root?await rootLoad(env):secret(env);let k=HK.get(s);if(!k){k=await crypto.subtle.importKey('raw',u8(s),{name:'HMAC',hash:'SHA-256'},false,['sign']);HK.set(s,k)}return k}
+const hmac=async(env,m)=>hex(await crypto.subtle.sign('HMAC',await hkey(env,true),u8(m)));
 async function signJWT(env,c){const h=b64u(u8('{"alg":"HS256","typ":"JWT"}')),p=b64u(u8(JSON.stringify(c)));return h+'.'+p+'.'+b64u(await crypto.subtle.sign('HMAC',await hkey(env),u8(h+'.'+p)))}
 async function verifyJWT(env,t){try{t=String(t||'');if(t.length>4096)return null;const a=t.split('.');if(a.length!==3)return null;const s=b64u(await crypto.subtle.sign('HMAC',await hkey(env),u8(a[0]+'.'+a[1])));if(!eq(s,a[2]))return null;const c=JSON.parse(dec.decode(unb64u(a[1])));if(!c||!SUBRX.test(String(c.sub||''))||!(c.exp>nowS()))return null;return c}catch{return null}}
 let AESK=null,AESS='';
-async function aesKey(env){const s=secret(env);if(AESK&&AESS===s)return AESK;AESK=await crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',u8('cs-totp:'+s)),'AES-GCM',false,['encrypt','decrypt']);AESS=s;return AESK}
+async function aesKey(env){const s=await rootLoad(env);if(AESK&&AESS===s)return AESK;AESK=await crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',u8('cs-totp:'+s)),'AES-GCM',false,['encrypt','decrypt']);AESS=s;return AESK}
 async function seal(env,t){const iv=crypto.getRandomValues(new Uint8Array(12)),c=await crypto.subtle.encrypt({name:'AES-GCM',iv},await aesKey(env),u8(t));return b64u(iv)+'.'+b64u(c)}
 async function unseal(env,t){const a=String(t).split('.');return dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64u(a[0])},await aesKey(env),unb64u(a[1])))}
 
@@ -168,6 +182,7 @@ const SCHEMA=[
   'CREATE UNIQUE INDEX IF NOT EXISTS ux_don_idem ON donations(sub,idem)',
   "CREATE UNIQUE INDEX IF NOT EXISTS ux_don_trx ON donations(sub,method_id,trx) WHERE trx<>'' AND status<>'rejected'",
   'CREATE INDEX IF NOT EXISTS idx_don_list ON donations(sub,status,at)','CREATE INDEX IF NOT EXISTS idx_don_fund ON donations(sub,fund_id,status)']] /* donations & fund-raising: funds, payment methods, settings and every donor's submission (status pending → verified | rejected) */
+,['3.9',['CREATE TABLE IF NOT EXISTS don_receipt(code TEXT PRIMARY KEY,no TEXT NOT NULL,don_id TEXT NOT NULL UNIQUE,sub TEXT NOT NULL,inst TEXT,fund TEXT,donor TEXT NOT NULL DEFAULT \'\',anon INTEGER NOT NULL DEFAULT 0,amt_minor INTEGER NOT NULL,cur TEXT NOT NULL,method TEXT,trx TEXT NOT NULL DEFAULT \'\',pat TEXT,at INTEGER NOT NULL,sig TEXT NOT NULL,appr TEXT)','CREATE INDEX IF NOT EXISTS idx_don_rc_sub ON don_receipt(sub,at)']] /* permanent, HMAC-signed donor receipt (one per verified donation), opened from /api/donate/receipt?c=<code> */
 ];
 let MIGRATED=null;
 function migrate(env){
@@ -349,7 +364,7 @@ async function paidPlan(env,sub){
  return{name:r.item,gateway:r.gateway,status:'paid',ref:r.id,until:new Date(until).toISOString()}}
 
 /* student limit per plan, enforced on the server: Free (also after a plan ends) 100, Starter 500, Institution 1,500, Campus 4,000, Sovereign 10,000, Institution Pro 25,000 */
-const planTierOf=name=>{name=String(name||'');return /^institution pro/i.test(name)?5:/^sovereign/i.test(name)?4:/^campus/i.test(name)?3:/^institution/i.test(name)?2:/^starter/i.test(name)?1:0},PLAN_STU=[100,500,1500,4000,10000,25000],PLAN_AI=[30,150,600,1000,2000,4000],planStuLimit=name=>PLAN_STU[planTierOf(name)];
+const planTierOf=name=>{name=String(name||'');return /^institution pro/i.test(name)?5:/^sovereign/i.test(name)?4:/^campus/i.test(name)?3:/^institution/i.test(name)?2:/^starter/i.test(name)?1:0},PLAN_STU=[100,500,1500,4000,10000,25000],PLAN_AI=[30,300,1500,3000,6000,12000],planStuLimit=name=>PLAN_STU[planTierOf(name)];
 /* plan renewal reminders: a paid plan ends 31 days (monthly) or 366 days (annual) after its payment; for the last 7 days one e-mail a day goes to the institution administrator */
 async function planRemind(env,only){
  const now=Date.now(),day=iso().slice(0,10);let sent=0;
@@ -447,7 +462,7 @@ async function wsCreate(C){
   await r2log(env,'WORKSPACE_CREATED',sub+' · '+str(w.inst.name,80),ip);
   const t=await issue(C,{sub,ph:adm.email,role:'Admin'},fp);
   /* founder alert: new institution registered. Runs only after the workspace is fully created, is never awaited, and any failure is swallowed, so it can never block or fail sign-up. Password and keys are never included. */
-  try{const a=w.inst.addr||{},v=(x,n)=>X(str(x,n)||'-'),ad=[a.b,a.s,a.a,a.c,a.k].map(x=>str(x,80)).filter(Boolean).join(', ')||'-',pn=isO(w.plan)&&w.plan.name?`
+  try{const a=w.inst.addr||{},v=(x,n)=>X(str(x,n)||'-'),pn=isO(w.plan)&&w.plan.name?`
 💎 <b>Plan:</b> ${X(w.plan.name)}${w.plan.gateway?' ('+X(w.plan.gateway)+')':''}`:'';
    bg(C,tg(env,`🚀 <b>New Institution Registered${b.migrate===true?' (migrated)':''}</b>
 ✦━━━━━━━━━━━━━━━━✦
@@ -455,7 +470,10 @@ async function wsCreate(C){
 🎓 <b>Type:</b> ${v(w.inst.type,40)}
 🧑‍🤝‍🧑 <b>Students &amp; Staff:</b> ${v(w.inst.size,20)}
 🔗 <b>Subdomain:</b> ${X(sub)}.classphera.com
-🗺️ <b>Address:</b> ${X(ad)}
+🏢 <b>Building:</b> ${v(a.b,120)}
+🛣️ <b>Street:</b> ${v(a.s,120)}
+📍 <b>Area:</b> ${v(a.a,120)}
+🏙️ <b>City:</b> ${v(a.c,80)}
 🧭 <b>Country:</b> ${v(a.k,80)}
 ✦━━━━━━━━━━━━━━━━✦
 🧑‍💼 <b>Admin Name:</b> ${v(adm.name,80)}
@@ -614,18 +632,11 @@ async function devRevoke(C){
  const d=((await sq(C.env,'SELECT fp FROM devices WHERE sub = ?',s.sub).all()).results||[]).find(x=>x.fp.startsWith(pre));if(!d)throw new Err(404,'not found');
  await C.env.DB.batch([sq(C.env,'DELETE FROM devices WHERE sub = ? AND fp = ?',s.sub,d.fp),sq(C.env,'DELETE FROM trusted WHERE sub = ? AND fp = ?',s.sub,d.fp)]);
  await dbAudit(C.env,'Device revoked',`${s.sub} ${pre}`,C.ip);return J({ok:true})}
-async function masterOverride(C){
- const{b,env,ip}=C,sub=wsn(b.sub);
- /* wrong master keys lock ONLY this device (IP + browser + fingerprint) for 15 min; the IP is never banned, so nobody else, and no institution, is affected */
- const dev=(await sha('mo|'+ip+'|'+(C.req.headers.get('user-agent')||'')+'|'+String(b.fp||'').slice(0,64))).slice(0,32);
- if(await env.KV.get('mkl:'+dev))throw new Err(429,'Too many wrong master keys. This device is locked for 15 minutes.');
- if(await hit(env,'mo:'+dev,20,3600)){await alert(env,ip,'Master key flood',`workspace ${sub} · this device only`);throw new Err(429,'locked')}
- if(!env.MASTER_KEY||!eq(b.key||'',env.MASTER_KEY)){
-  const n=(+(await env.KV.get('mkf:'+dev))||0)+1;
-  if(n>=5){await env.KV.put('mkl:'+dev,'1',{expirationTtl:900});await env.KV.delete('mkf:'+dev);const d=`workspace ${sub} · 5 wrong master keys · only this device is locked for 15 min · no institution or other user is affected`;await dbAudit(env,'Master key device locked',d,ip);await r2log(env,'Master key device locked',d,ip);await tg(env,`🚨 <b>Master key: device locked</b>\n${X(d)}\nIP: ${X(ip)}\nUA: ${X(String(C.req.headers.get('user-agent')||'').slice(0,120))}`)}
-  else{await env.KV.put('mkf:'+dev,String(n),{expirationTtl:900});await alert(env,ip,'Master key attempt',`workspace ${sub} · wrong attempt ${n}/5`)}
-  throw new Err(403,'rejected')}
- await env.KV.delete('mkf:'+dev);
+/* Administrator credential reset. The public "founder override" form was removed from the login page; this is now reachable ONLY by the QVMPXT Control Room,
+   which proves itself with the shared sync key (QVMPXT_SYNC_KEY = FOUNDER_SYNC_KEY_CLASSPHERA) after the founder's own 5-layer sign-in there. */
+async function qvAdminReset(C){
+ const{b,env,ip}=C,sub=wsn(b.sub),key=String(env.QVMPXT_SYNC_KEY||''),got=(C.req.headers.get('authorization')||'').replace(/^Bearer\s+/i,'');
+ if(key.length<32||!eq(got,key)){await fail(env,ip,'control-room admin reset');throw new Err(403,'rejected')}
  if(!SUBRX.test(sub))throw new Err(400,'invalid subdomain');
  const temp=rnd(6),salt=rnd(8).toUpperCase(),p=await sha('cs:'+salt+temp);let done=false,info=null;
  await mutatePart(env,sub,'users',us=>{if(!Array.isArray(us))throw new Err(404,'workspace not found');const a=us.find(u=>u.role==='Admin');if(!a)throw new Err(404,'no administrator found');a.salt=salt;a.p=p;done=true;info={phone:a.phone||a.email,mail:a.mail,name:a.name||''};return us});
@@ -633,7 +644,7 @@ async function masterOverride(C){
  await env.KV.put('sxr:'+sub,String(nowS()),{expirationTtl:90000});memoDel('rv:'+sub+':');
  await env.KV.put('skipotp:'+sub,'1',{expirationTtl:1800});
  const ins=await dbInst(env,sub).catch(()=>null),inst=(ins&&ins.name)||'',domain=sub+'.classphera.com';
- await alert(env,ip,'Master override used',`workspace ${sub}${inst?' · '+inst:''}`);
+ await alert(env,ip,'Admin credentials reset from the QVMPXT Control Room',`workspace ${sub}${inst?' · '+inst:''}`);await dbAudit(env,'Admin credentials reset (Control Room)',sub,ip);
  return J({temp,phone:info.phone,mail:info.mail,sub,inst,iname:inst,itype:(ins&&ins.itype)||'',country:(ins&&ins.country)||'',domain,admin:{name:info.name,phone:info.phone,mail:info.mail}})}
 
 /* ───────────── Ledger Unlock Key: reset a lost password with the recovery code ─────────────
@@ -826,9 +837,9 @@ const MANUAL_GW=new Set(['bKash','Nagad','Rocket','Upay','SureCash','SSLCommerz'
 const PAY_NO=env=>String((env&&env.PAY_NO)||'01812410928');
 const bdtRate=env=>{const r=+(env&&env.BDT_RATE);return r>0&&r<1e4?r:122};
 const bdp=v=>{let d=String(v||'').replace(/\D/g,'');if(d.startsWith('880'))d=d.slice(2);if(d.length===10&&d[0]==='1')d='0'+d;return /^01[3-9]\d{8}$/.test(d)?d:''};
-const PLAN_USD={starter:29,institution:79,campus:139,sovereign:249,'institution pro':499};
+const PLAN_USD={starter:35,institution:99,campus:179,sovereign:329,'institution pro':649};
 const planUsd=item=>{const m=/^(starter|institution pro|institution|campus|sovereign) plan[^a-z]*(monthly|annual)/i.exec(String(item||''));return m?PLAN_USD[m[1].toLowerCase()]*(m[2].toLowerCase()==='annual'?10:1):null};
-const PLAN_BDT={starter:799,institution:1999,campus:3999,sovereign:7999,'institution pro':17999}; const planBdt=item=>{const m=/^(starter|institution pro|institution|campus|sovereign) plan[^a-z]*(monthly|annual)/i.exec(String(item||''));return m?PLAN_BDT[m[1].toLowerCase()]*(m[2].toLowerCase()==='annual'?10:1):null}; const smsMatch=(o,x)=>(!o.sender||!x.sender||o.sender===x.sender)&&+o.amt>=x.taka-0.5;
+const PLAN_BDT={starter:999,institution:2999,campus:5999,sovereign:11999,'institution pro':24999}; const planBdt=item=>{const m=/^(starter|institution pro|institution|campus|sovereign) plan[^a-z]*(monthly|annual)/i.exec(String(item||''));return m?PLAN_BDT[m[1].toLowerCase()]*(m[2].toLowerCase()==='annual'?10:1):null}; const smsMatch=(o,x)=>(!o.sender||!x.sender||o.sender===x.sender)&&+o.amt>=x.taka-0.5;
 async function checkout(C){
  const{b,env,ip}=C,gw=gateOf(b.gateway),loc=MANUAL_GW.has(gw),cur=loc?'BDT':'USD',usd=Math.round(+b.usd*100)/100,item=(str(b.item,100)+(cur==='USD'?'':' ['+cur+']')).trim(),taka=planBdt(item)||Math.round(usd*bdtRate(env));
  /* every check that can fail runs BEFORE anything is written, so a rejected payment costs no D1 write; the device keeps its own fallback record in localStorage */
@@ -859,18 +870,37 @@ async function checkoutVerify(C){
  const st=r.status==='paid'?'verified':r.status==='rejected'?'rejected':'pending';
  return J({status:st,ref:r.id,message:st==='verified'?'Payment confirmed':st==='rejected'?'The payment was rejected. No plan was activated.':'Still waiting for confirmation'})}
 /* wallet SMS forwarder: your phone forwards the "money received" SMS (bKash, Nagad, Rocket) here; a payment is confirmed only when TrxID, sender and amount all match */
+const donHookKey=async(env,sub)=>{let g='0';try{g=String(await env.KV.get('smsgen:'+sub)||'0')}catch{}return(await hmac(env,'smshook|'+sub+'|'+g)).slice(0,40)};
+async function donHook(C){   /* the institution's own, automatic link settings for the SMS forwarder */
+ const{env,b,u}=C,sub=wsn(b.sub);if(!SUBRX.test(sub))throw new Err(401,'unauthorized');
+ await tenantAuth(C,sub,['Admin']);await qvGuard(C,sub);
+ if(b.rotate){const g=String((+(await env.KV.get('smsgen:'+sub))||0)+1);await env.KV.put('smsgen:'+sub,g);bg(C,dbAudit(env,'SMS_HOOK_KEY_ROTATED',sub,C.ip))}   /* the old key stops working at once */
+ return J({ok:true,url:u.origin+'/api/pay/sms',sub,key:await donHookKey(env,sub)})}
 async function paySms(C){
- const{b,env,ip}=C,key=env.PAY_HOOK_KEY;if(!key||String(key).length<16)throw new Err(503,'SMS verification is not configured');
- if(!eq(String(b.key||C.req.headers.get('x-pay-key')||''),String(key))){await fail(env,ip,'pay sms');throw new Err(403,'rejected')}
+ const{b,env,ip}=C,given=String(b.key||C.req.headers.get('x-pay-key')||'');
+ /* every institution has its own automatic key (made from the server secret, nothing to configure); the platform-wide PAY_HOOK_KEY still works for the owner's own payments */
+ let scope='';const s0=b.sub?wsn(b.sub):'';
+ if(s0&&SUBRX.test(s0)&&await dbInst(env,s0)&&eq(given,await donHookKey(env,s0)))scope=s0;
+ if(!scope){const key=env.PAY_HOOK_KEY;if(!key||String(key).length<16){await fail(env,ip,'pay sms');throw new Err(403,'rejected')}
+  if(!eq(given,String(key))){await fail(env,ip,'pay sms');throw new Err(403,'rejected')}}
+ if(hitMem('smsh:'+(scope||ip),600,3600000))throw new Err(429,'rate limited');
  const t=String(b.text||b.message||b.body||'').slice(0,600);
  const trx=String(b.trxid||(/(?:trx\s*id|txn\s*id|transaction\s*id)\s*[:\-]?\s*([A-Za-z0-9]{8,14})/i.exec(t)||[])[1]||'').toUpperCase(),
   amt=+String(b.amount||(/(?:tk|bdt|৳)\.?\s*([\d,]+(?:\.\d{1,2})?)/i.exec(t)||[])[1]||'').replace(/,/g,''),
   sender=bdp(b.sender||(/(?:from|sender)\s*(?:a\/c)?\s*[:\-]?\s*(\+?(?:88)?01\d{9})/i.exec(t)||[])[1]);
  if(!/^[A-Z0-9]{8,14}$/.test(trx)||!(amt>0))throw new Err(400,'TrxID and amount not found');
- const r=await sq(env,"SELECT id,txid,usd,item FROM payments WHERE txid LIKE ? AND status='pending' LIMIT 1",trx+'|%').first();
+ const r=scope?null:await sq(env,"SELECT id,txid,usd,item FROM payments WHERE txid LIKE ? AND status='pending' LIMIT 1",trx+'|%').first();
  if(r){if(smsMatch({sender,amt},{sender:String(r.txid).split('|')[1],taka:planBdt(r.item)||Math.round(r.usd*bdtRate(env))})){await markPaid(C,r.id,'sms');return J({ok:true,matched:r.id})}
   await tg(env,`⚠️ <b>Payment ${X(r.id)}</b>: SMS TrxID ${X(trx)} found but sender or amount differs (Tk ${amt}). Check it by hand.`);return J({ok:true,matched:false,reason:'mismatch'})}
- try{await env.KV.put('paysms:'+trx,JSON.stringify({sender,amt}),{expirationTtl:172800})}catch{}
+ /* donations: a pending wallet donation whose sender number and amount match this SMS (and TrxID, when the donor gave one) is verified automatically */
+ try{
+  const subF=scope||(b.sub?wsn(b.sub):''),cs=((await sq(env,"SELECT id,sub,from_no,trx FROM donations WHERE status='pending' AND currency='BDT' AND adapter='manual' AND method_type IN ('bkash','nagad','rocket','upay') AND amount_minor=? ORDER BY at DESC LIMIT 30",Math.round(amt*100)).all()).results)||[];
+  const hit=sender&&subF?cs.find(x=>bdp(x.from_no)===sender&&(!x.trx||x.trx===trx)&&x.sub===subF):null;
+  if(hit){const u=await sq(env,"UPDATE donations SET status='verified',decided_at=?,decided_by='SMS auto',admin_note='' WHERE id=? AND sub=? AND status='pending'",iso(),hit.id,hit.sub).run();if(u.meta&&u.meta.changes){bg(C,donPushDonor(C,hit.sub,hit.id,true));return J({ok:true,matched:'donation'})}}
+ }catch(e){console.error('donation sms match failed:',e&&e.message)}
+ try{const ks=scope||(b.sub&&SUBRX.test(wsn(b.sub))?wsn(b.sub):'');
+  if(ks){await env.KV.put('paysms:'+ks+':'+trx,JSON.stringify({sender,amt}),{expirationTtl:172800});if(sender)await env.KV.put('paysma:'+ks+':'+sender+':'+Math.round(amt*100),trx,{expirationTtl:172800})}
+  if(!scope){await env.KV.put('paysms:'+trx,JSON.stringify({sender,amt}),{expirationTtl:172800});if(sender)await env.KV.put('paysma:'+sender+':'+Math.round(amt*100),trx,{expirationTtl:172800})}}catch{}
  return J({ok:true,matched:false,stored:true})}
 async function markPaid(C,id,by){
  const env=C.env,r=await sq(env,'SELECT * FROM payments WHERE id=?',id).first();if(!r)return null;
@@ -1032,7 +1062,27 @@ async function gNotice(C){ /* notice / urgent broadcast to every guardian: one r
  /* web push with the real message: the text, institution name and logo travel inside an encrypted payload (RFC 8291). Subscriptions saved before the keys were stored fall back to a short lookup (/api/push/peek). Needs VAPID_PUBLIC + VAPID_PRIVATE_JWK (or VAPID_PRIVATE) secrets; without them everything below is a quiet no-op.
     VAPID_PRIVATE_JWK may hold a full JWK (JSON) or just the raw private key string from vapidkeys.com (43 characters); the JWK is then built from it and VAPID_PUBLIC. */
  const PUSHHOST=/^https:\/\/([a-z0-9-]+\.)*(googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com|push\.apple\.com)\//i;
- const vapidPriv=env=>String(env.VAPID_PRIVATE_JWK||env.VAPID_PRIVATE||'').trim(),vapidPub=env=>String(env.VAPID_PUBLIC||'').replace(/\s+/g,'').replace(/^"|"$/g,'');
+ /* nothing to set up: when the owner has not added VAPID secrets, the server makes its own key pair once, keeps it in KV and uses it for every institution */
+ const autoV={pub:'',jwk:'',p:null};
+ /* the owner's secrets count only as a complete pair: if just one of the two is left (or is blank), the automatic pair is used, so the two halves can never be mixed */
+ const ownV=env=>!!(String(env.VAPID_PUBLIC||'').trim()&&String(env.VAPID_PRIVATE_JWK||env.VAPID_PRIVATE||'').trim());
+ const vapidPriv=env=>String(ownV(env)?env.VAPID_PRIVATE_JWK||env.VAPID_PRIVATE:autoV.jwk||'').trim(),vapidPub=env=>String(ownV(env)?env.VAPID_PUBLIC:autoV.pub||'').replace(/\s+/g,'').replace(/^"|"$/g,'');
+ async function vapidEnsure(env){
+  if(ownV(env)||autoV.pub)return;
+  if(!autoV.p)autoV.p=(async()=>{try{
+   /* the private key is stored encrypted (AES-GCM, key derived from MASTER_KEY/JWT_SECRET): someone who can only read the KV namespace learns nothing from it */
+   const bk=await crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',u8('vapid-box|'+await rootLoad(env))),'AES-GCM',false,['encrypt','decrypt']);
+   let o=null,plain=false;
+   try{const s=JSON.parse(await env.KV.get('vapid:auto')||'null');
+    if(s&&s.v===2&&s.iv&&s.ct){const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64u(s.iv)},bk,unb64u(s.ct));o=JSON.parse(new TextDecoder().decode(pt))}
+    else if(s&&s.pub&&s.jwk){o=s;plain=true}}catch{o=null}   /* a key that cannot be decrypted (MASTER_KEY changed) is replaced by a new pair */
+   const save=async x=>{const iv=crypto.getRandomValues(new Uint8Array(12)),ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},bk,u8(JSON.stringify(x))));await env.KV.put('vapid:auto',JSON.stringify({v:2,iv:b64u(iv),ct:b64u(ct)}))};
+   if(!o||!o.pub||!o.jwk){
+    const kp=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']),jwk=await crypto.subtle.exportKey('jwk',kp.privateKey),raw=new Uint8Array(await crypto.subtle.exportKey('raw',kp.publicKey));
+    o={pub:b64u(raw),jwk:{kty:'EC',crv:'P-256',x:jwk.x,y:jwk.y,d:jwk.d}};await save(o)}
+   else if(plain){try{await save(o)}catch{}}   /* older plain copy: re-save it encrypted */
+   autoV.pub=o.pub;autoV.jwk=JSON.stringify(o.jwk)}catch(e){console.error('automatic push keys failed:',e&&e.message);autoV.p=null}})();
+  await autoV.p}
  let vapidMemo=null;
  async function vapidKey(env){const raw=vapidPriv(env),pub=vapidPub(env),sg=raw+'|'+pub;if(vapidMemo&&vapidMemo.sg===sg)return vapidMemo.key;
   let jwk;if(raw[0]==='{')jwk=JSON.parse(raw);else jwk={kty:'EC',crv:'P-256',d:raw.replace(/\s+/g,'').replace(/^"|"$/g,'')};
@@ -1060,7 +1110,7 @@ async function gNotice(C){ /* notice / urgent broadcast to every guardian: one r
   return cat(salt,new Uint8Array([0,0,16,0,65]),asPub,ct)}
  async function pushOne(env,r,pl,jw){
   if(!PUSHHOST.test(r.ep)){await sq(env,'DELETE FROM push_subs WHERE id=?',r.id).run();return 0}
-  const aud=new URL(r.ep).origin,jwt=await(jw[aud]||(jw[aud]=vapidJwt(env,aud))),h={TTL:'86400',Urgency:'high',Authorization:'vapid t='+jwt+', k='+vapidPub(env)};let body=null;
+  const aud=new URL(r.ep).origin,jwt=await(jw[aud]||(jw[aud]=vapidJwt(env,aud))),h={TTL:'2419200',Urgency:'high',Authorization:'vapid t='+jwt+', k='+vapidPub(env)};let body=null;
   if(pl&&r.p256dh&&r.auth){try{body=await pushBody(r.p256dh,r.auth,JSON.stringify(pl))}catch{body=null}}
   if(body){h['Content-Encoding']='aes128gcm';h['Content-Type']='application/octet-stream'}
   const res=await fetch(r.ep,{method:'POST',headers:h,body:body||undefined});
@@ -1082,8 +1132,8 @@ async function gNotice(C){ /* notice / urgent broadcast to every guardian: one r
   await Promise.all(now);for(let i=0;i<later.length&&i<300;i+=40)await env.DB.batch(later.slice(i,i+40))}catch(e){console.error('alert push failed:',e&&e.message)}}
  /* sends the next batch of a queued job; called from the live polls, at most once every 8 s per worker instance */
  async function pushDrain(env){try{if(!pushOn(env)||hitMem('pqd',1,8000))return;
-  const j=await sq(env,'SELECT id,sub,who,sid,pl,cur FROM push_q WHERE at>? ORDER BY id LIMIT 1',Date.now()-864e5).first();
-  if(!j){if(Math.random()<.05)await sq(env,'DELETE FROM push_q WHERE at<=?',Date.now()-864e5).run();return}
+  const j=await sq(env,'SELECT id,sub,who,sid,pl,cur FROM push_q WHERE at>? ORDER BY id LIMIT 1',Date.now()-6048e5).first();
+  if(!j){if(Math.random()<.05)await sq(env,'DELETE FROM push_q WHERE at<=?',Date.now()-6048e5).run();return}
   const rows=await pushRows(env,j.sub,j.who,j.sid,j.cur,pcap(env));
   if(!rows.length){await sq(env,'DELETE FROM push_q WHERE id=?',j.id).run();return}
   const u=await sq(env,'UPDATE push_q SET cur=? WHERE id=? AND cur=?',rows[rows.length-1].id,j.id,j.cur).run();if(!(u.meta&&u.meta.changes))return; /* another instance took this batch */
@@ -1111,7 +1161,7 @@ async function pushPeek(C){const{env}=C,ep=String(C.b.endpoint||'').slice(0,700)
  const a=o.results&&o.results[0],c=n.results&&n.results[0],ta=a?+a.at:0,tc=c?Date.parse(c.created_at)||0:0;if(Math.max(ta,tc)<Date.now()-18e5)return J({});
  return J(ta>=tc?await mkPl(env,C.u.origin,r.sub,{k:a.k==='b'?(a.u?'urgent':'notice'):'msg',x:a.x,at:ta,sid:r.sid}):await mkPl(env,C.u.origin,r.sub,{k:evKind(c.title),x:c.body,at:tc,sid:r.sid}))}
 /* the institution's profile picture as a plain image URL, used as the push notification icon */
-async function instLogo(C){const{env,u}=C,sub=wsn(u.searchParams.get('s')),fb=()=>Response.redirect(u.origin+'/icon-192.png',302);if(!SUBRX.test(sub))return fb();
+async function instLogo(C){const{env,u}=C,sub=wsn(u.searchParams.get('s')),fb=()=>u.searchParams.get('x')==='1'?new Response('',{status:404,headers:{'cache-control':'public, max-age=900'}}):Response.redirect(u.origin+'/icon-192.png',302);if(!SUBRX.test(sub))return fb(); /* x=1: no platform-icon fallback, so a list can show its own letter instead */
  let l='';try{const r=await sq(env,"SELECT json_extract(d,'$.inst.logo') l FROM portal WHERE sub=? LIMIT 1",sub).first();l=String(r&&r.l||'');if(!l){const d=await sq(env,'SELECT logo l FROM directory WHERE sub=?',sub).first();l=String(d&&d.l||'')}}catch{return fb()}
  if(/^https:\/\//.test(l))return Response.redirect(l,302);
  const m=/^data:image\/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+\/=]+)$/.exec(l);if(!m)return fb();
@@ -1333,7 +1383,7 @@ function gsScore(qn,qt,x){const nm=gsN(x.name),nw=nm.split(' '),all=gsN(x.name+'
  sc=sc/qt.length*60;if(nm.startsWith(qn))sc+=25;else if(nm.includes(qn))sc+=15;return sc}
 let GS_C=null; /* short in-memory copy of the directory for hot isolates: repeated keystrokes never hit D1 */
 async function instSearch(C){
- const{b,env,ip}=C;if(hitMem('is:'+ip,240,600000))throw new Err(429,'rate limited');
+ const{b,env,ip,u}=C;if(hitMem('is:'+ip,240,600000))throw new Err(429,'rate limited');
  const q=str(b.q,80),loc=str(b.loc,80),tk=/^coach/i.test(b.type)?'coaching':String(b.type||'').toLowerCase().split(' ')[0],country=str(b.country,60).toLowerCase(),ES=" ESCAPE '\\'";
  /* A = institutions that published a profile (listed=1). B = real registered workspaces that never published one (shown by name, type and country only, so search is never empty; an institution that was explicitly unlisted stays hidden). */
  let sa='SELECT sub,name,itype,country,city,address,admission FROM directory WHERE listed=1',
@@ -1355,7 +1405,7 @@ async function instSearch(C){
   sc.sort((p,r)=>r[0]-p[0]||String(p[1].name).localeCompare(String(r[1].name)));out=sc.slice(0,50).map(p=>p[1])}
  const hy={};if(out.length){const r=(await sq(env,'SELECT sub,phone,email,wa,about,logo FROM directory WHERE sub IN ('+out.map(()=>'?').join(',')+')',...out.map(x=>x.sub)).all()).results||[];for(const x of r)hy[x.sub]=x;try{const fr=(await sq(env,'SELECT sub,adm,mon,yr FROM directory_fees WHERE sub IN ('+out.map(()=>'?').join(',')+')',...out.map(x=>x.sub)).all()).results||[];for(const x of fr){hy[x.sub]=hy[x.sub]||{};hy[x.sub].adm=x.adm;hy[x.sub].mon=x.mon;hy[x.sub].yr=x.yr}}catch(e){}
  try{const ex=(await sq(env,'SELECT sub,cls,modes FROM directory_extra WHERE sub IN ('+out.map(()=>'?').join(',')+')',...out.map(x=>x.sub)).all()).results||[];for(const x of ex){hy[x.sub]=hy[x.sub]||{};hy[x.sub].cls=x.cls;hy[x.sub].modes=x.modes}}catch(e){}} /* heavy columns (about, logo) are read only for the few results shown, never for the whole directory */
- return J({items:out.map(x=>{const h=hy[x.sub]||{};return{sub:x.sub,name:x.name,type:x.itype,country:x.country,city:x.city,address:x.address,phone:h.phone||'',email:h.email||'',wa:h.wa||'',admission:x.admission,about:h.about||'',admFee:h.adm||'',monFee:h.mon||'',yrFee:h.yr||'',classes:h.cls||'',modes:h.modes||'',logo:h.logo||''}})})}
+ return J({items:out.map(x=>{const h=hy[x.sub]||{};return{sub:x.sub,name:x.name,type:x.itype,country:x.country,city:x.city,address:x.address,phone:h.phone||'',email:h.email||'',wa:h.wa||'',admission:x.admission,about:h.about||'',admFee:h.adm||'',monFee:h.mon||'',yrFee:h.yr||'',classes:h.cls||'',modes:h.modes||'',logo:h.logo||(u&&u.origin?u.origin+'/api/inst/logo?x=1&s='+x.sub:'')}})})} /* no published logo: ask the logo endpoint (it also reads the guardian-portal copy); the page falls back to the letter on a 404 */
 async function instPublish(C){
  const{b,env}=C,sub=wsn(b.sub);if(!SUBRX.test(sub))throw new Err(401,'unauthorized');await tenantAuth(C,sub,['Admin']);
  const p=isO(b.profile)?b.profile:{};if(!str(p.name,120))throw new Err(400,'name is required');
@@ -1407,6 +1457,7 @@ async function admitInfo(C){ /* the public card of one institution: what its adm
   Object.assign(o,{country:d.country||'',city:d.city||'',address:d.address||'',phone:d.phone||'',email:d.email||'',wa:d.wa||'',about:d.about||'',logo:d.logo||''});
   try{const f=await sq(env,'SELECT adm,mon,yr FROM directory_fees WHERE sub=?',sub).first();if(f)Object.assign(o,{admFee:f.adm||'',monFee:f.mon||'',yrFee:f.yr||''})}catch(e){}
   try{const x=await sq(env,'SELECT cls,modes FROM directory_extra WHERE sub=?',sub).first();if(x)Object.assign(o,{classes:x.cls||'',modes:x.modes||''})}catch(e){}}
+ if(!o.logo&&C.u&&C.u.origin)o.logo=C.u.origin+'/api/inst/logo?x=1&s='+sub;
  return J(o)}
 async function admitInbox(C){
  const sub=wsn(C.b.sub);if(!SUBRX.test(sub))throw new Err(401,'unauthorized');await tenantAuth(C,sub,['Admin']);
@@ -1523,7 +1574,7 @@ async function health(C){
 
 /* ───────────── API router ───────────── */
 const R={
- '/api/telegram':telegram,'/api/master-override':masterOverride,'/api/oauth/claim':oauthClaim,'/api/id/new':idNew,'/api/subdomain/check':subCheck,
+ '/api/telegram':telegram,'/api/qv/admin-reset':qvAdminReset,'/api/oauth/claim':oauthClaim,'/api/id/new':idNew,'/api/subdomain/check':subCheck,
  '/api/ws/create':wsCreate,'/api/ws/find':wsFind,'/api/ws/salt':wsSalt,'/api/ws/login':wsLogin,'/api/ws/load':wsLoad,'/api/ws/save':wsSave,'/api/ws/recover':wsRecover,'/api/ws/recover/enroll':recEnroll,
  '/api/otp/verify':otpVerify,'/api/session/check':sessCheck,'/api/session/logout':sessLogout,'/api/devices/list':devList,'/api/devices/revoke':devRevoke,
  '/api/passkey/challenge':pkChallenge,'/api/passkey/register':pkRegister,'/api/passkey/verify':pkVerify,'/api/mfa/totp/enable':totpEnable,'/api/mfa/totp/verify':totpVerify,
@@ -1664,7 +1715,9 @@ async function gvProfRoute(C){const t=await feeWho(C),{env,b}=C,who=t.who==='stu
 Object.assign(R,{'/api/g/profile':gvProfRoute});Object.assign(R,{'/api/ws/account':wsAccount});Object.assign(R,{'/api/pay/inbox':payInbox});
 /* ───────────── donations & fund-raising: public donor page (link / QR), admin config and the review queue ─────────────
    Public:  /api/donate/info {inst}                          the institution's active funds, payment methods and settings
-            /api/donate/submit {inst,donation}               a donor's details (manual payment: Transaction ID). Status starts as 'pending'.
+            /api/donate/submit {inst,donation}               a donor's details (manual payment: Transaction ID). Status starts as 'pending'. Returns a private status key.
+            /api/donate/status {inst,ref,key}                the donor's own status check; when verified it returns the signed receipt link
+            GET /api/donate/receipt?c=<code>                 public, tamper-proof receipt page (same design as /api/fee/verify)
    Admin:   /api/donate/config {sub,id,key|session,config}   (Admin) publish funds / methods / settings
             /api/donate/admin/list {sub,status,q}            (Admin, Accountant) review queue
             /api/donate/admin/decide {sub,did,status,note}   (Admin, Accountant) pending → verified | rejected
@@ -1706,7 +1759,7 @@ async function donSubmit(C){
  if(st.enabled===false)throw new Err(403,'Donations are paused',{code:'DON_PAUSED'});
  const idem=String(d.idem||'');if(!DON_IDEM.test(idem))throw new Err(400,'bad request');
  const dup=await sq(env,'SELECT id,status,at FROM donations WHERE sub=? AND idem=?',sub,idem).first();   /* a retry of the same submit returns the same receipt */
- if(dup)return J({ok:true,donation:{id:dup.id,ref:dup.id,status:dup.status,createdAt:dup.at}});
+ if(dup)return J({ok:true,donation:{id:dup.id,ref:dup.id,status:dup.status,createdAt:dup.at,key:await donKey(env,dup.id)}});
  const fund=await sq(env,'SELECT id,slug,name FROM don_funds WHERE sub=? AND id=? AND active=1',sub,String(d.fundId||'')).first();if(!fund)throw new Err(400,'Choose a fund',{field:'fund'});
  const me=await sq(env,'SELECT id,type,label,needs_trx,adapter FROM don_methods WHERE sub=? AND id=? AND active=1',sub,String(d.methodId||'')).first();
  if(!me||me.adapter!=='manual')throw new Err(400,'Choose a payment method',{field:'method'});
@@ -1716,20 +1769,24 @@ async function donSubmit(C){
  if(!anon&&(name.length<2||!/[\p{L}]/u.test(name)))throw new Err(400,'Enter your name',{field:'name'});
  const ph=String(dn.phone||'').replace(/[\s\-().]/g,'');if((st.requirePhone&&!ph)||(ph&&!PHONERX.test(ph)))throw new Err(400,'Enter a valid phone number',{field:'phone'});
  const trx=str(d.trx,60).replace(/\s+/g,'').toUpperCase();if((me.needs_trx&&!trx)||(trx&&!DON_TRX.test(trx)))throw new Err(400,'Enter the Transaction ID',{field:'trx'});
- const from=String(d.from||'').replace(/[\s\-().]/g,'');if(from&&!PHONERX.test(from))throw new Err(400,'Enter a valid number',{field:'from'});
+ const from=String(d.from||'').replace(/[\s\-().]/g,'');if(['bkash','nagad','rocket','upay'].includes(me.type)&&!from)throw new Err(400,'Enter the number you sent the money from',{field:'from'});if(from&&!PHONERX.test(from))throw new Err(400,'Enter a valid number',{field:'from'});
  if(trx&&await sq(env,"SELECT 1 AS x FROM donations WHERE sub=? AND method_id=? AND trx=? AND status<>'rejected'",sub,me.id,trx).first())throw new Err(409,'This Transaction ID was already submitted',{code:'DUPLICATE_TRX'});
  const id=donRef(),at=iso(),note=str(d.note,300),lang=d.lang==='bn'?'bn':'en';
  try{await sq(env,'INSERT INTO donations(id,sub,fund_id,fund_slug,fund_name,amount_minor,currency,method_id,method_type,method_label,adapter,donor_name,anonymous,donor_phone,trx,from_no,note,status,idem,lang,at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
   id,sub,fund.id,fund.slug,fund.name,Math.round(amt*100),st.currency,me.id,me.type,me.label,'manual',name,anon?1:0,ph,trx,from,note,'pending',idem,lang,at).run()}
  catch(e){if(/UNIQUE/i.test(String(e&&e.message))){
    const again=await sq(env,'SELECT id,status,at FROM donations WHERE sub=? AND idem=?',sub,idem).first();
-   if(again)return J({ok:true,donation:{id:again.id,ref:again.id,status:again.status,createdAt:again.at}});
+   if(again)return J({ok:true,donation:{id:again.id,ref:again.id,status:again.status,createdAt:again.at,key:await donKey(env,again.id)}});
    throw new Err(409,'This Transaction ID was already submitted',{code:'DUPLICATE_TRX'})}throw e}
- if(!hitMem('dnm:'+sub,20,3600000))bg(C,(async()=>{   /* e-mail the administrator (at most 20 a hour per institution) */
-  const ad=await sq(env,"SELECT mail FROM ws_index WHERE sub=? AND role='Admin' AND mail<>'' LIMIT 1",sub).first();if(!ad||!MAILRX.test(ad.mail||''))return;
-  const money=(amt%1?amt.toFixed(2):String(amt))+' '+st.currency;
-  await sendMail(env,ad.mail,'New donation to verify: '+money,`<h3>New donation · ${E(fund.name)}</h3><p><b>${E(money)}</b> via ${E(me.label)}<br>Transaction ID: ${E(trx||'-')}<br>Donor: ${E(anon?'Anonymous':name)}${ph?' · '+E(ph):''}<br>Reference: ${E(id)}</p><p>Open Settings or Finance → Donations & Fundraising to verify it.</p>`,`${money} · ${fund.name} · ${me.label} · ${trx||'-'} · ${id}`)})());
- return J({ok:true,donation:{id,ref:id,status:'pending',createdAt:at}})}
+ let stv='pending';   /* the money SMS may have arrived before the donor filled the form: then it is verified right away */
+ try{const fr=bdp(from);if(fr&&['bkash','nagad','rocket','upay'].includes(me.type)&&st.currency==='BDT'){
+  const cents=Math.round(amt*100);let ok=false;
+  const k1='paysms:'+sub+':'+trx,k2='paysma:'+sub+':'+fr+':'+cents;   /* SMS records are per institution: one institution's phone can never verify another's donation */
+  if(trx){const k=await env.KV.get(k1);if(k){const o=JSON.parse(k);ok=o.sender===fr&&Math.round(o.amt*100)===cents}}
+  else{const t2=await env.KV.get(k2);ok=!!t2}
+  if(ok){const u=await sq(env,"UPDATE donations SET status='verified',decided_at=?,decided_by='SMS auto' WHERE id=? AND sub=? AND status='pending'",iso(),id,sub).run();if(u.meta&&u.meta.changes){stv='verified';await env.KV.delete(k1).catch(()=>{});await env.KV.delete(k2).catch(()=>{})}}}}catch(e){console.error('donation sms check failed:',e&&e.message)}
+ if(stv==='pending')bg(C,donPushAdmins(C,sub,'💚 নতুন দান: '+amt+' '+(st.currency||'BDT')+' — যাচাই করুন / New donation to verify'));
+ return J({ok:true,donation:{id,ref:id,status:stv,createdAt:at,key:await donKey(env,id)}})}
 async function donConfig(C){
  const{env,b}=C,sub=wsn(b.sub);if(!SUBRX.test(sub))throw new Err(401,'unauthorized');
  await tenantAuth(C,sub,['Admin']);await qvGuard(C,sub);
@@ -1763,7 +1820,76 @@ async function donList(C){
  if(sv){sql+=' AND status=?';a.push(sv)}
  if(q){const l='%'+q.replace(/[\\%_]/g,m=>'\\'+m)+'%';sql+=" AND (lower(id) LIKE ? ESCAPE '\\' OR lower(trx) LIKE ? ESCAPE '\\' OR lower(donor_name) LIKE ? ESCAPE '\\' OR donor_phone LIKE ? ESCAPE '\\' OR lower(fund_name) LIKE ? ESCAPE '\\')";a.push(l,l,l,l,l)}
  sql+=' ORDER BY at DESC LIMIT 300';
- return J({items:((await env.DB.prepare(sql).bind(...a).all()).results||[]).map(donOut)})}
+ return J({items:await donWithRc(C,sub,(await env.DB.prepare(sql).bind(...a).all()).results||[])})}
+/* in-website alert for the institution: new pending donations that nobody has looked at yet. Opening the review list calls /seen, which clears it for every responsible person at once. */
+async function donAlerts(C){
+ const{env,b}=C,sub=wsn(b.sub);if(!SUBRX.test(sub))throw new Err(401,'unauthorized');
+ await tenantAuth(C,sub,['Admin','Accountant']);await qvGuard(C,sub);
+ if(hitMem('dal:'+sub,2400,3600000))throw new Err(429,'rate limited');
+ let t='';try{t=String(await env.KV.get('dnseen:'+sub)||'')}catch{}
+ const[u,p,l]=await env.DB.batch([sq(env,"SELECT COUNT(*) n FROM donations WHERE sub=?1 AND status='pending' AND at>?2",sub,t),sq(env,"SELECT COUNT(*) n FROM donations WHERE sub=?1 AND status='pending'",sub),
+  sq(env,"SELECT id,amount_minor,currency,fund_name,donor_name,anonymous,at FROM donations WHERE sub=?1 AND status='pending' AND at>?2 ORDER BY at DESC LIMIT 5",sub,t)]);
+ return J({ok:true,unseen:(u.results[0]||{}).n||0,pending:(p.results[0]||{}).n||0,latest:(l.results||[]).map(r=>({id:r.id,amountMinor:r.amount_minor,currency:r.currency,fundName:r.fund_name,donor:r.anonymous?'':r.donor_name,at:r.at}))})}
+async function donSeen(C){
+ const{env,b}=C,sub=wsn(b.sub);if(!SUBRX.test(sub))throw new Err(401,'unauthorized');
+ await tenantAuth(C,sub,['Admin','Accountant']);await qvGuard(C,sub);
+ if(hitMem('dse:'+sub,600,3600000))throw new Err(429,'rate limited');
+ try{await env.KV.put('dnseen:'+sub,iso(),{expirationTtl:60*864e5})}catch{}
+ return J({ok:true})}
+/* ───────────── student photos in R2 ─────────────
+   Photos live in R2 as small files; the student record then keeps only a short signed link instead of the image itself, so the 24 MB data-section limit
+   no longer caps how many students can have a photo. Without R2 the app keeps working: the browser simply keeps the photo inside the record as before. */
+const mediaSig=async(env,key)=>(await hmac(env,'media|'+key)).slice(0,32);
+async function mediaPut(C){
+ const{env,b,u}=C,sub=wsn(b.sub);if(!SUBRX.test(sub))throw new Err(401,'unauthorized');
+ await tenantAuth(C,sub,['Admin']);await qvGuard(C,sub);
+ if(!env.R2)throw new Err(503,'Photo storage is not connected',{code:'NO_R2'});
+ if(hitMem('mput:'+sub,6000,3600000))throw new Err(429,'rate limited');
+ const m=/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+\/=]+)$/.exec(String(b.data||''));if(!m)throw new Err(400,'bad image');
+ let bin;try{bin=Uint8Array.from(atob(m[2]),c=>c.charCodeAt(0))}catch{throw new Err(400,'bad image')}
+ if(bin.length>300000)throw new Err(413,'image too large');
+ const cp=await confirmedPlan(env,sub).catch(()=>null),cap=Math.max(planStuLimit(cp&&cp.name||''),100)*2,ck='mcnt:'+sub;
+ let n=0;try{n=+(await env.KV.get(ck))||0}catch{}
+ if(n>=cap)throw new Err(403,'Photo limit of this plan reached');
+ const ext=m[1]==='jpeg'?'jpg':m[1],key=`media/${sub}/${rnd(12)}.${ext}`;
+ await env.R2.put(key,bin,{httpMetadata:{contentType:'image/'+m[1]}});
+ try{await env.KV.put(ck,String(n+1))}catch{}
+ return J({ok:true,url:u.origin+'/api/media/get?k='+encodeURIComponent(key)+'&s='+await mediaSig(env,key)})}
+async function mediaDel(C){
+ const{env,b}=C,sub=wsn(b.sub);if(!SUBRX.test(sub))throw new Err(401,'unauthorized');
+ await tenantAuth(C,sub,['Admin']);
+ const k=String(b.k||'');if(!env.R2||!k.startsWith('media/'+sub+'/')||!/^media\/[a-z0-9-]+\/[0-9a-f]{24}\.(webp|jpg|png)$/.test(k))return J({ok:true});
+ try{await env.R2.delete(k);const ck='mcnt:'+sub,n=+(await env.KV.get(ck))||0;if(n>0)await env.KV.put(ck,String(n-1))}catch{}
+ return J({ok:true})}
+async function mediaGet(C){
+ const{env,u,ip}=C;if(!env.R2)return new Response('not found',{status:404});
+ if(hitMem('mget:'+ip,900,60000))return new Response('Too many requests',{status:429});
+ const k=String(u.searchParams.get('k')||''),s=String(u.searchParams.get('s')||'');
+ if(!/^media\/[a-z0-9-]+\/[0-9a-f]{24}\.(webp|jpg|png)$/.test(k)||!eq(await mediaSig(env,k),s))return new Response('not found',{status:404});
+ const o=await env.R2.get(k);if(!o)return new Response('not found',{status:404});
+ return new Response(o.body,{headers:{'content-type':(o.httpMetadata&&o.httpMetadata.contentType)||'image/jpeg','cache-control':'public, max-age=31536000, immutable','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'",'cross-origin-resource-policy':'same-origin'}})}
+/* push for donations: every Admin and Accountant device of the institution hears about a new donation; the donor's own device hears when it is verified or rejected.
+   The push services keep the message for a week, so a phone that is off or offline shows it as soon as it is back. */
+async function donPushAdmins(C,sub,text){try{
+ const{env,u}=C;if(!pushOn(env)||hitMem('dpa:'+sub,60,60000))return;
+ const rows=((await sq(env,"SELECT id,sid,ep,p256dh,auth FROM push_subs WHERE sub=?1 AND who='s' AND sid IN (SELECT phone FROM ws_index WHERE sub=?1 AND role IN ('Admin','Accountant')) LIMIT 60",sub).all()).results)||[];
+ if(!rows.length)return;
+ await pushSend(env,rows,await mkPl(env,u.origin,sub,{k:'alert',x:text,at:Date.now(),sid:''}))}catch(e){console.error('donation push failed:',e&&e.message)}}
+async function donPushDonor(C,sub,ref,ok){try{
+ const{env,u}=C;if(!pushOn(env))return;
+ const rows=await pushRows(env,sub,'d',ref,'',10);if(!rows.length)return;
+ await pushSend(env,rows,await mkPl(env,u.origin,sub,{k:ok?'fee':'alert',x:ok?'✅ আপনার দান যাচাই হয়েছে। জাযাকাল্লাহু খাইরান! / Your donation was verified. Thank you!':'আপনার দান যাচাই করা যায়নি। প্রতিষ্ঠানের সাথে যোগাযোগ করুন। / Your donation could not be verified. Please contact the institution.',at:Date.now(),sid:ref}))}catch(e){console.error('donor push failed:',e&&e.message)}}
+async function donPush(C){   /* the donor's device asks to be told when this donation is decided */
+ const{env,ip,b}=C,sub=donSub(b),ref=String(b.ref||'').trim().toUpperCase(),key=String(b.key||'').trim().toLowerCase(),ep=String(b.endpoint||'').slice(0,700);
+ if(!sub||!DON_REF.test(ref)||!/^[0-9a-f]{20}$/.test(key)||!PUSHHOST.test(ep))throw new Err(400,'bad request');
+ if(hitMem('dps:'+ip,30,600000))throw new Err(429,'rate limited');
+ const r=await sq(env,'SELECT id FROM donations WHERE id=? AND sub=?',ref,sub).first();
+ if(!r||!eq(await donKey(env,r.id),key))throw new Err(404,'donation not found');
+ const id=await sha(ep);
+ if(b.off){await sq(env,'DELETE FROM push_subs WHERE id=? AND sub=? AND who=\'d\'',id,sub).run();return J({ok:true})}
+ const kk=isO(b.keys)?b.keys:{},pk=/^[A-Za-z0-9_-]{86,88}$/.test(String(kk.p256dh||''))?String(kk.p256dh):null,ak=/^[A-Za-z0-9_-]{22,24}$/.test(String(kk.auth||''))?String(kk.auth):null;
+ await sq(env,"INSERT INTO push_subs(id,sub,who,sid,ep,created,p256dh,auth) VALUES(?,?,'d',?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET sub=excluded.sub,who=excluded.who,sid=excluded.sid,ep=excluded.ep,p256dh=COALESCE(excluded.p256dh,push_subs.p256dh),auth=COALESCE(excluded.auth,push_subs.auth) WHERE push_subs.who='d'",id,sub,ref,ep,iso(),pk,ak).run();
+ return J({ok:true,keys:!!(pk&&ak)})}
 async function donDecide(C){
  const{env,b,ip}=C,sub=wsn(b.sub);if(!SUBRX.test(sub))throw new Err(401,'unauthorized');
  const a=await tenantAuth(C,sub,['Admin','Accountant']);await qvGuard(C,sub);
@@ -1773,15 +1899,67 @@ async function donDecide(C){
  const r=await sq(env,"UPDATE donations SET status=?,decided_at=?,decided_by=?,admin_note=? WHERE id=? AND sub=? AND status='pending'",status,now,by,note,id,sub).run();
  const row=await sq(env,'SELECT * FROM donations WHERE id=? AND sub=?',id,sub).first();if(!row)throw new Err(404,'donation not found');
  if(!(r.meta&&r.meta.changes)&&row.status!==status)throw new Err(409,'This donation was already '+row.status);   /* a double tap with the same decision is harmless */
- if(r.meta&&r.meta.changes)bg(C,dbAudit(env,'DONATION_'+status.toUpperCase(),sub+' '+id,ip));
- return J({ok:true,item:donOut(row)})}
-Object.assign(R,{'/api/donate/info':donInfo,'/api/donate/submit':donSubmit,'/api/donate/config':donConfig,'/api/donate/admin/list':donList,'/api/donate/admin/decide':donDecide});
-const BODY_LIMIT={'/api/g/profile':4e5,'/api/ws/save':30e6,'/api/ws/create':30e6,'/api/g/sync':25e6,'/api/backup':26e6,'/api/founder/restore':1e5};
+ if(r.meta&&r.meta.changes){bg(C,dbAudit(env,'DONATION_'+status.toUpperCase(),sub+' '+id,ip));bg(C,donPushDonor(C,sub,id,status==='verified'))}
+ return J({ok:true,item:(await donWithRc(C,sub,[row]))[0]})}
+/* ---- signed donor receipts: one permanent row per verified donation, same idea as the fee receipt ----
+   code  96-bit random secret in the link; sig  HMAC over every printed field, so an edited row shows 'could not be verified';
+   key   a private status key given to the donor at submit time (derived, not stored) so only the donor can ask for the link by reference. */
+const donSig=(env,o)=>hmac(env,'donrcpt|'+JSON.stringify([o.code,o.no,o.sub,o.id,o.amt,o.cur,o.fund,o.donor,o.anon,o.method,o.trx,o.at]));
+const donKey=async(env,id)=>(await hmac(env,'dnkey|'+id)).slice(0,20);
+async function donIssueMany(C,sub,rows){   /* one atomic batch; INSERT OR IGNORE + UNIQUE(don_id) means a double tap or two accountants can never make two receipts */
+ const{env}=C;if(!rows.length)return;
+ const im=await instInfo(env,sub),inst=str(im&&im.n,120),now=Date.now(),st=[];
+ for(const r of rows){
+  const code=rnd(12),no='RC-'+String(r.id).slice(3),at=Date.parse(r.decided_at)||now,anon=r.anonymous?1:0,donor=anon?'':str(r.donor_name,80),
+   sig=await donSig(env,{code,no,sub,id:r.id,amt:r.amount_minor,cur:r.currency,fund:r.fund_name,donor,anon,method:r.method_label,trx:r.trx,at});
+  st.push(sq(env,"INSERT OR IGNORE INTO don_receipt(code,no,don_id,sub,inst,fund,donor,anon,amt_minor,cur,method,trx,pat,at,sig,appr) SELECT ?1,?2,d.id,d.sub,?3,d.fund_name,?4,?5,d.amount_minor,d.currency,d.method_label,d.trx,d.at,?6,?7,d.decided_by FROM donations d WHERE d.id=?8 AND d.sub=?9 AND d.status='verified'",code,no,inst,donor,anon,at,sig,r.id,sub))}
+ await env.DB.batch(st)}
+const donLink=(C,code)=>C.u.origin+'/api/donate/receipt?c='+code;
+async function donWithRc(C,sub,rows){   /* adds {receipt:{no,link}} to verified donations; receipts of donations verified before this update are created here on first sight (40 at a time) */
+ const{env}=C,ids=rows.filter(r=>r.status==='verified').map(r=>r.id),m=new Map();
+ const load=async()=>{for(const x of(await sq(env,'SELECT don_id,code,no FROM don_receipt WHERE sub=?1 AND don_id IN (SELECT value FROM json_each(?2))',sub,JSON.stringify(ids)).all()).results||[])m.set(x.don_id,x)};
+ if(ids.length){
+  await load();
+  const miss=rows.filter(r=>r.status==='verified'&&!m.has(r.id)).slice(0,40);
+  if(miss.length){try{await donIssueMany(C,sub,miss);await load()}catch(e){console.error('donor receipt failed:',e&&e.message)}}}
+ return rows.map(r=>{const x=m.get(r.id);return{...donOut(r),receipt:x?{no:x.no,link:donLink(C,x.code)}:null}})}
+async function donStatus(C){
+ const{env,ip,b}=C,sub=donSub(b),ref=String(b.ref||'').trim().toUpperCase(),key=String(b.key||'').trim().toLowerCase();
+ if(!sub||!DON_REF.test(ref)||!/^[0-9a-f]{20}$/.test(key))throw new Err(400,'bad request');
+ if(hitMem('dst:'+ip,60,600000)||hitMem('dsts:'+sub,600,600000))throw new Err(429,'rate limited');
+ const r=await sq(env,'SELECT * FROM donations WHERE id=? AND sub=?',ref,sub).first();
+ if(!r||!eq(await donKey(env,r.id),key))throw new Err(404,'donation not found');
+ let rc=null;
+ if(r.status==='verified'){
+  let x=await sq(env,'SELECT code,no FROM don_receipt WHERE don_id=?',r.id).first();
+  if(!x){await donIssueMany(C,sub,[r]);x=await sq(env,'SELECT code,no FROM don_receipt WHERE don_id=?',r.id).first()}
+  rc=x?{no:x.no,link:donLink(C,x.code)}:null}
+ return J({ok:true,donation:{id:r.id,ref:r.id,status:r.status,createdAt:r.at,decidedAt:r.decided_at||''},receipt:rc})}
+const DON_RC_CSS=":root{color-scheme:dark light;--bg:#070812;--fg:#e6e9f5;--mu:#9aa1b9;--cd:rgba(255,255,255,.06);--bd:rgba(255,255,255,.14)}@media(prefers-color-scheme:light){:root{--bg:#f4f6fb;--fg:#10142b;--mu:#5b6380;--cd:#fff;--bd:#d9deee}}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:16px;background:var(--bg);color:var(--fg);font:15px/1.5 Inter,system-ui,'Noto Sans Bengali',sans-serif}main{width:100%;max-width:460px;background:var(--cd);border:1px solid var(--bd);border-radius:20px;padding:22px}h1{font-size:20px;margin:12px 0 2px}.sub{color:var(--mu);margin:0 0 10px}.amt{font-size:34px;font-weight:800;margin:8px 0 14px;background:linear-gradient(90deg,#a78bfa,#22d3ee,#34d399);-webkit-background-clip:text;background-clip:text;color:transparent}.amt span{font-size:16px}table{width:100%;border-collapse:collapse}th,td{padding:8px 0;border-top:1px solid var(--bd);text-align:left;vertical-align:top;font-size:14px}th{color:var(--mu);font-weight:500;width:42%}th small{display:block;font-size:11px}td{font-weight:600;word-break:break-word}.ok,.bad{padding:9px 12px;border-radius:12px;font-size:13px}.ok{background:rgba(52,211,153,.16);color:#10b981}.bad{background:rgba(244,63,94,.14);color:#f43f5e}.thx{text-align:center;margin:14px 0 0;font-size:14px}button{margin-top:16px;width:100%;padding:12px;border-radius:12px;border:0;background:#1e3a8a;color:#fff;font-weight:700}.fine{color:var(--mu);font-size:11px}@media print{button{display:none}body{background:#fff;color:#000}}";
+function donRcptHtml(r,ok){
+ const row=(a,b,v)=>`<tr><th>${E(a)}<small>${E(b)}</small></th><td>${E(v)}</td></tr>`,
+  amt=r?(r.amt_minor%100?(r.amt_minor/100).toFixed(2):String(r.amt_minor/100)):'',
+  body=!r?`<div class="bad"><h1>Receipt not found</h1><p>রসিদটি পাওয়া যায়নি। Check the link or scan the QR again.</p></div>`:
+  `<div class="${ok?'ok':'bad'}"><b>${ok?'✓ Verified receipt · যাচাইকৃত রসিদ':'✗ This receipt could not be verified · যাচাই করা যায়নি'}</b></div>
+<h1>${E(r.inst)}</h1><p class="sub">Donation Receipt · দানের রসিদ</p>
+<div class="amt">${E(amt)} <span>${E(r.cur)}</span></div>
+<table>${row('Receipt No','রসিদ নং',r.no)}${row('Donor','দাতা',r.anon?'Anonymous · নামহীন':r.donor)}${row('Fund','দানের খাত',r.fund)}${row('Payment method','পেমেন্ট মাধ্যম',r.method)}${row('TrxID','ট্রানজেকশন আইডি',r.trx?feeMask(r.trx):'—')}${row('Donated','দানের সময়',feeDt(Date.parse(r.pat)||r.at))}${row('Verified','যাচাই',feeDt(r.at))}</table>
+${ok?'<p class="thx">Jazakumullahu khairan. জাযাকাল্লাহু খাইরান। আল্লাহ আপনার দান কবুল করুন।</p>':''}
+<button onclick="print()">Print · প্রিন্ট</button><p class="fine">The Transaction ID is partly hidden on this public page. Issued by ClasSphera for the institution above.</p>`;
+ return`<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${r?E(r.no)+' · ':''}Donation receipt · ClasSphera</title><style>${DON_RC_CSS}</style></head><body><main>${body}</main></body></html>`}
+async function donRcptVerify(C){const{env,u,ip}=C;await migrate(env);
+ const hdr={'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-robots-tag':'noindex, nofollow','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"};
+ if(hitMem('dv:'+ip,40,60000))return new Response('Too many requests',{status:429,headers:hdr});
+ const code=String(u.searchParams.get('c')||'').toLowerCase(),r=/^[0-9a-f]{24}$/.test(code)?await sq(env,'SELECT r.*,d.status AS dst FROM don_receipt r LEFT JOIN donations d ON d.id=r.don_id WHERE r.code=?',code).first():null,
+  ok=!!r&&r.dst==='verified'&&eq(await donSig(env,{code:r.code,no:r.no,sub:r.sub,id:r.don_id,amt:r.amt_minor,cur:r.cur,fund:r.fund,donor:r.donor,anon:r.anon,method:r.method,trx:r.trx,at:r.at}),r.sig);
+ return new Response(donRcptHtml(r,ok),{status:r?200:404,headers:hdr})}
+Object.assign(R,{'/api/donate/info':donInfo,'/api/donate/submit':donSubmit,'/api/donate/status':donStatus,'/api/donate/config':donConfig,'/api/donate/admin/list':donList,'/api/donate/admin/decide':donDecide,'/api/donate/admin/alerts':donAlerts,'/api/donate/admin/seen':donSeen,'/api/media/put':mediaPut,'/api/donate/push':donPush,'/api/donate/admin/smshook':donHook,'/api/media/del':mediaDel});
+const BODY_LIMIT={'/api/g/profile':4e5,'/api/media/put':5e5,'/api/ws/save':30e6,'/api/ws/create':30e6,'/api/g/sync':25e6,'/api/backup':26e6,'/api/founder/restore':1e5};
 const MUTATING=new Set(['/api/ws/save','/api/ws/create','/api/g/sync','/api/backup','/api/preferences']);
 async function api(req,env,ctx,u,ip,tenant){
  const t0=Date.now(),p=u.pathname,C={req,env,ctx,u,ip,tenant,path:p,host:u.hostname.toLowerCase(),b:{},raw:''};
  try{
-  needBindings(env);
+  needBindings(env);await vapidEnsure(env).catch(()=>{});await rootLoad(env).catch(()=>{});
   const o=req.headers.get('origin');let foreign=false;if(o){try{foreign=new URL(o).host!==u.host}catch{foreign=true}}
   if(foreign&&p!=='/api/stripe/webhook')return J({error:'forbidden'},403);
   if(await memo('ban:'+ip,15000,()=>env.KV.get('ban:'+ip)))return J({error:'Temporarily blocked. Try again in 15 minutes.'},429);
@@ -1797,6 +1975,8 @@ async function api(req,env,ctx,u,ip,tenant){
    if(p==='/api/oauth/google/callback')return await oauthCallback(env,u);
    if(p==='/api/inst/logo')return await instLogo(C);
    if(p==='/api/fee/verify')return await feeVerify(C);
+   if(p==='/api/donate/receipt')return await donRcptVerify(C);
+   if(p==='/api/media/get')return await mediaGet(C);
    return J({error:'not found'},404)}
   if(req.method!=='POST')return J({error:'not found'},404);
   const h=R[p];if(!h)return J({error:'not found'},404);
@@ -1808,6 +1988,7 @@ async function api(req,env,ctx,u,ip,tenant){
    if(maj&&maj!==+API_SCHEMA.split('.')[0])bg(C,sysAlert(env,'API_SCHEMA_MISMATCH',`client ${cv} · server ${API_SCHEMA} · ${p}`,{key:cv+'|'+API_SCHEMA,ttl:21600,ip}));
    if(maj&&maj<MIN_CLIENT_MAJOR&&MUTATING.has(p))return J({error:'Please refresh the app to continue.',code:'client_outdated'},426)}
   await migrate(env);
+  bg(C,pushDrain(env)); /* any request moves waiting notification batches along (throttled inside) */
   {const qb=await qvScope(C);if(qb)return qb}
   const res=await h(C),dur=Date.now()-t0;
   qvNote(C,res);
@@ -1825,7 +2006,7 @@ const HERO='One Platform. Complete Control of Your Institution.';
 const INTRO='One workspace for enrollment, attendance, marks, fees and guardian communication. Every institution gets its own isolated subdomain and starts completely empty.';
 const PAYTXT='Pay with bKash, Nagad, Rocket, SSLCommerz, Visa, Mastercard, Stripe, PayPal, Bitcoin or USDT Vault.';
 const PRODS=[['Enrollment','Admissions, student profiles and guardian records.'],['Attendance Support','ID-card scan logs for students and ustads, with guardian alerts.'],['Learning Management','Routines, homework diaries and teacher feedback.'],['Assessment','Digital marksheets and instant merit lists.'],['Connected Intelligence','AI question papers, syllabus outlines and lesson plans.'],['Analytics and Insights','Progress graphs and class averages.'],['Finance Vault','Encrypted ledger, fee collection and receipts.'],['Secure Messaging','Guardian to teacher conversations.'],['Staff Management','Ustad records, salaries and credentials.'],['Security Center','Role-based access, tamper detection and threat alerts.']];
-const PLANS=[['Free','Up to 100 students',0,['Student and staff registers','Attendance with automatic guardian updates','Marksheets, fees and receipts','Real-time guardian chat and alerts','Student and guardian portals','Digital ID cards and notices','Homework, timetable, library, MCQ exams and Hifz log','Exams: schedules, halls and invigilators','30 AI generations a month','Isolated workspace, passkeys, MFA and four roles','Community support']],['Starter','Up to 500 students',29,['Everything in Free','Transport, hostel and meals','Certificates and reports center','Assessment grading and batch or shift setup','AI report assistant and 150 AI generations a month']],['Institution','Up to 1,500 students',79,['Everything in Starter','Leave and payroll, inventory and assets','Admissions pipeline and alumni','Sadaqah and Zakat vault','Public website builder','Your logo and colours across the workspace','Credit, GPA, transcripts and thesis tracking','600 AI generations a month']],['Campus','Up to 4,000 students',139,['Everything in Institution','Up to 4,000 students','1,000 AI generations a month','Priority email support']],['Sovereign','Up to 10,000 students, multi-campus',249,['Everything in Campus','Up to 10,000 students','2,000 AI generations a month','Live CCTV rooms','Multi-campus dashboard','Custom domain','Priority support']],['Institution Pro','Up to 25,000 students, multi-campus',499,['Everything in Sovereign','Up to 25,000 students','4,000 AI generations a month','Dedicated onboarding and priority support']]]; const SOLS=[['Schools','Class routines, homework diaries, guardian alerts and report cards.'],['Madrassas','Hostel and meal tracking, Quran progress, Sadaqah ledger and ustad records.'],['Coaching centers','Batch attendance, mock tests and recurring fees.'],['Colleges','Departments, semester results, fee collection and staff payroll.'],['Universities','Faculty, department, program and batch hierarchy at large scale.']];
+const PLANS=[['Free','Up to 100 students',0,['Student and staff registers','Attendance with automatic guardian updates','Marksheets, fee collection and numbered receipts','Online donation page with QR code and live verification','Real-time guardian chat and alerts','Student and guardian portals','Digital ID cards and notices','Homework, timetable, library, MCQ exams and Hifz log','Exams: schedules, halls and invigilators','30 AI generations a month','Isolated workspace, passkeys, MFA and four roles','Your data stays yours: Excel, CSV and PDF export','Community support']],['Starter','Up to 500 students: small schools, madrasas and coaching centres',35,['Everything in Free','Fee dues tracking and overdue reminders to guardians','Numbered, printable receipts for fees and donations','Leave and payroll records for staff','Admissions pipeline for new applicants','Sadaqah and Zakat vault with donor receipts','Public website builder','Your logo and colours across the workspace','GPA report cards and parent-teacher meeting scheduler','Transport, hostel, meals and boarding leave','Certificates and reports center','Assessment grading and batch or shift setup','AI report assistant and 300 AI generations a month','Email support, reply within 2 working days']],['Institution','Up to 1,500 students: growing schools, madrasas and colleges',99,['Everything in Starter','Inventory and asset register','Alumni records','Credit hours, GPA, transcripts and thesis tracking','1,500 AI generations a month','Priority email and WhatsApp support, reply within 1 working day','One-time guided import of your Excel records']],['Campus','Up to 4,000 students, multi-campus: large schools, colleges and madrasa networks',179,['Everything in Institution','Multi-campus dashboard and branch analytics','Up to 4,000 students','3,000 AI generations a month','Priority support, reply within 24 hours','Online staff training session for your team']],['Sovereign','Up to 10,000 students, multi-campus: universities and large networks',329,['Everything in Campus','Up to 10,000 students','6,000 AI generations a month','Live CCTV rooms','Custom domain','Dedicated account manager','Priority support, reply within 4 working hours']],['Institution Pro','Up to 25,000 students, multi-campus: national-scale institutions',649,['Everything in Sovereign','Up to 25,000 students','12,000 AI generations a month','Dedicated onboarding and full data migration from Excel','Staff training for every role','Quarterly review with the ClasSphera team','Highest priority support and feature requests']]]; const SOLS=[['Schools','Class routines, homework diaries, guardian alerts and report cards.'],['Madrassas','Hostel and meal tracking, Quran progress, Sadaqah ledger and ustad records.'],['Coaching centers','Batch attendance, mock tests and recurring fees.'],['Colleges','Departments, semester results, fee collection and staff payroll.'],['Universities','Faculty, department, program and batch hierarchy at large scale.']];
 const ALLSOL=[['Student records','Profiles, guardians, residence and results.'],['Staff management','Credentials, salaries and joining dates.'],['Financial ledgers','Income, expenses, dues, loans and receipts.'],['Institutional hierarchies','Campus, faculty, department, class and batch.']];
 const OSL=[['Data layer','One isolated workspace per institution, stored under its own subdomain.'],['Identity layer','Four roles with separate permissions and token sessions that end on inactivity.'],['Intelligence layer','AI papers, lesson plans, merit lists and progress analytics.'],['Communication layer','Guardian alerts under your branded sender name and secure messaging.']];
 const HELP=[['Set up your institution','Sign up, choose a subdomain, and save the recovery code shown once at the end.'],['Add team members','Settings and team: add teachers, accountants and guardians with their roles.'],['Add students and staff','Lists start empty. Press Add on Students or Staff.'],['Enter marks','Marksheets: type a subject, enter scores, and the merit list updates.'],['Collect fees','Finance vault lists students with a fee set. Press Collect to log it and print a receipt.'],['Locked out?','Contact the QVMPXT founder. A master key regenerates the administrator password.']];
@@ -1859,7 +2040,7 @@ const PAGES=[
  ...ENT.map(x=>pg('/enterprise/'+x[0],'enterprise','enterprise:'+x[0],x[1],x[1],`${BRAND} Enterprise Suite: ${x[2]}`,()=>`${H1(x[1])}<p class="max-w-2xl">${E(x[2])}</p><p class="mt-4"><a href="/enterprise">All Enterprise Suite modules</a></p>`,'0.7','monthly')),
  pg('/products','products','','Products','Products','Ten connected ClasSphera modules: enrollment, attendance, learning management, assessment, AI tools, analytics, finance vault, messaging, staff and security.',()=>`${H1('Products')}${grid(PRODS,'sm:grid-cols-2 lg:grid-cols-3')}`,'0.9'),
  pg('/solutions','sol','','Solutions','Solutions for every institution','ClasSphera fits schools, madrasahs, coaching centers, colleges and universities with student records, staff management, financial ledgers and institutional hierarchies.',()=>`${H1('Solutions')}${grid(SOLS,'md:grid-cols-2 lg:grid-cols-3')}${H2('Included in every solution')}${grid(ALLSOL,'sm:grid-cols-2 lg:grid-cols-4')}`,'0.9'),
- pg('/pricing','price','','Pricing','Pricing','ClasSphera Free plan up to 100 student records, then Starter $29, Institution $79, Campus $139, Sovereign $249 and Institution Pro $499 per month. Pay with bKash, Nagad, Rocket, SSLCommerz, cards, PayPal, Bitcoin or USDT.',()=>`${H1('Pricing')}${plans()}`,'0.9'),
+ pg('/pricing','price','','Pricing','Pricing','ClasSphera Free plan up to 100 student records, then Starter $35, Institution $99, Campus $179, Sovereign $329 and Institution Pro $649 per month (from ৳999 a month in Bangladesh). Pay with bKash, Nagad, Rocket, SSLCommerz, cards, PayPal, Bitcoin or USDT.',()=>`${H1('Pricing')}${plans()}`,'0.9'),
  pg('/connected-os','os','','Connected OS','Connected OS','The ClasSphera Connected OS: data, identity, intelligence and communication layers working together for every institution.',()=>`${H1('Connected OS')}${grid(OSL)}`,'0.7'),
  pg('/help','help','','Help Center','Help center','Set up your institution, add team members, students and staff, enter marks, collect fees and recover administrator access in ClasSphera.',()=>`${H1('Help center')}<div class="space-y-3">${HELP.map(x=>`<div class="glass p-4"><h2 class="font-bold">${E(x[0])}</h2><p class="mt-2 text-sm mu">${E(x[1])}</p></div>`).join('')}</div>`,'0.6'),
  pg('/feedback','fb','','Feedback Portal','Feedback portal','Send ideas, problems or praise privately to the ClasSphera founder together with your institution’s details.',()=>`${H1('Feedback portal')}<p class="text-sm mb-4 mu">Sent privately to the founder with your institution’s details.</p>`,'0.3','yearly'),
@@ -2170,7 +2351,7 @@ async function page(req,env,ctx,u,main,p,o){
   .on('link[rel="canonical"]',set('href',url)).on('meta[property="og:url"]',set('content',url))
   .on('script[type="application/ld+json"]',{element(e){e.remove()}});
  const rw2=main?rw:rw.on('meta[name="robots"]',set('content','noindex,nofollow')),
- tenantJs=o.sub?`<script>try{history.replaceState(null,'',location.pathname+'?sub=${o.sub}'+location.hash)}catch(e){}</script>`:'';
+ tenantJs=o.sub?`<script>window.__CS_SUB='${o.sub}';try{if(location.pathname==='/')history.replaceState(null,'',location.pathname+'?sub=${o.sub}'+location.hash)}catch(e){}</script>`:'';
  const out=rw2.on('head',{element(e){e.append('<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="manifest" href="/manifest.webmanifest"><meta property="og:image" content="'+SITE+'/icon-512.png"><meta name="twitter:image" content="'+SITE+'/icon-512.png"><meta property="og:locale" content="en"><meta name="cs-app-version" content="'+APP_V+'">'+(o.sub?'':'<meta name="keywords" content="ClasSphera, Classphera, class sphera, QVMPXT, school management software, madrasah management, institution management system, student attendance, marksheet, fee collection, '+BN_KW+'">')+LD(o.sub?{...p,path:'/',title:T.title,desc:T.desc}:{...p,bn:1})+BOOT()+tenantJs+'<style>body:not([data-view="home"]) #cs-nav{display:none!important}</style>',{html:true})}})
   .on('main#app',{element(e){e.setInnerContent(p.body(),{html:true})}})
   .on('footer#foot',{element(e){if(p.path==='/'&&!o.sub)e.after(NAV,{html:true})}})
@@ -2184,10 +2365,11 @@ async function site(req,env,ctx,u,host,main,tenant){
  if(tenant){
   if(path==='/robots.txt')return file(`User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: https://${host}/sitemap.xml\n`,'text/plain',true);
   if(path==='/sitemap.xml')return file(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n<url><loc>https://${host}/</loc><lastmod>${env.SITE_LASTMOD||LASTMOD}</lastmod><changefreq>monthly</changefreq><priority>1.0</priority></url>\n</urlset>\n`,'application/xml',true);
-  if(path==='/'||path==='/index.html'){
+  const applyPg=/^\/apply(?:\/[a-z]{2})?\/?$/.test(path); /* /apply and /apply/bn: the admission link; the page reads the path and opens the form */
+  if(path==='/'||path==='/index.html'||applyPg){
    let name='';try{await migrate(env);const r=await dbInst(env,tenant);if(r&&r.name)name=String(r.name)}catch{}
    const label=name||tenant;
-   return page(req,env,ctx,u,true,BYPATH['/'],{sub:tenant,host,title:`${label} | Secure Login · ${BRAND}`,desc:`${TAG} Secure sign-in for ${label}. Student records, attendance, marksheets and fees on ${BRAND}.`})}
+   return page(req,env,ctx,u,true,BYPATH['/'],{sub:tenant,host,title:applyPg?`${label} | Online Admission · ${BRAND}`:`${label} | Secure Login · ${BRAND}`,desc:`${TAG} Secure sign-in for ${label}. Student records, attendance, marksheets and fees on ${BRAND}.`})}
   if(BYPATH[path]||ALIAS[path])return Response.redirect(SITE+(ALIAS[path]||path),301)}
  if(path==='/robots.txt')return file(main?ROBOTS():'User-agent: *\nDisallow: /\n','text/plain',main);
  if(path==='/sitemap.xml')return main?file(SITEMAP(env),'application/xml',main):notFound();
@@ -2200,6 +2382,10 @@ async function site(req,env,ctx,u,host,main,tenant){
  if(path==='/sw.js')return file(SW,'application/javascript',main,0,{'service-worker-allowed':'/'});
  if(ALIAS[path])return Response.redirect(u.origin+ALIAS[path]+u.search,301);
  if(path.length>1&&path.endsWith('/'))return Response.redirect(u.origin+path.replace(/\/+$/,'')+u.search,301);
+ if(/^\/donate\/[a-z0-9][a-z0-9-]{1,28}[a-z0-9](?:\/[a-z]{2})?(?:\/[a-z0-9][a-z0-9-]{0,38}[a-z0-9]?)?\/?$/.test(path))return page(req,env,ctx,u,main,BYPATH['/']); /* donation link: /donate/<institution>[/bn[/<fund>]]; the page reads the path */
+ const am=/^\/apply\/([a-z0-9][a-z0-9-]{1,28}[a-z0-9])(?:\/[a-z]{2})?\/?$/.exec(path); /* fallback admission link: /apply/<institution>[/bn] */
+ if(am&&!RESERVED.includes(am[1])){let name='';try{await migrate(env);const r=await dbInst(env,am[1]);if(r&&r.name)name=String(r.name)}catch{}
+  const label=name||am[1];return page(req,env,ctx,u,main,BYPATH['/'],{sub:am[1],host,title:`${label} | Online Admission · ${BRAND}`,desc:`${TAG} Apply online to ${label} through ${BRAND}.`})}
  const p=BYPATH[path];if(p)return page(req,env,ctx,u,main,p);
  if(/\.[a-z0-9]{2,8}$/i.test(path)){
   const r=await env.ASSETS.fetch(req),ct=r.headers.get('content-type')||'';
@@ -2325,7 +2511,7 @@ function qvNote(C, res) {
 
 /* ---- kick: release the sub-domain so a new account can be opened with it. Nothing is erased: every row moves to an archive table (qva<schema>_<table>) and comes back on "Restore" ---- */
 const QV_TABLES = ['payments', 'devices', 'ws_parts', 'ws_chunks', 'ws_meta', 'ws_index', 'portal', 'portal_inbox', 'portal_out', 'directory', 'admissions', 'events', 'prefs', 'passkeys', 'totp', 'trusted', 'alerts',
-  'portal_rx', 'portal_seen', 'push_subs', 'push_q', 'portal_pin', 'fee_cfg', 'fee_due', 'fee_rule', 'fee_pay', 'fee_receipt', 'pz_drafts', 'gv_prof', 'directory_fees', 'directory_extra', 'admission_extra', 'notifications', 'pz_receipts', 'don_settings', 'don_funds', 'don_methods', 'donations']
+  'portal_rx', 'portal_seen', 'push_subs', 'push_q', 'portal_pin', 'fee_cfg', 'fee_due', 'fee_rule', 'fee_pay', 'fee_receipt', 'pz_drafts', 'gv_prof', 'directory_fees', 'directory_extra', 'admission_extra', 'notifications', 'pz_receipts', 'don_settings', 'don_funds', 'don_methods', 'donations', 'don_receipt']
   .map((t) => [t, t === 'notifications' ? 'workspace_sub' : t === 'pz_receipts' ? 'inst' : 'sub']).concat([['institutions', 'sub']]);   /* institutions moves last */
 const QV_PER_PASS = 8;   /* tables per pass: keeps one request inside the D1 query limit of the Workers Free plan */
 const qvVer = () => SCHEMA[SCHEMA.length - 1][0].replace(/\D/g, '');
@@ -2387,7 +2573,7 @@ async function qvHeld(env, sub) {   /* names nobody may register: banned, kicked
 const QV_KEYS = ['pend', 'sxu', 'acctbak', 'pkc', 'lf', 'otp', 'otps', 'rcf', 'gqf', 'gq', 'prem', 'aim', 'ai', 'aic', 'ac', 'ads', 'go', 'tvu'];
 async function qvPurgeFiles(env, sub, from, to) {   /* only files written during that account's life time; true when none are left */
   if (!env.R2) return true;
-  for (const dir of ['snapshots', 'backups', 'account-backups']) {
+  for (const dir of ['snapshots', 'backups', 'account-backups', 'media']) {
     let cursor;
     for (let page = 0; ; page++) {
       if (page >= 5) return false;
