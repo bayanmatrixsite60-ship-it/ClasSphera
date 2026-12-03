@@ -19069,24 +19069,6 @@ module.exports = QRCode;
 .fx-tot{margin-top:.8rem;padding:.8rem;border-radius:16px;background:#34d3991a;border:1px solid #34d39944;display:grid;gap:.3rem;font-size:.86rem}.fx-tot div{display:flex;justify-content:space-between;gap:.6rem}.fx-tot .g{font-size:1.05rem;font-weight:800;color:#4ade80}
 .fx-note{font-size:.74rem;color:#9aa4d0;margin-top:.5rem;line-height:1.5}
 .fx svg.fx-chart,.fx-chart{width:100%;height:auto;display:block}#mbox .fx-go svg,#mbox .fx-bt svg,.fx-f svg,.fxr-bar svg,.fxr-wrap svg.ic{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}.fx-go svg{stroke:#04141c}.fx-chart text{fill:#aab2d5;font-size:9px;font-weight:500;stroke:none;stroke-width:0;paint-order:normal;font-family:"Noto Sans Bengali","Hind Siliguri",Inter,system-ui,sans-serif;text-rendering:geometricPrecision}.fx-chart rect{stroke:none}.fx-chart line{stroke-width:1}/* guard: icon-style stroke rules must never smear SVG labels */svg text,svg tspan{stroke:none;stroke-width:0}
-/* header: institution name only, no second logo */
-.cbn img{display:none!important}
-/* admin hero: domain chip always on one line; font shrinks to fit (fitDomChips) */
-#app .idb .chips{min-width:0}
-body #app .idb .chip:not(.on){flex:1 1 100%;min-width:0;max-width:100%;white-space:nowrap!important;overflow:hidden;overflow-wrap:normal!important;word-break:normal!important}
-/* greeting card: smaller institution name + plan badge coloured by tier */
-body #app .td-w>p.tdp{display:flex!important;flex-wrap:wrap;align-items:center;gap:.4rem .6rem;padding:0!important;margin-top:.5rem!important;background:none!important;border:0!important;border-radius:0}
-.td-w p.tdp .tdn{font-size:.7rem;font-weight:500;color:var(--mu);opacity:.9;min-width:0;max-width:100%;overflow-wrap:anywhere;line-height:1.35}
-.td-w p.tdp .tdl{--pb:rgba(148,163,184,.16);--pc:#cbd5e1;--pr:rgba(148,163,184,.42);--pg:transparent;position:relative;overflow:hidden;display:inline-flex;align-items:center;gap:.35rem;padding:.34rem .9rem;border-radius:99px;font-size:.92rem;font-weight:800;letter-spacing:.02em;line-height:1.2;color:var(--pc);background:var(--pb);border:1px solid var(--pr);box-shadow:0 0 18px var(--pg)}
-.td-w p.tdp .tdl i{font-style:normal;font-size:.8em}
-.td-w p.tdp[data-pt="1"] .tdl{--pb:linear-gradient(135deg,rgba(14,165,233,.30),rgba(56,189,248,.12));--pc:#bae6fd;--pr:rgba(56,189,248,.6);--pg:rgba(56,189,248,.25)}
-.td-w p.tdp[data-pt="2"] .tdl{--pb:linear-gradient(135deg,rgba(16,185,129,.34),rgba(6,182,212,.16));--pc:#a7f3d0;--pr:rgba(52,211,153,.7);--pg:rgba(52,211,153,.32)}
-.td-w p.tdp[data-pt="3"] .tdl{--pb:linear-gradient(135deg,#f8fafc,#94a3b8 48%,#e2e8f0);--pc:#0f172a;--pr:#e2e8f0;--pg:rgba(226,232,240,.45)}
-.td-w p.tdp[data-pt="4"] .tdl{--pb:linear-gradient(135deg,#fde68a,#f59e0b 50%,#fbbf24);--pc:#3b2300;--pr:#fcd34d;--pg:rgba(251,191,36,.55)}
-.td-w p.tdp[data-pt="5"] .tdl{--pb:linear-gradient(135deg,#fbbf24,#f43f5e 55%,#a855f7);--pc:#fff;--pr:#fde68a;--pg:rgba(244,63,94,.5)}
-.td-w p.tdp[data-pt="3"] .tdl::after,.td-w p.tdp[data-pt="4"] .tdl::after,.td-w p.tdp[data-pt="5"] .tdl::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 35%,rgba(255,255,255,.55) 50%,transparent 65%);transform:translateX(-120%);animation:tdShine 3.6s ease-in-out infinite}
-@keyframes tdShine{to{transform:translateX(120%)}}
-@media(prefers-reduced-motion:reduce){.td-w p.tdp .tdl::after{animation:none}}
 
 /* ---- receipt paper ---- */
 .fxr-wrap{max-height:calc(100vh - 8.5rem);overflow:auto;border-radius:14px;background:#cbd2e6;padding:.7rem}
@@ -19434,13 +19416,34 @@ ${l.nb && kind !== "v" ? `<p class="fx-note" style="color:#64748b!important">${T
 
 
 </script>
+<style id="cs-hero-fit">
+/* header: institution name only, no second logo */
+.cbn img{display:none!important}
+/* admin hero: domain chip always on one line; font shrinks to fit (fitDomChips) */
+#app .idb .chips{min-width:0}
+body #app .idb .chip:not(.on){flex:1 1 100%;min-width:0;max-width:100%;white-space:nowrap!important;overflow:hidden;overflow-wrap:normal!important;word-break:normal!important}
+/* greeting card: smaller institution name + plan badge coloured by tier */
+body #app .td-w>p.tdp{display:flex!important;flex-wrap:wrap;align-items:center;gap:.4rem .6rem;padding:0!important;margin-top:.5rem!important;background:none!important;border:0!important;border-radius:0}
+.td-w p.tdp .tdn{flex:1 1 100%;font-size:.7rem;font-weight:500;color:var(--mu);opacity:.9;min-width:0;max-width:100%;overflow-wrap:anywhere;line-height:1.35}
+.td-w p.tdp .tdl{--pb:rgba(148,163,184,.16);--pc:#cbd5e1;--pr:rgba(148,163,184,.42);--pg:transparent;position:relative;overflow:hidden;display:inline-flex;align-items:center;gap:.35rem;padding:.34rem .9rem;border-radius:99px;font-size:.92rem;font-weight:800;letter-spacing:.02em;line-height:1.2;color:var(--pc);background:var(--pb);border:1px solid var(--pr);box-shadow:0 0 18px var(--pg)}
+.td-w p.tdp .tdl i{font-style:normal;font-size:.8em}
+.td-w p.tdp[data-pt="1"] .tdl{--pb:linear-gradient(135deg,rgba(14,165,233,.30),rgba(56,189,248,.12));--pc:#bae6fd;--pr:rgba(56,189,248,.6);--pg:rgba(56,189,248,.25)}
+.td-w p.tdp[data-pt="2"] .tdl{--pb:linear-gradient(135deg,rgba(16,185,129,.34),rgba(6,182,212,.16));--pc:#a7f3d0;--pr:rgba(52,211,153,.7);--pg:rgba(52,211,153,.32)}
+.td-w p.tdp[data-pt="3"] .tdl{--pb:linear-gradient(135deg,#f8fafc,#94a3b8 48%,#e2e8f0);--pc:#0f172a;--pr:#e2e8f0;--pg:rgba(226,232,240,.45)}
+.td-w p.tdp[data-pt="4"] .tdl{--pb:linear-gradient(135deg,#fde68a,#f59e0b 50%,#fbbf24);--pc:#3b2300;--pr:#fcd34d;--pg:rgba(251,191,36,.55)}
+.td-w p.tdp[data-pt="5"] .tdl{--pb:linear-gradient(135deg,#fff7c2 0%,#fcd34d 28%,#d97706 52%,#fde68a 76%,#f59e0b 100%);--pc:#2b1700;--pr:#fff1a8;--pg:rgba(251,191,36,.75);font-size:1rem;border-width:2px}
+.td-w p.tdp[data-pt="3"] .tdl::after,.td-w p.tdp[data-pt="4"] .tdl::after,.td-w p.tdp[data-pt="5"] .tdl::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 35%,rgba(255,255,255,.55) 50%,transparent 65%);transform:translateX(-120%);animation:tdShine 3.6s ease-in-out infinite}
+@keyframes tdShine{to{transform:translateX(120%)}}
+@media(prefers-reduced-motion:reduce){.td-w p.tdp .tdl::after{animation:none}}
+body #app .idb .chip:not(.on){padding-left:.7rem!important;padding-right:.7rem!important}
+</style>
 <script>
 (function(){
   function fitDomChips(){
     document.querySelectorAll("#app .idb .chip:not(.on)").forEach(function(c){
-      c.style.fontSize="";
+      c.style.removeProperty("font-size");
       var fs=parseFloat(getComputedStyle(c).fontSize)||13;
-      while(c.scrollWidth>c.clientWidth+1&&fs>7){fs-=0.5;c.style.fontSize=fs+"px";}
+      while(c.scrollWidth>c.clientWidth&&fs>6){fs-=0.25;c.style.setProperty("font-size",fs+"px","important");}
     });
   }
   var t=0;
