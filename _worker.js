@@ -474,10 +474,18 @@ async function wsCreate(C){
  const keys=Object.keys(w);if(keys.length>120||keys.some(k=>!KEYRX.test(k)))throw new Err(400,'Workspace has invalid sections');
  if(!/^M-[A-Z0-9]{8}$/.test(String(w.id||'')))throw new Err(400,'Invalid workspace id');
  if(!isO(w.inst)||str(w.inst.name,120).length<2)throw new Err(400,'Institution name is required');
+ if(b.migrate!==true){ /* the sign-up form's rules, enforced here too: a script that skips the form must not be able to open an empty workspace */
+  const nm=str(w.inst.name,120),a0=isO(w.inst.addr)?w.inst.addr:{},sz=Number(w.inst.size);
+  if(nm.split(/\s+/).filter(x=>x.length>=2).length<2||/^[\d\s]+$/.test(nm)||/(.)\1{3,}/u.test(nm))throw new Err(400,'Enter the full institution name (at least two words)');
+  if(str(a0.c,80).length<2||str(a0.k,80).length<2)throw new Err(400,'Enter the city and country of the institution');
+  if(!Number.isInteger(sz)||sz<1||sz>1e6)throw new Err(400,'Enter a valid number of students and staff');
+ }
  const ue=checkUsers(w.users);if(ue)throw new Err(400,ue);
  if(b.migrate!==true&&w.users.length!==1)throw new Err(400,'A new workspace starts with one administrator');
  const adm=w.users.find(x=>x.role==='Admin'),fp=String(b.fp||'');
+ if(b.migrate!==true&&(!adm||str(adm.name,80).length<2))throw new Err(400,'Enter the administrator’s full name');
  if(isO(w.plan))w.plan={name:str(w.plan.name,60),gateway:str(w.plan.gateway,30),status:'pending'};else delete w.plan;
+ if(b.migrate!==true&&qvOn(env)){const qc=await qvOrders(env).catch(()=>null);if(qc&&qc.project&&qc.project.signupsOff)throw new Err(503,'New sign-ups are paused for a short time. Please try again soon.')} /* QVMPXT panic switch: sign-ups frozen */
  if(qvOn(env)&&await qvHeld(env,sub))throw new Err(409,'taken'); /* QVMPXT is restoring the earlier account of this name */
  const ex=await dbInst(env,sub);let made=false;
  if(ex){const claimed=await sq(env,'SELECT 1 AS x FROM ws_meta WHERE sub=?',sub).first();if(claimed||b.migrate!==true)throw new Err(409,'taken')}
@@ -1544,7 +1552,9 @@ async function telegram(C){
  if(type==='NEW_INSTITUTION'){
   const sub=wsn(b.sub);if(b.sub&&(!SUBRX.test(sub)||RESERVED.includes(sub)||sub!==String(b.sub)))throw new Err(400,'invalid subdomain');
   if(b.email&&!MAILRX.test(String(b.email)))throw new Err(400,'invalid email');
-  if(sub)await env.DB.prepare('INSERT OR IGNORE INTO institutions(sub,name,itype,country,created_at) VALUES(?,?,?,?,?)').bind(sub,str(b.name,120),str(b.itype,40),str(b.country,80),iso()).run().catch(()=>{});
+  /* wsCreate already writes the institution and sends the authoritative alert. This client copy is only forwarded when the workspace really exists and is brand new, so a stray or replayed call can neither invent an institution nor raise a false alarm. */
+  const made=sub?await env.DB.prepare('SELECT created FROM ws_meta WHERE sub=?').bind(sub).first().catch(()=>null):null;
+  if(!made||!(Date.now()-Date.parse(made.created)<15*60000))return J({ok:true,skipped:true});
   await r2log(env,'NEW_INSTITUTION',`${sub} · ${b.name} · ${b.country}`,ip);
   const cf=req.cf||{},v=k=>X(String(b[k]??'-').slice(0,300)||'-');
   const msg=`🏛️ <b>NEW INSTITUTION REGISTERED</b>\n━━━━━━━━━━━━━━━━━━\n🏫 <b>${v('name')}</b> · ${v('itype')} · 👥 ${v('size')}\n🔗 ${v('url')}\n🆔 <code>${v('sub')}</code>\n\n🌍 <b>Country:</b> ${v('country')}\n📍 <b>Address:</b> ${v('address')}\n\n👤 <b>Founder / Principal:</b> ${v('founder')}\n✉️ ${v('email')}\n📱 ${v('phone')}\n\n📅 <b>UTC:</b> ${v('utc')}\n🌐 <b>IP:</b> ${X(ip)}${cf.country?' · '+X(cf.country):''}${cf.asn?' · AS'+X(cf.asn):''}\n🖥️ <b>Device:</b> <code>${v('fp')}</code>\n🧭 ${v('ua')}\n━━━━━━━━━━━━━━━━━━\n✅ ClasSphera v${X(b.v||APP_V)}`;
@@ -1553,7 +1563,9 @@ async function telegram(C){
  const icon=type.startsWith('THREAT')?'🚨':type==='FEEDBACK'?'📨':type==='UNKNOWN_DEVICE'?'📵':'🏫';
  const body=f.filter(k=>b[k]!==undefined&&b[k]!==null&&b[k]!=='').map(k=>`<b>${k==='itype'?'type':k}</b>: ${X(String(b[k]).slice(0,500))}`).join('\n');
  if(type.startsWith('THREAT')||type==='UNKNOWN_DEVICE'){await dbAudit(env,type,String(b.detail||b.note||b.sub||'').slice(0,300),ip);await r2log(env,type,String(b.detail||b.note||b.sub||''),ip)}
- return await tg(env,`${icon} <b>${X(type)}</b>\nIP: ${X(ip)}${req.cf&&req.cf.country?' · '+X(req.cf.country):''}\n${body}`)?J({ok:true}):J({error:'telegram unavailable'},502)}
+ /* events the phone kept in its outbox while offline arrive late: say so, so an old event is not mistaken for something happening now */
+  const lag=Date.now()-Date.parse(String(b.at||'')),late=Number.isFinite(lag)&&lag>600000?`\n⏳ <b>delayed</b>: the device queued this ${lag>=48*36e5?Math.round(lag/864e5)+' days':lag>=36e5?Math.round(lag/36e5)+' hours':Math.round(lag/6e4)+' minutes'} before it reached the server`:'';
+  return await tg(env,`${icon} <b>${X(type)}</b>\nIP: ${X(ip)}${req.cf&&req.cf.country?' · '+X(req.cf.country):''}\n${body}${late}`)?J({ok:true}):J({error:'telegram unavailable'},502)}
 async function fAlert(C){
  const{env,ip}=C;if(hitMem('fa:'+ip,12,3600000))return J({ok:true,limited:true},202);
  const p=envelope(C),kind=str(p.kind,40).replace(/[^A-Z0-9_a-z-]/g,'')||'CLIENT_ALERT',sub=SUBRX.test(String(p.sub||p.tenant||''))?String(p.sub||p.tenant):null;
@@ -2048,14 +2060,14 @@ const TRUST=[['Isolated workspaces','Each institution lives on its own subdomain
 const TERMS=['ClasSphera is operated by QVMPXT. Each institution owns the records it enters and must keep its administrator credentials and recovery code safe.','Subscriptions renew on the cycle you choose. A payment counts as received only after the payment gateway confirms it.','Attempts to break into or tamper with any workspace are logged and reported to the founder.'];
 const PRIVACY=['Each institution’s data lives in its own isolated workspace and is never mixed with another’s.','Security alerts and feedback sent to the founder include device and browser details to help investigate abuse.','Guardian phone numbers are used only to send the alerts your institution triggers.'];
 const ENT=[
-['ver','Version History & One-Click Rollback','Immutable pre-update snapshots for students, Hifz, results and fees. Compare versions and restore instantly.'],
-['rbac','Access Control & Audit Trail','Six role tiers, a hash-chained activity log, passkey and OTP two-step sign-in and AES-256 tenant isolation.'],
-['fields','Dynamic Custom Field Builder','Add Hifz Para, Kitab Khana, credit hours, thesis or any field to any module without waiting for a release.'],
-['notify','Multi-Channel Guardian Alerts','Attendance, fee, result and notice alerts reach guardians as push notifications with your institution’s name, logo and the full message, and are also kept in the guardian’s inbox and notice board. iPhone needs the site added to the Home Screen first. If a guardian blocks notifications, share the notice by WhatsApp or SMS.'],
-['sync','Offline-First Sync Engine','An encrypted local queue that syncs to the cloud automatically the moment connection returns.'],
-['health','Founder Health & Schema Guard','Detects version changes and unreadable data early and alerts the founder before users notice.'],
-['campus','Multi-Campus & Branch Analytics','Compare attendance, fees and results across every campus and drill into any branch.'],
-['finance','Financial & Sadaqah/Fee Reconciliation','Match receipts to bank and mobile-money records with Sadaqah, Lillah and Zakat kept separate.']];
+["ver","Version History & One-Click Rollback","Integrity-checked copies of your records saved on your device. Compare a copy with today and restore it."],
+["rbac","Access Control & Activity Log","See who has access, what each of the four roles can open, and a log of finance and device actions."],
+["fields","Custom Field Builder","Add Hifz Para, Kitab Khana, credit hours or any field to student and staff records."],
+["notify","Guardian & Team Messages","Website messages and notices to the guardian portal with phone notifications where allowed, team messages, and ready-to-send WhatsApp or SMS from your own phone."],
+["sync","Offline Sync Status","See what is still waiting to reach the cloud and download a backup."],
+["health","Data Health Check","Find missing guardian numbers, duplicate IDs and attendance gaps."],
+["campus","Multi-Campus & Branch Analytics","Compare attendance, results and student income across campuses."],
+["finance","Financial & Sadaqah/Fee Reconciliation","Paste a bKash, Nagad or bank statement and match it with your ledger. Zakat, Fitra, Lillah and Sadaqah are shown separately."]];
 const grid=(a,c='md:grid-cols-2')=>`<div class="grid ${c} gap-4">${a.map(x=>`<div class="glass p-5"><h3 class="font-bold">${E(x[0])}</h3><p class="text-sm mu mt-1">${E(x[1])}</p></div>`).join('')}</div>`;
 const plans=()=>`<div class="grid md:grid-cols-2 lg:grid-cols-3 gap-4">${PLANS.map(p=>`<div class="glass p-5"><h3 class="font-bold text-lg">${E(p[0])}</h3><p class="text-xs mu">${E(p[1])}</p><p class="text-3xl font-bold my-3">${p[2]?`$${p[2]}/month`:'$0'}</p><p class="text-xs">${p[2]?`Yearly billing: $${p[2]*10}/year, saves $${p[2]*2} a year`:'Free forever'}</p><ul class="text-sm mt-2">${p[3].map(x=>`<li>✓ ${E(x)}</li>`).join('')}</ul></div>`).join('')}</div><p class="text-xs mu text-center mt-4">${E(PAYTXT)}</p>`;
 const H1=t=>`<h1 class="text-2xl md:text-3xl font-extrabold mb-2">${E(t)}</h1><p class="text-sm mu mb-4">${E(BRAND)} · ${E(TAG)}</p>`,H2=t=>`<h2 class="text-xl md:text-2xl font-extrabold mt-12 mb-4">${E(t)}</h2>`;
@@ -2458,12 +2470,15 @@ async scheduled(ev,env,ctx){env=withKV(env);ctx.waitUntil(maintenance(env).catch
 const QVC = { at: 0, stu: new Map() }, QV_TIERS = ['Free', 'Starter', 'Institution', 'Campus', 'Sovereign', 'Institution Pro'];
 async function QV_COLLECT(env) {
   const q = async (sql, ...a) => { try { return (await env.DB.prepare(sql).bind(...a).all()).results || []; } catch { return []; } };
-  const orgs = await q('SELECT sub AS external_id, name, created_at AS since FROM institutions ORDER BY created_at DESC LIMIT 200');
+  const orgs = await q('SELECT i.sub AS external_id, i.name, i.itype, i.country, i.created_at AS since, CASE WHEN m.sub IS NULL THEN 0 ELSE 1 END AS has_ws FROM institutions i LEFT JOIN ws_meta m ON m.sub=i.sub ORDER BY i.created_at DESC LIMIT 200');
   /* plan = latest verified (status paid) plan payment that has not run out; otherwise Free (same rule as confirmedPlan) */
   const plan = new Map();
   const paid = new Map();
-  for (const p of await q("SELECT sub, item, at FROM payments WHERE status='paid' AND item LIKE '%plan%' AND sub IS NOT NULL ORDER BY at")) { if (!paid.has(p.sub)) paid.set(p.sub, []); paid.get(p.sub).push(p); }
+  for (const p of await q("SELECT sub, item, at, usd FROM payments WHERE status='paid' AND item LIKE '%plan%' AND sub IS NOT NULL ORDER BY at")) { if (!paid.has(p.sub)) paid.set(p.sub, []); paid.get(p.sub).push(p); }
   for (const [sub, rows] of paid) { const r = planNow(rows); if (r) plan.set(sub, QV_TIERS[planTierOf(r.item)] || 'Free'); }
+  /* billing facts for the control room's revenue and renewal radar: when the paid period ends (a lapsed one keeps its past date), the cycle, the amount paid and which plan it was */
+  const bill = new Map();
+  for (const [sub, rows] of paid) { const runs = planRuns(rows), cur = runs.find((r) => r.until >= Date.now()) || runs[0]; if (cur && Number.isFinite(cur.until)) bill.set(sub, { plan_until: new Date(cur.until).toISOString().slice(0, 10), cycle: /annual/i.test(cur.item) ? 'annual' : 'monthly', plan_usd: Math.round((+cur.usd || 0) * 100) / 100, last_plan: QV_TIERS[planTierOf(cur.item)] || '' }); }
   const mail = new Map();
   for (const r of await q("SELECT sub, mail FROM ws_index WHERE role='Admin' AND mail<>''")) if (!mail.has(r.sub)) mail.set(r.sub, r.mail);
   /* student counts are the heavy part (JSON arrays), so they refresh every 10 minutes; workspaces over 400k chars keep the last known value */
@@ -2471,6 +2486,11 @@ async function QV_COLLECT(env) {
     QVC.at = Date.now();
     const rows = await q("SELECT sub, CASE WHEN big=0 AND json_valid(data) THEN json_array_length(data) END AS n FROM ws_parts WHERE k='students' AND deleted=0");
     QVC.stu = new Map(rows.filter((r) => r.n != null).map((r) => [r.sub, r.n]));
+    /* where each institution is and who runs it, read from its plain workspace sections */
+    const info = new Map();
+    for (const r of await q("SELECT sub, json_extract(data,'$.addr.c') AS city, json_extract(data,'$.addr.a') AS area, json_extract(data,'$.addr.k') AS country FROM ws_parts WHERE k='inst' AND deleted=0 AND big=0 AND json_valid(data)")) info.set(r.sub, { city: String(r.city || ''), area: String(r.area || ''), country: String(r.country || '') });
+    for (const r of await q("SELECT p.sub AS sub, json_extract(j.value,'$.name') AS name, json_extract(j.value,'$.email') AS phone FROM ws_parts p, json_each(p.data) j WHERE p.k='users' AND p.deleted=0 AND p.big=0 AND json_valid(p.data) AND json_extract(j.value,'$.role')='Admin' LIMIT 600")) info.set(r.sub, Object.assign(info.get(r.sub) || {}, { admin: String(r.name || ''), phone: String(r.phone || '') }));
+    QVC.info = info;
   }
   /* AI use this period: same counter the AI route spends from ('aim:<sub>:<period>' in kvx) */
   const ai = new Map(), per = Math.floor(Date.now() / (2678400 * 1000));
@@ -2478,13 +2498,19 @@ async function QV_COLLECT(env) {
     ai.set(r.k.slice(4, r.k.lastIndexOf(':')), +r.v || 0);
   const act = await q('SELECT COUNT(*) AS n FROM (SELECT DISTINCT sub, uid FROM trusted WHERE last_seen > ?)', new Date(Date.now() - 30 * 60000).toISOString()); /* signed in within 30 minutes */
   const rev = await q("SELECT gateway AS method, 'USD' AS currency, SUM(usd) AS amount FROM payments WHERE status='paid' GROUP BY gateway");
+  const revMonthly = (await q("SELECT substr(at,1,7) AS m, SUM(usd) AS amount FROM payments WHERE status='paid' AND at>=? GROUP BY substr(at,1,7) ORDER BY m", new Date(Date.now() - 200 * 864e5).toISOString())).filter((r) => /^\d{4}-\d{2}$/.test(r.m)).map((r) => ({ m: r.m, currency: 'USD', amount: Math.round((+r.amount || 0) * 100) / 100 }));
+  /* payments waiting for the founder's decision: shown in the control room's Payment Inbox */
+  const pend = (await q("SELECT p.id, p.sub, p.gateway, p.item, p.usd, p.txid, p.at, i.name FROM payments p LEFT JOIN institutions i ON i.sub=p.sub WHERE p.status='pending' ORDER BY p.at DESC LIMIT 100")).map((r) => ({ id: String(r.id), sub: String(r.sub || ''), name: String(r.name || ''), gateway: String(r.gateway || ''), item: String(r.item || ''), usd: Math.round((+r.usd || 0) * 100) / 100, txid: String(r.txid || ''), at: String(r.at || '') }));
   const plans = {};
   for (const o of orgs) { const p = plan.get(o.external_id) || 'Free'; plans[p] = (plans[p] || 0) + 1; }
   let total = 0; for (const n of QVC.stu.values()) total += n;
   return {
-    active_users: act[0] ? act[0].n : 0, students_total: total, plans, revenue_by_method: rev,
+    active_users: act[0] ? act[0].n : 0, students_total: total, plans, revenue_by_method: rev, revenue_monthly: revMonthly, pending_payments: pend,
     institutions: orgs.map((o) => {
-      const x = { external_id: o.external_id, name: o.name, plan: plan.get(o.external_id) || 'Free', email: mail.get(o.external_id) || '', since: o.since ? String(o.since).slice(0, 10) : '', created: String(o.since || ''), ai_used: ai.get(o.external_id) || 0 };
+      const x = { external_id: o.external_id, name: o.name, plan: plan.get(o.external_id) || 'Free', email: mail.get(o.external_id) || '', since: o.since ? String(o.since).slice(0, 10) : '', created: String(o.since || ''), ai_used: ai.get(o.external_id) || 0, itype: String(o.itype || ''), has_workspace: o.has_ws ? 1 : 0 };
+      const inf = (QVC.info && QVC.info.get(o.external_id)) || {};
+      x.country = inf.country || String(o.country || ''); x.city = inf.city || ''; x.area = inf.area || ''; x.contact = [inf.admin, inf.phone].filter(Boolean).join(' · ');
+      if (bill.has(o.external_id)) Object.assign(x, bill.get(o.external_id));
       if (QVC.stu.has(o.external_id)) x.students = QVC.stu.get(o.external_id);
       return x;
     }),
@@ -2687,6 +2713,13 @@ async function qvApply(rawEnv) {   /* carries out kick and restore orders; one i
   QV.applying = true; QV.applied = Date.now();
   try {
     const env = withKV(rawEnv); await migrate(env);
+    for (const d of (c.payments || []).slice(0, 20)) {   /* decisions from the control room's Payment Inbox */
+      const id = String((d && d.id) || '').slice(0, 40); if (!id || (d.action !== 'approve' && d.action !== 'reject')) continue;
+      const r = await env.DB.prepare('SELECT status FROM payments WHERE id=?').bind(id).first().catch(() => null);
+      if (!r || r.status !== 'pending') continue;
+      if (d.action === 'approve') await markPaid({ env }, id, 'QVMPXT control room');
+      else await env.DB.prepare("UPDATE payments SET status='rejected' WHERE id=?").bind(id).run();
+    }
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS qv_released(aid TEXT PRIMARY KEY,sub TEXT NOT NULL,created TEXT,ver TEXT,at INTEGER,state TEXT)').run();
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS qv_erased(sub TEXT NOT NULL,at INTEGER NOT NULL,created TEXT,done INTEGER,tried INTEGER,PRIMARY KEY(sub,at))').run();
     const er = await qvErasePass(env, c); if (er.busy) return;
