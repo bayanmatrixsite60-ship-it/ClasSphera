@@ -1244,7 +1244,7 @@ async function gNotice(C){ /* notice / urgent broadcast to every guardian: one r
   if(pl&&r.p256dh&&r.auth){try{body=await pushBody(r.p256dh,r.auth,JSON.stringify(pl))}catch{body=null}}
   if(body){h['Content-Encoding']='aes128gcm';h['Content-Type']='application/octet-stream'}
   const res=await fetch(r.ep,{method:'POST',headers:h,body:body||undefined});
-  if(res.status===404||res.status===410){await sq(env,'DELETE FROM push_subs WHERE id=?',r.id).run();return 0}
+  if(res.status===404||res.status===410){await sq(env,'DELETE FROM push_subs WHERE id=?',r.id).run();await sq(env,'DELETE FROM qv_staff WHERE id=?',r.id).run().catch(()=>{});return 0}
   pushOne.st=res.status;return res.ok?1:0}
  async function pushSend(env,rows,pl){const jw={};const r=await Promise.all(rows.map(x=>pushOne(env,x,pl,jw).catch(e=>{console.error('web push failed:',e&&e.message);return 0})));return r.reduce((a,b)=>a+b,0)}
  const pushRows=async(env,sub,who,sid,cur,n)=>(await sq(env,'SELECT id,sid,ep,p256dh,auth FROM push_subs WHERE sub=?1 AND who=?2 AND (?3 IS NULL OR sid=?3) AND id>?4 ORDER BY id LIMIT ?5',sub,who,sid==null||sid==='*'?null:String(sid),cur||'',n).all()).results||[];
@@ -1277,13 +1277,18 @@ async function gNotice(C){ /* notice / urgent broadcast to every guardian: one r
   const pl=await mkPl(env,C.u.origin,s.sub,{k:'msg',x:'✅ পুশ নোটিফিকেশন কাজ করছে',at:Date.now(),sid}),jw={};let sent=0,st=0;
   for(const r of rows){try{pushOne.st=0;sent+=await pushOne(env,r,pl,jw);st=pushOne.st||st}catch(e){console.error('push test failed:',e&&e.message)}}
   return J({ok:sent>0,sent,devices:rows.length,status:st,why:sent>0?'':'push_service_rejected'})}
- async function pushSub(C){const b=C.b,ep=String(b.endpoint||'').slice(0,700);if(!PUSHHOST.test(ep))throw new Err(400,'invalid endpoint');let sub,who,sid;
+ const QV_STAFF_DDL='CREATE TABLE IF NOT EXISTS qv_staff(id TEXT NOT NULL,sub TEXT NOT NULL,sid TEXT NOT NULL,ep TEXT NOT NULL,p256dh TEXT,auth TEXT,at INTEGER NOT NULL,PRIMARY KEY(id,sub))';
+let QV_STAFF_OK=false;
+const qvStaffTable=async env=>{if(!QV_STAFF_OK){await sq(env,QV_STAFF_DDL).run();QV_STAFF_OK=true}};
+async function pushSub(C){const b=C.b,ep=String(b.endpoint||'').slice(0,700);if(!PUSHHOST.test(ep))throw new Err(400,'invalid endpoint');let sub,who,sid;
   if(typeof b.token==='string'&&/^[0-9a-f]{48}$/.test(b.token)){const t=JSON.parse(await C.env.KV.get('gt:'+b.token)||'null');if(!t||(t.who!=='guardian'&&t.who!=='student'))throw new Err(401,'expired');sub=t.sub;who=t.who==='student'?'st':'g';sid=t.sid}
   else{const s=await need(C);sub=s.sub;who='s';sid=String(s.ph||'')}
   if(hitMem('psub:'+sub+':'+sid,30,3600000))throw new Err(429,'rate limited');const id=await sha(ep);
-  if(b.off){await sq(C.env,'DELETE FROM push_subs WHERE id=? AND sub=?',id,sub).run();return J({ok:true})}
+  if(b.off){await sq(C.env,'DELETE FROM push_subs WHERE id=? AND sub=?',id,sub).run();await qvStaffTable(C.env).then(()=>sq(C.env,'DELETE FROM qv_staff WHERE id=?',id).run()).catch(()=>{});return J({ok:true})}
   const kk=isO(b.keys)?b.keys:{},pk=/^[A-Za-z0-9_-]{86,88}$/.test(String(kk.p256dh||''))?String(kk.p256dh):null,ak=/^[A-Za-z0-9_-]{22,24}$/.test(String(kk.auth||''))?String(kk.auth):null; /* browser keys: they let the server encrypt the real message into the push */
-  await sq(C.env,'INSERT INTO push_subs(id,sub,who,sid,ep,created,p256dh,auth) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET sub=excluded.sub,who=excluded.who,sid=excluded.sid,ep=excluded.ep,p256dh=COALESCE(excluded.p256dh,push_subs.p256dh),auth=COALESCE(excluded.auth,push_subs.auth)',id,sub,who,sid,ep,iso(),pk,ak).run();return J({ok:true,keys:!!(pk&&ak)})}
+  await sq(C.env,'INSERT INTO push_subs(id,sub,who,sid,ep,created,p256dh,auth) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET sub=excluded.sub,who=excluded.who,sid=excluded.sid,ep=excluded.ep,p256dh=COALESCE(excluded.p256dh,push_subs.p256dh),auth=COALESCE(excluded.auth,push_subs.auth)',id,sub,who,sid,ep,iso(),pk,ak).run();
+  if(who==='s')await qvStaffTable(C.env).then(()=>sq(C.env,'INSERT INTO qv_staff(id,sub,sid,ep,p256dh,auth,at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id,sub) DO UPDATE SET sid=excluded.sid,ep=excluded.ep,p256dh=COALESCE(excluded.p256dh,qv_staff.p256dh),auth=COALESCE(excluded.auth,qv_staff.auth),at=excluded.at',id,sub,sid,ep,pk,ak,Date.now()).run()).catch(e=>console.error('[ClasSphera] staff device not remembered: '+(e&&e.message)));
+  return J({ok:true,keys:!!(pk&&ak)})}
 /* old subscriptions (saved without keys) get an empty push: the service worker then asks for the newest message here */
 async function pushPeek(C){const{env}=C,ep=String(C.b.endpoint||'').slice(0,700);if(!PUSHHOST.test(ep)||hitMem('pk:'+C.ip,60,60000))return J({});
  const r=await sq(env,'SELECT sub,who,sid FROM push_subs WHERE id=?',await sha(ep)).first();if(!r||r.who!=='g')return J({});
@@ -2857,7 +2862,7 @@ const qvDecode = (s) => { try { return decodeURIComponent(s); } catch { return s
    also receive every QVMPXT High-Command message. Nothing new to allow, no separate link. Payment reminders and red warnings go to
    Administrators only. QVMPXT calls POST /api/qv/push the moment a message is sent; the 15-second order pull is the safety net,
    and a message sent before anyone had allowed notifications is still delivered if they allow within 24 hours. */
-const QVM_ADMIN = ['payment', 'warning'], QVM_FRESH = 864e5, QVM_SUBS = 4;
+const QVM_ADMIN = ['payment', 'warning'], QVM_FRESH = 30 * 864e5, QVM_FRESH_ALL = 7 * 864e5, QVM_SUBS = 4;
 const qvmAdminOnly = (m) => QVM_ADMIN.includes(String(m.type || m.kind || ''));
 let QVM_DB = false;
 async function qvmReady(rawEnv) {
@@ -2866,11 +2871,14 @@ async function qvmReady(rawEnv) {
   if (!QVM_DB) {
     await env.DB.batch([sq(env, 'CREATE TABLE IF NOT EXISTS qv_pushed(id TEXT NOT NULL,sub TEXT NOT NULL,at INTEGER NOT NULL,ok INTEGER NOT NULL DEFAULT 0,tries INTEGER NOT NULL DEFAULT 1,rk TEXT NOT NULL,PRIMARY KEY(id,sub))'),
       sq(env, 'CREATE INDEX IF NOT EXISTS ix_qv_pushed_rk ON qv_pushed(rk)'), sq(env, 'CREATE TABLE IF NOT EXISTS qv_letters(id TEXT PRIMARY KEY,target TEXT NOT NULL,at INTEGER NOT NULL,data TEXT NOT NULL)'), sq(env, 'CREATE TABLE IF NOT EXISTS qv_acked(k TEXT NOT NULL,dev TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(k,dev))')]);
+    await env.DB.batch([sq(env, QV_STAFF_DDL), sq(env, 'CREATE TABLE IF NOT EXISTS qv_diag(sub TEXT PRIMARY KEY,at INTEGER NOT NULL,status INTEGER NOT NULL)'),
+      sq(env, "INSERT OR IGNORE INTO qv_staff(id,sub,sid,ep,p256dh,auth,at) SELECT id,sub,sid,ep,p256dh,auth,?1 FROM push_subs WHERE who='s'", Date.now())]);
     QVM_DB = true;
   }
   return env;
 }
-const qvmDevices = async (env, sub, adminOnly, limit) => (await sq(env, "SELECT id,sid,ep,p256dh,auth FROM push_subs p WHERE sub=?1 AND who='s' AND (?2=0 OR EXISTS(SELECT 1 FROM ws_index w WHERE w.sub=p.sub AND w.phone=p.sid AND w.role='Admin')) ORDER BY id LIMIT ?3", sub, adminOnly ? 1 : 0, limit).all()).results || [];
+const QVM_STAFF = "(SELECT id,sub,sid,ep,p256dh,auth FROM push_subs WHERE who='s' UNION ALL SELECT k.id,k.sub,k.sid,k.ep,k.p256dh,k.auth FROM qv_staff k WHERE EXISTS(SELECT 1 FROM ws_index i WHERE i.sub=k.sub AND i.phone=k.sid) AND NOT EXISTS(SELECT 1 FROM push_subs s WHERE s.id=k.id AND s.sub=k.sub AND s.who='s'))";
+const qvmDevices = async (env, sub, adminOnly, limit) => (await sq(env, `SELECT id,sid,ep,p256dh,auth FROM ${QVM_STAFF} p WHERE sub=?1 AND (?2=0 OR EXISTS(SELECT 1 FROM ws_index w WHERE w.sub=p.sub AND w.phone=p.sid AND w.role='Admin')) ORDER BY id LIMIT ?3`, sub, adminOnly ? 1 : 0, limit).all()).results || [];
 async function qvmSend(env, origin, m, sub) {
   const now = Date.now(), cap = pcap(env), adminOnly = qvmAdminOnly(m);
   const claim = await sq(env, 'INSERT INTO qv_pushed(id,sub,at,ok,tries,rk) VALUES(?1,?2,?3,0,1,?4) ON CONFLICT(id,sub) DO UPDATE SET at=excluded.at,tries=qv_pushed.tries+1 WHERE qv_pushed.ok=0 AND qv_pushed.tries<5 AND qv_pushed.at<?5', m.id, sub, now, rnd(24), now - 60000).run();
@@ -2881,7 +2889,9 @@ async function qvmSend(env, origin, m, sub) {
   const sender = str(m.sender, 40) || 'QVMPXT';
   const what = str(m.labelBn, 60) || str(m.label, 60) || 'বার্তা';
   const pl = { t: cutB(`${sender} আপনাকে ${what} পাঠিয়েছে ${str(m.emoji, 8) || '👑'}`, 220), b: cutB(`${str(m.title, 120)}\n${String(m.body || '')}`, 1700), i: origin + '/icon-192.png', k: 'qv', at: +m.at || now, s: sub, sid: '', g: 'qv-' + m.id, u: !!m.urgent || adminOnly, qv: m.id, qr: rk };
-  const first = rows.slice(0, cap), sent = await pushSend(env, first, pl);
+  const first = rows.slice(0, cap); pushOne.st = 0;
+  const sent = await pushSend(env, first, pl);
+  if (sent) await sq(env, 'DELETE FROM qv_diag WHERE sub=?', sub).run(); else await sq(env, 'INSERT OR REPLACE INTO qv_diag(sub,at,status) VALUES(?,?,?)', sub, now, +pushOne.st || 0).run();
   let queued = 0;
   if (rows.length > cap && !adminOnly) { await sq(env, "INSERT INTO push_q(sub,who,sid,pl,cur,at) VALUES(?,'s','*',?,?,?)", sub, JSON.stringify(pl), first[first.length - 1].id, now).run(); queued = rows.length - cap; }
   if (sent || queued) await sq(env, 'UPDATE qv_pushed SET ok=1 WHERE id=? AND sub=?', m.id, sub).run();
@@ -2889,7 +2899,7 @@ async function qvmSend(env, origin, m, sub) {
 }
 /* delivers what is still waiting, a few institutions per pass (keeps one request inside the free-plan limits) */
 async function qvmDeliver(rawEnv, origin, messages) {
-  const fresh = (messages || []).filter((m) => m && /^[\w-]{1,60}$/.test(String(m.id)) && Date.now() - (+m.at || 0) < QVM_FRESH).sort((a, b) => a.at - b.at).slice(-10);
+  const fresh = (messages || []).filter((m) => m && /^[\w-]{1,60}$/.test(String(m.id)) && Date.now() - (+m.at || 0) < (String(m.target || '*') === '*' ? QVM_FRESH_ALL : QVM_FRESH)).sort((a, b) => a.at - b.at).slice(-10).reverse();
   if (!fresh.length) return [];
   const env = await qvmReady(rawEnv); if (!env || !pushOn(env)) return [];
   const out = []; let room = QVM_SUBS, used = 0;
@@ -2898,7 +2908,7 @@ async function qvmDeliver(rawEnv, origin, messages) {
     const target = String(m.target || '*').toLowerCase(), adminOnly = qvmAdminOnly(m);
     if (target !== '*' && !SUBRX.test(target)) continue;
     /* only institutions that have an allowed device and have not received this message yet: one query when there is nothing to do */
-    const subs = ((await sq(env, "SELECT DISTINCT p.sub AS sub FROM push_subs p LEFT JOIN qv_pushed q ON q.id=?1 AND q.sub=p.sub WHERE p.who='s' AND (?5='*' OR p.sub=?5) AND (q.id IS NULL OR (q.ok=0 AND q.tries<5 AND q.at<?2)) AND (?3=0 OR EXISTS(SELECT 1 FROM ws_index w WHERE w.sub=p.sub AND w.phone=p.sid AND w.role='Admin')) LIMIT ?4", m.id, Date.now() - 60000, adminOnly ? 1 : 0, room, target).all()).results || []).map((r) => r.sub);
+    const subs = ((await sq(env, `SELECT DISTINCT p.sub AS sub FROM ${QVM_STAFF} p LEFT JOIN qv_pushed q ON q.id=?1 AND q.sub=p.sub WHERE (?5='*' OR p.sub=?5) AND (q.id IS NULL OR (q.ok=0 AND q.tries<5 AND q.at<?2)) AND (?3=0 OR EXISTS(SELECT 1 FROM ws_index w WHERE w.sub=p.sub AND w.phone=p.sid AND w.role='Admin')) AND NOT EXISTS(SELECT 1 FROM qv_acked a WHERE a.k='r:'||?1 AND a.dev=p.sub) LIMIT ?4`, m.id, Date.now() - 60000, adminOnly ? 1 : 0, room, target).all()).results || []).map((r) => r.sub);
     for (const sub of subs) {
       if (room <= 0 || used >= pcap(env)) break;
       const o = qvOrderOf(sub); if (o && o.status === 'kicked') continue;
@@ -2937,6 +2947,13 @@ async function qvmBox(env, sub, current) {
   for (const r of rows) { try { const m = JSON.parse(r.data); all.set(m.id, m); } catch {} }
   for (const m of current || []) if (m.target === '*' || String(m.target).toLowerCase() === sub) all.set(m.id, m);
   return [...all.values()].sort((x, y) => y.at - x.at).slice(0, 100);
+}
+async function qvmWhy(env, sub) {
+  const one = async (q) => ((await sq(env, q, sub).first()) || {}).n || 0;
+  return { accounts: await one('SELECT COUNT(*) AS n FROM ws_index WHERE sub=?'), vapid: pushOn(env),
+    staff: (await qvmDevices(env, sub, false, 50)).length, admins: (await qvmDevices(env, sub, true, 50)).length,
+    others: await one("SELECT COUNT(*) AS n FROM push_subs WHERE sub=? AND who<>'s'"),
+    last: await sq(env, 'SELECT at,status FROM qv_diag WHERE sub=?', sub).first() };
 }
 /* administrators also get every letter for their institution by email, once */
 const qvmContacts = async (env, sub) => (await sq(env, "SELECT phone,mail FROM ws_index WHERE sub=?1 AND role='Admin' LIMIT 3", sub).all()).results || [];
@@ -2985,8 +3002,8 @@ async function qvmPushNow(req, env, ctx, url) {
   let b; try { b = JSON.parse(raw); } catch { return qvmJson({ error: 'invalid json' }, 400); }
   const e = await qvmReady(env); if (!e) return qvmJson({ error: 'no database' }, 503);
   if (b && b.dry) {
-    const t = String(b.target || '*').toLowerCase(), r = await sq(e, "SELECT COUNT(*) AS devices, COUNT(DISTINCT sub) AS institutions FROM push_subs WHERE who='s' AND (?1='*' OR sub=?1)", t).first();
-    const box = t !== '*' && SUBRX.test(t) ? { contacts: await qvmContacts(e, t), mailReady: qvmMailReady(e) } : null;
+    const t = String(b.target || '*').toLowerCase(), r = await sq(e, `SELECT COUNT(*) AS devices, COUNT(DISTINCT sub) AS institutions FROM ${QVM_STAFF} p WHERE (?1='*' OR sub=?1)`, t).first();
+    const box = t !== '*' && SUBRX.test(t) ? { contacts: await qvmContacts(e, t), mailReady: qvmMailReady(e), diag: await qvmWhy(e, t) } : null;
     return qvmJson({ ok: true, on: pushOn(e), devices: (r && r.devices) || 0, institutions: (r && r.institutions) || 0, box });
   }
   const m = b && b.message, sub = String((m && m.target) || '').toLowerCase();
@@ -2997,7 +3014,7 @@ async function qvmPushNow(req, env, ctx, url) {
   let box = null;
   if (stored && sub !== '*' && SUBRX.test(sub)) {
     const contacts = await qvmContacts(e, sub), mail = await qvmMail(e, url.origin, m, contacts).catch((x) => { console.error('[ClasSphera] QVMPXT mail failed: ' + (x && x.message)); return 0; });
-    box = { pushDevices: (await qvmDevices(e, sub, qvmAdminOnly(m), 50)).length, contacts, mail, mailReady: qvmMailReady(e) };
+    box = { pushDevices: (await qvmDevices(e, sub, qvmAdminOnly(m), 50)).length, contacts, mail, mailReady: qvmMailReady(e), diag: await qvmWhy(e, sub) };
   }
   return qvmJson({ ok: true, on: pushOn(e), results, stored, box });
 }
@@ -3058,6 +3075,7 @@ if(navigator.serviceWorker)navigator.serviceWorker.addEventListener("message",fu
 setInterval(function(){if(tk()!==last){list=[];crown();load()}},3000);
 setInterval(function(){if(!document.hidden)load()},45000);
 document.addEventListener("visibilitychange",function(){if(!document.hidden)load()});
+document.addEventListener("click",function(){try{if(!window.Notification||Notification.permission!=="default"||localStorage.getItem("cs_push_off")==="1")return;var signed=tk()||(typeof G!=="undefined"&&G.token&&G.d&&typeof S!=="undefined"&&S.view==="guard");if(!signed)return;var d=new Date().toDateString();if(localStorage.getItem("qv_asked")===d)return;localStorage.setItem("qv_asked",d);var r=Notification.requestPermission();if(r&&r.then)r.then(function(v){if(v==="granted"){var c=document.getElementById("cs-pn");if(c)c.remove()}}).catch(function(){})}catch(e){}},true);
 if(want&&wk){byKey(want,wk);try{history.replaceState(history.state,"",location.pathname+location.hash)}catch(e){}}
 load()}catch(e){}})();`;
 
