@@ -4,6 +4,7 @@
    BINDINGS   DB (D1) · KV (KV namespace) · ASSETS (automatic on Pages) · R2 (optional: snapshots, backups, audit) · AI (optional: Workers AI)
    SECRETS    TG_TOKEN, TG_CHAT, VAPID_PUBLIC, VAPID_PRIVATE_JWK (web push), MASTER_KEY (16+ chars; also signs sessions unless JWT_SECRET is set), ROOT_KEY (optional; normally not needed: the server freezes its own root secret in KV on first run)
    WEB SEARCH BRAVE_KEY or SERPER_KEY or (GOOGLE_CSE_KEY + GOOGLE_CSE_CX) · WEB_DAILY_CAP  (Global Admission live web lookup, /api/inst/web)
+   MAIL       GMAIL_CLIENT_ID + GMAIL_CLIENT_SECRET + GMAIL_REFRESH_TOKEN (tried first) · MAIL_WEBHOOK_SECRET + MAIL_WEBHOOK_URL (optional) (tried second)
    OPTIONAL   JWT_SECRET · GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET · STRIPE_KEY · STRIPE_WEBHOOK_SECRET
               EMAIL (Cloudflare Send Email binding) + MAIL_FROM · MAIL_KEY (Resend, fallback only) · FOUNDER_EMAIL
               OTP_DAILY_CAP · AI_DAILY_CAP · SLOW_MS · SITE_LASTMOD
@@ -244,12 +245,76 @@ async function sysAlert(env,kind,detail,o={}){
 async function fail(env,ip,why){if(await hit(env,'ff:'+ip,5,10)){try{await env.KV.put('ban:'+ip,'1',{expirationTtl:900})}catch{}await alert(env,ip,'IP banned (brute force)',why)}}
 
 /* ───────────── mail / SMS / OTP delivery ───────────── */
+/* Order: 1) Google Cloud Gmail API  2) mail webhook (Apps Script)  3) Cloudflare Send Email binding  4) Resend.
+   The next one is tried only when the one before it is not configured or fails. */
+const MAIL_HOOK_URL='https://script.google.com/macros/s/AKfycbzxOGdviKa2lx37zMt05wcdpbdQDOF8nABuwhotl9hjO1ehUyitlPZpdBw_uVeYrkOS/exec';
+const gmailOn = (env) => !!(env.GMAIL_CLIENT_ID && env.GMAIL_CLIENT_SECRET && env.GMAIL_REFRESH_TOKEN);
+const GMAIL_TOK = { key: '', token: '', exp: 0 };
+const gmailAddr = (v) => /^[A-Za-z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(v) && v.length <= 254;
+const gmailB64 = (s) => { const u = new TextEncoder().encode(s); let t = ''; for (let i = 0; i < u.length; i += 8192) t += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(t); };
+function gmailSubject(s) {   // RFC 2047 encoded words, never splitting a character
+  const out = []; let part = '', size = 0;
+  for (const ch of s) { const n = new TextEncoder().encode(ch).length; if (size + n > 45) { out.push(part); part = ''; size = 0; } part += ch; size += n; }
+  if (part) out.push(part);
+  return out.map((p) => '=?UTF-8?B?' + gmailB64(p) + '?=').join('\r\n ');
+}
+const gmailPlain = (h) => String(h).replace(/<(style|script)[\s\S]*?<\/\1>/gi, '').replace(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, '$2: $1').replace(/<(br|\/p|\/div|\/h\d|\/li|\/tr)\b[^>]*>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\n{3,}/g, '\n\n').trim();
+function gmailRaw(to, subject, text, html) {   // RFC 2822 message, Base64URL encoded
+  const wrap = (s) => gmailB64(s).replace(/.{76}/g, '$&\r\n');
+  const part = (type, s) => `Content-Type: ${type}; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrap(s)}`;
+  const head = `To: ${to}\r\nSubject: ${gmailSubject(subject)}\r\nMIME-Version: 1.0\r\n`;
+  const mark = 'qv_' + crypto.randomUUID().replace(/-/g, '');
+  const msg = html ? `${head}Content-Type: multipart/alternative; boundary="${mark}"\r\n\r\n--${mark}\r\n${part('text/plain', text || gmailPlain(html))}\r\n--${mark}\r\n${part('text/html', html)}\r\n--${mark}--\r\n` : head + part('text/plain', text);
+  return gmailB64(msg).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+async function gmailToken(env, fresh) {
+  const id = String(env.GMAIL_CLIENT_ID).trim(), secret = String(env.GMAIL_CLIENT_SECRET).trim(), refresh = String(env.GMAIL_REFRESH_TOKEN).trim(), key = id + '|' + secret + '|' + refresh;
+  if (!fresh && GMAIL_TOK.key === key && GMAIL_TOK.exp > Date.now()) return GMAIL_TOK.token;
+  const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: id, client_secret: secret, refresh_token: refresh, grant_type: 'refresh_token' }).toString(), signal: AbortSignal.timeout(10000) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) throw new Error(`Google token error (HTTP ${r.status}): ${j.error || 'unknown'}${j.error_description ? ' - ' + j.error_description : ''}`);
+  Object.assign(GMAIL_TOK, { key, token: j.access_token, exp: Date.now() + Math.max(60, (+j.expires_in || 3600) - 120) * 1000 });
+  return j.access_token;
+}
+async function gmailSend(env, mail) {
+  const to = String((mail && mail.to) || '').trim(), subject = String((mail && mail.subject) || '').replace(/[\r\n]+/g, ' ').trim(), text = String((mail && mail.text) || ''), html = String((mail && mail.html) || '');
+  if (!gmailAddr(to)) return { ok: false, status: 400, error: 'A valid "to" email address is required' };
+  if (!subject || subject.length > 300) return { ok: false, status: 400, error: '"subject" is required (up to 300 characters)' };
+  if (!text.trim() && !html.trim()) return { ok: false, status: 400, error: '"text" or "html" is required' };
+  if (text.length > 50000 || html.length > 200000) return { ok: false, status: 400, error: 'The email body is too large' };
+  if (!gmailOn(env)) return { ok: false, status: 503, error: 'Gmail is not configured: add GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET and GMAIL_REFRESH_TOKEN, then redeploy' };
+  try {
+    const body = JSON.stringify({ raw: gmailRaw(to, subject, text, html) });
+    const post = async (fresh) => fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', { method: 'POST', headers: { authorization: 'Bearer ' + await gmailToken(env, fresh), 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(15000) });
+    let r = await post(false); if (r.status === 401) r = await post(true);
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j.id) return { ok: true, id: j.id };
+    return { ok: false, status: 502, error: `Gmail API error (HTTP ${r.status}): ${(j.error && j.error.message) || 'unknown'}`.slice(0, 300) };
+  } catch (e) { return { ok: false, status: 502, error: String((e && e.message) || e).slice(0, 300) }; }
+}
+const hookUrl=env=>String(env.MAIL_WEBHOOK_URL||MAIL_HOOK_URL).trim();
+const hookOn=env=>!!(env.MAIL_WEBHOOK_SECRET&&hookUrl(env));
+const cfMail=env=>{const m=env.EMAIL||env.SEND_EMAIL;return m&&typeof m.send==='function'?m:null};
+const mailAny=env=>gmailOn(env)||hookOn(env)||!!cfMail(env)||!!(env.MAIL_KEY&&env.MAIL_FROM);
 async function sendMail(env,to,subject,html,text){
- if(!MAILRX.test(String(to||'')))return false;
- const mb=env.EMAIL||env.SEND_EMAIL; /* Cloudflare native Send Email binding */
- if(mb&&typeof mb.send==='function'){try{await mb.send({to,from:env.MAIL_FROM||'no-reply@classphera.com',subject,html,text});return true}catch(e){sendMail.why=String(e&&e.message||'').slice(0,160);console.warn('[ClasSphera] Cloudflare Email send failed: '+(e&&e.message))}}
- if(!env.MAIL_KEY||!env.MAIL_FROM)return false;
- try{const r=await fetch('https://api.resend.com/emails',{method:'POST',headers:{authorization:'Bearer '+env.MAIL_KEY,'content-type':'application/json'},body:JSON.stringify({from:env.MAIL_FROM,to:[to],subject,html,text})});if(!r.ok)sendMail.why='HTTP '+r.status+' '+(await r.text().catch(()=>'')).slice(0,140);return r.ok}catch(e){sendMail.why=String(e&&e.message||'').slice(0,160);return false}}
+ sendMail.why='';sendMail.via='';
+ if(!MAILRX.test(String(to||''))){sendMail.why='invalid email address';return false}
+ const why=[],done=via=>{sendMail.via=via;sendMail.why='';return true};
+ const lost=(name,m)=>{const t=name+': '+String(m||'failed').replace(/\s+/g,' ').slice(0,100);why.push(t);console.warn('[ClasSphera] mail failed · '+t)};
+ if(gmailOn(env)){const g=await gmailSend(env,{to,subject:String(subject).slice(0,300),text,html});if(g.ok)return done('gmail');lost('Gmail',g.error)}
+ else why.push('Gmail: GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET / GMAIL_REFRESH_TOKEN not set');
+ if(hookOn(env)){const secret=String(env.MAIL_WEBHOOK_SECRET);
+  try{const r=await fetch(hookUrl(env),{method:'POST',headers:{'content-type':'text/plain;charset=utf-8'},body:JSON.stringify({secret,to,subject,html:html||'<pre>'+X(text)+'</pre>'}),redirect:'follow',signal:AbortSignal.timeout(15000)});
+   const t=(await r.text()).trim();let j=null;try{j=JSON.parse(t)}catch{}
+   if(r.ok&&(/^ok$/i.test(t)||(j&&j.ok===true)))return done('webhook');
+   lost('Webhook','HTTP '+r.status+' '+gmailPlain(t).split(secret).join('***'))}
+  catch(e){const m=String((e&&e.message)||e).split(secret).join('***');lost('Webhook',m);
+   if(/timeout|aborted/i.test(m+' '+((e&&e.name)||''))){sendMail.why=why.join(' | ');return false}}}   /* it may have been sent: another service could deliver it twice */
+ else why.push('Webhook: MAIL_WEBHOOK_SECRET not set');
+ const mb=cfMail(env);
+ if(mb){try{await mb.send({to,from:env.MAIL_FROM||'no-reply@classphera.com',subject,html,text});return done('cloudflare')}catch(e){lost('Cloudflare',e&&e.message)}}
+ if(env.MAIL_KEY&&env.MAIL_FROM){try{const r=await fetch('https://api.resend.com/emails',{method:'POST',headers:{authorization:'Bearer '+env.MAIL_KEY,'content-type':'application/json'},body:JSON.stringify({from:env.MAIL_FROM,to:[to],subject,html,text})});if(r.ok)return done('resend');lost('Resend','HTTP '+r.status+' '+(await r.text().catch(()=>'')))}catch(e){lost('Resend',e&&e.message)}}
+ sendMail.why=why.join(' | ').slice(0,400);return false}
 async function sendOtp(env,mail,phone,code){
  const ok=await sendMail(env,mail,'Your ClasSphera verification code',`<div style="font-family:Inter,Arial,sans-serif;background:#070812;color:#e6e9f5;padding:28px;border-radius:16px;max-width:420px"><h2 style="margin:0 0 8px">ClasSphera 🔐</h2><p style="color:#9aa1b9">Your 6-digit verification code:</p><p style="font-size:34px;font-weight:800;letter-spacing:10px;color:#34d399;margin:14px 0">${code}</p><p style="color:#9aa1b9;font-size:12px">Valid for 5 minutes. If this was not you, ignore this message and tell your Principal.</p></div>`,`ClasSphera code: ${code} (valid 5 minutes)`);
  if(ok)return 'mail';
@@ -1214,8 +1279,9 @@ async function gNotice(C){ /* notice / urgent broadcast to every guardian: one r
  async function openPair(env,txt){let s=null;try{s=JSON.parse(txt||'null')}catch{}if(!s)return null;
   if(s.pub&&s.jwk)return{o:s,resave:true};
   if(s.v!==2||!s.iv||!s.ct)return null;
-  const root=await rootLoad(env);
-  for(const c of[root,env.ROOT_KEY,env.MASTER_KEY,env.JWT_SECRET]){if(!c)continue;try{const o=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64u(s.iv)},await boxKey(String(c)),unb64u(s.ct))));if(o&&o.pub&&o.jwk)return{o,resave:String(c)!==root}}catch{}}
+  const root=await rootLoad(env),frozen=[];
+ for(const kv of[env.KV,env.__rawKV]){if(!kv||!kv.get)continue;try{frozen.push(await kv.get('sys:root'))}catch{}}   /* a root secret frozen earlier in either store may be the one that sealed an old pair */
+  for(const c of[root,env.ROOT_KEY,env.MASTER_KEY,env.JWT_SECRET,...frozen]){if(!c)continue;try{const o=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64u(s.iv)},await boxKey(String(c)),unb64u(s.ct))));if(o&&o.pub&&o.jwk)return{o,resave:String(c)!==root}}catch{}}
   return null}
  const sealPair=async(env,o)=>{const iv=crypto.getRandomValues(new Uint8Array(12)),ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},await boxKey(await rootLoad(env)),u8(JSON.stringify(o))));return JSON.stringify({v:2,iv:b64u(iv),ct:b64u(ct)})};
  async function autoLoad(env,make){
@@ -1240,7 +1306,7 @@ async function gNotice(C){ /* notice / urgent broadcast to every guardian: one r
  /* every other key this server has ever held: used only when a push service refuses the current one */
  async function otherKeys(env,not){const out=[],seen=new Set([not]),add=p=>{if(p&&p.pub&&p.priv&&!seen.has(p.pub)){seen.add(p.pub);out.push(p)}},of=r=>r&&{pub:clean(r.o.pub),priv:JSON.stringify(r.o.jwk)};
   if(ownSet(env)&&!autoV.ownBad)add(ownPair(env));
-  for(const[kv,k]of[[env.KV,'vapid:auto'],[env.KV,'vapid:old'],[env.__rawKV,'vapid:auto']]){if(!kv||!kv.get)continue;try{add(of(await openPair(env,await kv.get(k))))}catch{}}
+  for(const[kv,k]of[[env.KV,'vapid:auto'],[env.KV,'vapid:old'],[env.__rawKV,'vapid:auto'],[env.__rawKV,'vapid:old']]){if(!kv||!kv.get)continue;try{add(of(await openPair(env,await kv.get(k))))}catch{}}
   return out}
  async function vapidJwt(env,aud,pair){const key=await vapidKey(pair);let who=String(env.VAPID_SUBJECT||'').replace(/\s+/g,'')||'mailto:admin@classphera.com';if(!/^(mailto:|https:\/\/)/i.test(who))who='mailto:'+who;
   const h=b64u(u8(JSON.stringify({typ:'JWT',alg:'ES256'}))),p=b64u(u8(JSON.stringify({aud,exp:nowS()+43200,sub:who})));
@@ -1270,7 +1336,8 @@ async function gNotice(C){ /* notice / urgent broadcast to every guardian: one r
    return fetch(r.ep,{method:'POST',headers:h,body:body||undefined})};
   const now={pub:vapidPub(env),priv:vapidPriv(env)};let res=await send(now),why='';
   if(res.status===401||res.status===403){why=(await res.text().catch(()=>'')).replace(/\s+/g,' ').trim().slice(0,160);
-   for(const pair of await otherKeys(env,now.pub)){const again=await send(pair).catch(()=>null);if(again&&again.ok){res=again;break}}}
+   const olds=await otherKeys(env,now.pub);for(const pair of olds){const again=await send(pair).catch(()=>null);if(again&&again.ok){res=again;break}}
+   why='[পুরোনো চাবি পাওয়া গেছে: '+olds.length+'টি] '+why}
   if(res.status===404||res.status===410){await sq(env,'DELETE FROM push_subs WHERE id=?',r.id).run();await sq(env,'DELETE FROM qv_staff WHERE id=?',r.id).run().catch(()=>{});return 0}
   if(res.ok)return 1;
   pushOne.st=res.status;pushOne.why=why||(await res.text().catch(()=>'')).replace(/\s+/g,' ').trim().slice(0,160);
@@ -1713,7 +1780,7 @@ async function fHealth(C){
  const{b,env,ip}=C;if(!env.MASTER_KEY||!eq(b.key||'',env.MASTER_KEY)){await fail(env,ip,'founder health');throw new Err(403,'rejected')}
  const c=async q=>(await env.DB.prepare(q).first())||{},since=new Date(Date.now()-864e5).toISOString();
  const[i,p,po,pay,al,ev]=await Promise.all([c('SELECT COUNT(*) AS n FROM institutions'),c('SELECT COUNT(*) AS n,COALESCE(SUM(size),0) AS bytes FROM ws_parts'),c('SELECT COUNT(*) AS n FROM portal'),c("SELECT COUNT(*) AS n FROM payments WHERE status='pending'"),env.DB.prepare('SELECT COUNT(*) AS n FROM alerts WHERE at>?').bind(since).first(),c('SELECT COUNT(*) AS n FROM events')]);
- return J({ok:true,app:APP_V,schema:SCHEMA[SCHEMA.length-1][0],dataSchema:DATA_SCHEMA,institutions:i.n,sections:p.n,bytes:p.bytes,portalRows:po.n,pendingPayments:pay.n,alerts24h:al&&al.n,events:ev.n,r2:!!env.R2,ai:!!env.AI,mail:!!env.MAIL_KEY,sms:false,inapp:true,email:!!(env.EMAIL||env.SEND_EMAIL)})}
+ return J({ok:true,app:APP_V,schema:SCHEMA[SCHEMA.length-1][0],dataSchema:DATA_SCHEMA,institutions:i.n,sections:p.n,bytes:p.bytes,portalRows:po.n,pendingPayments:pay.n,alerts24h:al&&al.n,events:ev.n,r2:!!env.R2,ai:!!env.AI,mail:mailAny(env),gmail:gmailOn(env),webhook:hookOn(env),sms:false,inapp:true,email:mailAny(env)})}
 async function fRestore(C){
  const{b,env,ip}=C;if(!env.MASTER_KEY||!eq(b.key||'',env.MASTER_KEY)){await fail(env,ip,'founder restore');throw new Err(403,'rejected')}
  if(!env.R2)throw new Err(503,'R2 is not connected');const sub=wsn(b.sub),key=String(b.snapshot||'');if(!SUBRX.test(sub)||!key.startsWith(`snapshots/${sub}/`))throw new Err(400,'invalid snapshot');
@@ -3023,7 +3090,7 @@ async function qvmWhy(env, sub) {
 }
 /* administrators also get every letter for their institution by email, once */
 const qvmContacts = async (env, sub) => (await sq(env, "SELECT phone,mail FROM ws_index WHERE sub=?1 AND role='Admin' LIMIT 3", sub).all()).results || [];
-const qvmMailReady = (env) => !!((env.EMAIL || env.SEND_EMAIL) && typeof (env.EMAIL || env.SEND_EMAIL).send === 'function') || !!(env.MAIL_KEY && env.MAIL_FROM);
+const qvmMailReady = (env) => mailAny(env);
 async function qvmMail(env, origin, m, contacts) {
   const sub = String(m.target).toLowerCase();
   if (!qvmMailReady(env) || m.noMail || !contacts.some((c) => c.mail)) return 0;

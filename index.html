@@ -698,6 +698,16 @@ html body .cn-tile:hover .cn-ti .ico{transform:rotate(-8deg) scale(1.14)}
 .cn-tile:hover .cn-go{background:var(--a);border-color:transparent;color:#fff;transform:translate(2px,-2px)}
 html body .cn-tile b{margin-top:.7rem;font-size:.98rem;font-weight:800}
 html body .cn-tile small{font-size:.78rem}
+/* tile light: painted inside the card itself (corner light + icon halo), on the card's own layer, so phone GPUs cannot slice it */
+html body .cn-tile{--ix:43px;--iy:53px;background:radial-gradient(circle 42px at calc(100% - 16px) 16px,color-mix(in srgb,var(--b) 52%,transparent),transparent) no-repeat,radial-gradient(circle 62px at var(--ix) var(--iy),color-mix(in srgb,var(--a) 48%,transparent),color-mix(in srgb,var(--a) 22%,transparent) 55%,transparent) no-repeat,linear-gradient(150deg,color-mix(in srgb,var(--a) 24%,#0b0d1f),#0b0d1f 75%);isolation:isolate;transform:translateZ(0);-webkit-backface-visibility:hidden;backface-visibility:hidden}
+html[dir=rtl] body .cn-tile{--ix:calc(100% - 43px)}
+@media(min-width:720px){html body .cn-tile{--ix:55px;--iy:65px}html[dir=rtl] body .cn-tile{--ix:calc(100% - 55px)}}
+html body .cn-tile::after{content:none}
+html body .cn-tile .cn-ti{box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 4px 10px color-mix(in srgb,var(--a) 35%,transparent)}
+/* heading icon halo: a gradient that fades out completely inside its own box, so it can never show a hard edge */
+html body .cn-h{position:relative;isolation:isolate}
+html body .cn-h .cn-hi{position:relative;box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 3px 8px color-mix(in srgb,var(--a,#6366f1) 35%,transparent)}
+html body .cn-h .cn-hi::before{content:"";position:absolute;inset:-26px;top:-18px;bottom:-34px;z-index:-1;border-radius:50%;pointer-events:none;background:radial-gradient(closest-side,color-mix(in srgb,var(--a,#6366f1) 52%,transparent),color-mix(in srgb,var(--a,#6366f1) 30%,transparent) 55%,transparent)}
 @media(min-width:720px){
  html body .cn-tiles{gap:1.1rem;margin-top:1.8rem}
  html body .cn-tile{padding:1.5rem;min-height:178px}
