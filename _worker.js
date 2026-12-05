@@ -76,7 +76,7 @@ function d1kv(env){
    if(Math.random()<0.01)await db.prepare('DELETE FROM kvx WHERE exp>0 AND exp<?').bind(ns()).run().catch(()=>{})},
   async delete(k){await migrate(env);await db.prepare('DELETE FROM kvx WHERE k=?').bind(String(k)).run()},
   async incr(k,ttl){await migrate(env);const t=ns()+Math.max(60,ttl),r=await db.prepare("INSERT INTO kvx(k,v,exp) VALUES(?,'1',?) ON CONFLICT(k) DO UPDATE SET v=CAST(v AS INTEGER)+1 RETURNING v").bind(String(k),t).first();return +(r&&r.v)||1}}}
-const withKV=env=>env&&env.DB&&!env.__d1kv?{...env,KV:d1kv(env),__d1kv:true}:env;
+const withKV=env=>env&&env.DB&&!env.__d1kv?{...env,KV:d1kv(env),__d1kv:true,__rawKV:env.KV}:env;
 /* ── diagnostics: readable reasons instead of a bare "server error" ── */
 function needBindings(env){const m=[];
  if(!env||!env.DB||typeof env.DB.prepare!=='function')m.push('DB (D1 database)');
@@ -247,9 +247,9 @@ async function fail(env,ip,why){if(await hit(env,'ff:'+ip,5,10)){try{await env.K
 async function sendMail(env,to,subject,html,text){
  if(!MAILRX.test(String(to||'')))return false;
  const mb=env.EMAIL||env.SEND_EMAIL; /* Cloudflare native Send Email binding */
- if(mb&&typeof mb.send==='function'){try{await mb.send({to,from:env.MAIL_FROM||'no-reply@classphera.com',subject,html,text});return true}catch(e){console.warn('[ClasSphera] Cloudflare Email send failed: '+(e&&e.message))}}
+ if(mb&&typeof mb.send==='function'){try{await mb.send({to,from:env.MAIL_FROM||'no-reply@classphera.com',subject,html,text});return true}catch(e){sendMail.why=String(e&&e.message||'').slice(0,160);console.warn('[ClasSphera] Cloudflare Email send failed: '+(e&&e.message))}}
  if(!env.MAIL_KEY||!env.MAIL_FROM)return false;
- try{const r=await fetch('https://api.resend.com/emails',{method:'POST',headers:{authorization:'Bearer '+env.MAIL_KEY,'content-type':'application/json'},body:JSON.stringify({from:env.MAIL_FROM,to:[to],subject,html,text})});return r.ok}catch{return false}}
+ try{const r=await fetch('https://api.resend.com/emails',{method:'POST',headers:{authorization:'Bearer '+env.MAIL_KEY,'content-type':'application/json'},body:JSON.stringify({from:env.MAIL_FROM,to:[to],subject,html,text})});if(!r.ok)sendMail.why='HTTP '+r.status+' '+(await r.text().catch(()=>'')).slice(0,140);return r.ok}catch(e){sendMail.why=String(e&&e.message||'').slice(0,160);return false}}
 async function sendOtp(env,mail,phone,code){
  const ok=await sendMail(env,mail,'Your ClasSphera verification code',`<div style="font-family:Inter,Arial,sans-serif;background:#070812;color:#e6e9f5;padding:28px;border-radius:16px;max-width:420px"><h2 style="margin:0 0 8px">ClasSphera 🔐</h2><p style="color:#9aa1b9">Your 6-digit verification code:</p><p style="font-size:34px;font-weight:800;letter-spacing:10px;color:#34d399;margin:14px 0">${code}</p><p style="color:#9aa1b9;font-size:12px">Valid for 5 minutes. If this was not you, ignore this message and tell your Principal.</p></div>`,`ClasSphera code: ${code} (valid 5 minutes)`);
  if(ok)return 'mail';
@@ -1193,34 +1193,57 @@ async function gNotice(C){ /* notice / urgent broadcast to every guardian: one r
     VAPID_PRIVATE_JWK may hold a full JWK (JSON) or just the raw private key string from vapidkeys.com (43 characters); the JWK is then built from it and VAPID_PUBLIC. */
  const PUSHHOST=/^https:\/\/([a-z0-9-]+\.)*(googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com|push\.apple\.com)\//i;
  /* nothing to set up: when the owner has not added VAPID secrets, the server makes its own key pair once, keeps it in KV and uses it for every institution */
- const autoV={pub:'',jwk:'',p:null};
- /* the owner's secrets count only as a complete pair: if just one of the two is left (or is blank), the automatic pair is used, so the two halves can never be mixed */
- const ownV=env=>!!(String(env.VAPID_PUBLIC||'').trim()&&String(env.VAPID_PRIVATE_JWK||env.VAPID_PRIVATE||'').trim());
- const vapidPriv=env=>String(ownV(env)?env.VAPID_PRIVATE_JWK||env.VAPID_PRIVATE:autoV.jwk||'').trim(),vapidPub=env=>String(ownV(env)?env.VAPID_PUBLIC:autoV.pub||'').replace(/\s+/g,'').replace(/^"|"$/g,'');
- async function vapidEnsure(env){
-  if(ownV(env)||autoV.pub)return;
-  if(!autoV.p)autoV.p=(async()=>{try{
-   /* the private key is stored encrypted (AES-GCM, key derived from MASTER_KEY/JWT_SECRET): someone who can only read the KV namespace learns nothing from it */
-   const bk=await crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',u8('vapid-box|'+await rootLoad(env))),'AES-GCM',false,['encrypt','decrypt']);
-   let o=null,plain=false;
-   try{const s=JSON.parse(await env.KV.get('vapid:auto')||'null');
-    if(s&&s.v===2&&s.iv&&s.ct){const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64u(s.iv)},bk,unb64u(s.ct));o=JSON.parse(new TextDecoder().decode(pt))}
-    else if(s&&s.pub&&s.jwk){o=s;plain=true}}catch{o=null}   /* a key that cannot be decrypted (MASTER_KEY changed) is replaced by a new pair */
-   const save=async x=>{const iv=crypto.getRandomValues(new Uint8Array(12)),ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},bk,u8(JSON.stringify(x))));await env.KV.put('vapid:auto',JSON.stringify({v:2,iv:b64u(iv),ct:b64u(ct)}))};
-   if(!o||!o.pub||!o.jwk){
-    const kp=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']),jwk=await crypto.subtle.exportKey('jwk',kp.privateKey),raw=new Uint8Array(await crypto.subtle.exportKey('raw',kp.publicKey));
-    o={pub:b64u(raw),jwk:{kty:'EC',crv:'P-256',x:jwk.x,y:jwk.y,d:jwk.d}};await save(o)}
-   else if(plain){try{await save(o)}catch{}}   /* older plain copy: re-save it encrypted */
-   autoV.pub=o.pub;autoV.jwk=JSON.stringify(o.jwk)}catch(e){console.error('automatic push keys failed:',e&&e.message);autoV.p=null}})();
-  await autoV.p}
- let vapidMemo=null;
- async function vapidKey(env){const raw=vapidPriv(env),pub=vapidPub(env),sg=raw+'|'+pub;if(vapidMemo&&vapidMemo.sg===sg)return vapidMemo.key;
-  let jwk;if(raw[0]==='{')jwk=JSON.parse(raw);else jwk={kty:'EC',crv:'P-256',d:raw.replace(/\s+/g,'').replace(/^"|"$/g,'')};
+ const autoV={pub:'',jwk:'',p:null,at:0,ownSg:'',ownBad:false};
+ /* the owner's secrets count only as a complete AND matching pair: if one of the two is left, blank, or they belong to different pairs, the automatic pair is used */
+ const ownSet=env=>!!(String(env.VAPID_PUBLIC||'').trim()&&String(env.VAPID_PRIVATE_JWK||env.VAPID_PRIVATE||'').trim());
+ const ownV=env=>ownSet(env)&&!autoV.ownBad;
+ const clean=v=>String(v||'').replace(/\s+/g,'').replace(/^"|"$/g,''),ownPair=env=>({pub:clean(env.VAPID_PUBLIC),priv:String(env.VAPID_PRIVATE_JWK||env.VAPID_PRIVATE||'').trim()});
+ const vapidPriv=env=>ownV(env)?ownPair(env).priv:String(autoV.jwk||'').trim(),vapidPub=env=>ownV(env)?ownPair(env).pub:clean(autoV.pub);
+ const VKEYS=new Map();
+ async function vapidKey(pair){const raw=pair.priv,pub=pair.pub,sg=raw+'|'+pub;let key=VKEYS.get(sg);if(key)return key;
+  let jwk;if(raw[0]==='{')jwk=JSON.parse(raw);else jwk={kty:'EC',crv:'P-256',d:clean(raw)};
   if(!jwk.x||!jwk.y){const p=unb64u(pub);if(p.length!==65||p[0]!==4)throw new Error('VAPID_PUBLIC must be the 65-byte uncompressed public key');jwk.x=b64u(p.slice(1,33));jwk.y=b64u(p.slice(33))}
   jwk={kty:'EC',crv:'P-256',x:jwk.x,y:jwk.y,d:jwk.d};
-  const key=await crypto.subtle.importKey('jwk',jwk,{name:'ECDSA',namedCurve:'P-256'},false,['sign']);vapidMemo={sg,key};return key}
- async function vapidJwt(env,aud){const key=await vapidKey(env);
-  const h=b64u(u8(JSON.stringify({typ:'JWT',alg:'ES256'}))),p=b64u(u8(JSON.stringify({aud,exp:nowS()+43200,sub:env.VAPID_SUBJECT||'mailto:admin@classphera.com'})));
+  key=await crypto.subtle.importKey('jwk',jwk,{name:'ECDSA',namedCurve:'P-256'},false,['sign']);if(VKEYS.size>8)VKEYS.clear();VKEYS.set(sg,key);return key}
+ async function ownCheck(env){const p=ownPair(env),sg=p.priv+'|'+p.pub;if(autoV.ownSg===sg)return;let good=false;
+  try{const probe=u8('vapid-check'),sig=await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},await vapidKey(p),probe);
+   good=await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},await crypto.subtle.importKey('raw',unb64u(p.pub),{name:'ECDSA',namedCurve:'P-256'},false,['verify']),sig,probe)}catch{good=false}
+  autoV.ownSg=sg;autoV.ownBad=!good;if(!good)console.error('VAPID_PUBLIC and the private key do not belong together; the automatic push key is used instead')}
+ /* the stored pair is AES-GCM encrypted with a key derived from the root secret: someone who can only read the store learns nothing from it */
+ const boxKey=async s=>crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',u8('vapid-box|'+s)),'AES-GCM',false,['encrypt','decrypt']);
+ async function openPair(env,txt){let s=null;try{s=JSON.parse(txt||'null')}catch{}if(!s)return null;
+  if(s.pub&&s.jwk)return{o:s,resave:true};
+  if(s.v!==2||!s.iv||!s.ct)return null;
+  const root=await rootLoad(env);
+  for(const c of[root,env.ROOT_KEY,env.MASTER_KEY,env.JWT_SECRET]){if(!c)continue;try{const o=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64u(s.iv)},await boxKey(String(c)),unb64u(s.ct))));if(o&&o.pub&&o.jwk)return{o,resave:String(c)!==root}}catch{}}
+  return null}
+ const sealPair=async(env,o)=>{const iv=crypto.getRandomValues(new Uint8Array(12)),ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},await boxKey(await rootLoad(env)),u8(JSON.stringify(o))));return JSON.stringify({v:2,iv:b64u(iv),ct:b64u(ct)})};
+ async function autoLoad(env,make){
+  const txt=await env.KV.get('vapid:auto');   /* a read error is thrown on: it must never be mistaken for "no key yet" */
+  let r=await openPair(env,txt);
+  if(!r){
+   if(txt){await rootLoad(env);if(!ROOTV)throw new Error('stored push key cannot be opened right now')}   /* never replace a key because storage had a bad moment */
+   if(!make)return;
+   const kp=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']),jwk=await crypto.subtle.exportKey('jwk',kp.privateKey),raw=new Uint8Array(await crypto.subtle.exportKey('raw',kp.publicKey));
+   const o={pub:b64u(raw),jwk:{kty:'EC',crv:'P-256',x:jwk.x,y:jwk.y,d:jwk.d}},box=await sealPair(env,o);
+   if(txt){await env.KV.put('vapid:old',txt);await env.KV.put('vapid:auto',box)}
+   else if(env.__d1kv){await env.KV.get('vapid:auto');await env.DB.prepare('INSERT OR IGNORE INTO kvx(k,v,exp) VALUES(?,?,0)').bind('vapid:auto',box).run()}   /* two instances starting together keep one key */
+   else await env.KV.put('vapid:auto',box);
+   r=await openPair(env,await env.KV.get('vapid:auto'))||{o}}
+  else if(r.resave){try{await env.KV.put('vapid:auto',await sealPair(env,r.o))}catch{}}
+  autoV.pub=r.o.pub;autoV.jwk=JSON.stringify(r.o.jwk);autoV.at=Date.now()}
+ async function vapidEnsure(env){
+  if(ownSet(env))await ownCheck(env);
+  if(autoV.pub?Date.now()-autoV.at<3e5:ownV(env)&&autoV.at&&Date.now()-autoV.at<3e5)return;
+  if(!autoV.p)autoV.p=autoLoad(env,!ownV(env)).then(()=>{if(!autoV.pub)autoV.at=Date.now()}).catch(e=>{console.error('automatic push keys failed:',e&&e.message)}).finally(()=>{autoV.p=null});
+  await autoV.p}
+ /* every other key this server has ever held: used only when a push service refuses the current one */
+ async function otherKeys(env,not){const out=[],seen=new Set([not]),add=p=>{if(p&&p.pub&&p.priv&&!seen.has(p.pub)){seen.add(p.pub);out.push(p)}},of=r=>r&&{pub:clean(r.o.pub),priv:JSON.stringify(r.o.jwk)};
+  if(ownSet(env)&&!autoV.ownBad)add(ownPair(env));
+  for(const[kv,k]of[[env.KV,'vapid:auto'],[env.KV,'vapid:old'],[env.__rawKV,'vapid:auto']]){if(!kv||!kv.get)continue;try{add(of(await openPair(env,await kv.get(k))))}catch{}}
+  return out}
+ async function vapidJwt(env,aud,pair){const key=await vapidKey(pair);let who=String(env.VAPID_SUBJECT||'').replace(/\s+/g,'')||'mailto:admin@classphera.com';if(!/^(mailto:|https:\/\/)/i.test(who))who='mailto:'+who;
+  const h=b64u(u8(JSON.stringify({typ:'JWT',alg:'ES256'}))),p=b64u(u8(JSON.stringify({aud,exp:nowS()+43200,sub:who})));
   return h+'.'+p+'.'+b64u(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},key,u8(h+'.'+p)))}
  const pushOn=env=>!!(vapidPub(env)&&vapidPriv(env)),pcap=env=>Math.max(5,Math.min(+env.PUSH_BATCH||30,900)); /* devices pushed per request (the free plan allows ~50 outgoing calls; raise PUSH_BATCH on a paid plan) */
  const cutB=(t,n)=>{t=String(t==null?'':t);if(u8(t).length<=n)return t;let a=0,z=t.length;while(a<z){const m=(a+z+1)>>1;if(u8(t.slice(0,m)).length<=n-3)a=m;else z=m-1}return t.slice(0,a)+'…'};
@@ -1240,12 +1263,21 @@ async function gNotice(C){ /* notice / urgent broadcast to every guardian: one r
   return cat(salt,new Uint8Array([0,0,16,0,65]),asPub,ct)}
  async function pushOne(env,r,pl,jw){
   if(!PUSHHOST.test(r.ep)){await sq(env,'DELETE FROM push_subs WHERE id=?',r.id).run();return 0}
-  const aud=new URL(r.ep).origin,jwt=await(jw[aud]||(jw[aud]=vapidJwt(env,aud))),h={TTL:'2419200',Urgency:'high',Authorization:'vapid t='+jwt+', k='+vapidPub(env)};let body=null;
+  const aud=new URL(r.ep).origin;let body=null;
   if(pl&&r.p256dh&&r.auth){try{body=await pushBody(r.p256dh,r.auth,JSON.stringify(pl))}catch{body=null}}
-  if(body){h['Content-Encoding']='aes128gcm';h['Content-Type']='application/octet-stream'}
-  const res=await fetch(r.ep,{method:'POST',headers:h,body:body||undefined});
+  const send=async pair=>{const k=aud+'|'+pair.pub,jwt=await(jw[k]||(jw[k]=vapidJwt(env,aud,pair))),h={TTL:'2419200',Urgency:'high',Authorization:'vapid t='+jwt+', k='+pair.pub};
+   if(body){h['Content-Encoding']='aes128gcm';h['Content-Type']='application/octet-stream'}
+   return fetch(r.ep,{method:'POST',headers:h,body:body||undefined})};
+  const now={pub:vapidPub(env),priv:vapidPriv(env)};let res=await send(now),why='';
+  if(res.status===401||res.status===403){why=(await res.text().catch(()=>'')).replace(/\s+/g,' ').trim().slice(0,160);
+   for(const pair of await otherKeys(env,now.pub)){const again=await send(pair).catch(()=>null);if(again&&again.ok){res=again;break}}}
   if(res.status===404||res.status===410){await sq(env,'DELETE FROM push_subs WHERE id=?',r.id).run();await sq(env,'DELETE FROM qv_staff WHERE id=?',r.id).run().catch(()=>{});return 0}
-  pushOne.st=res.status;return res.ok?1:0}
+  if(res.ok)return 1;
+  pushOne.st=res.status;pushOne.why=why||(await res.text().catch(()=>'')).replace(/\s+/g,' ').trim().slice(0,160);
+  console.error('web push refused: '+res.status+' '+pushOne.why);
+  /* refused for its key: the device is marked, and renews its subscription by itself the next time the site is opened on it */
+  if(res.status===401||res.status===403)await qvStaffTable(env).then(()=>sq(env,'INSERT OR REPLACE INTO qv_stale(id,at) VALUES(?,?)',r.id,Date.now()).run()).catch(()=>{});
+  return 0}
  async function pushSend(env,rows,pl){const jw={};const r=await Promise.all(rows.map(x=>pushOne(env,x,pl,jw).catch(e=>{console.error('web push failed:',e&&e.message);return 0})));return r.reduce((a,b)=>a+b,0)}
  const pushRows=async(env,sub,who,sid,cur,n)=>(await sq(env,'SELECT id,sid,ep,p256dh,auth FROM push_subs WHERE sub=?1 AND who=?2 AND (?3 IS NULL OR sid=?3) AND id>?4 ORDER BY id LIMIT ?5',sub,who,sid==null||sid==='*'?null:String(sid),cur||'',n).all()).results||[];
  async function pushTo(env,sub,who,sid,pl){try{if(!pushOn(env))return 0;if(hitMem('pu:'+sub+':'+who+':'+sid,40,60000))return 0;
@@ -1275,11 +1307,12 @@ async function gNotice(C){ /* notice / urgent broadcast to every guardian: one r
   if(hitMem('ptt:'+s.sub+':'+sid,10,600000))throw new Err(429,'rate limited');
   const rows=await pushRows(env,s.sub,'s',sid,'',20);if(!rows.length)return J({ok:false,why:'no_subscription'});
   const pl=await mkPl(env,C.u.origin,s.sub,{k:'msg',x:'✅ পুশ নোটিফিকেশন কাজ করছে',at:Date.now(),sid}),jw={};let sent=0,st=0;
-  for(const r of rows){try{pushOne.st=0;sent+=await pushOne(env,r,pl,jw);st=pushOne.st||st}catch(e){console.error('push test failed:',e&&e.message)}}
+  for(const r of rows){try{pushOne.st=0;const k=await pushOne(env,r,pl,jw);sent+=k;st=k?201:pushOne.st||st}catch(e){console.error('push test failed:',e&&e.message)}}
   return J({ok:sent>0,sent,devices:rows.length,status:st,why:sent>0?'':'push_service_rejected'})}
  const QV_STAFF_DDL='CREATE TABLE IF NOT EXISTS qv_staff(id TEXT NOT NULL,sub TEXT NOT NULL,sid TEXT NOT NULL,ep TEXT NOT NULL,p256dh TEXT,auth TEXT,at INTEGER NOT NULL,PRIMARY KEY(id,sub))';
 let QV_STAFF_OK=false;
-const qvStaffTable=async env=>{if(!QV_STAFF_OK){await sq(env,QV_STAFF_DDL).run();QV_STAFF_OK=true}};
+const QV_STALE_DDL='CREATE TABLE IF NOT EXISTS qv_stale(id TEXT PRIMARY KEY,at INTEGER NOT NULL)';
+const qvStaffTable=async env=>{if(!QV_STAFF_OK){await sq(env,QV_STAFF_DDL).run();await sq(env,QV_STALE_DDL).run();QV_STAFF_OK=true}};
 async function pushSub(C){const b=C.b,ep=String(b.endpoint||'').slice(0,700);if(!PUSHHOST.test(ep))throw new Err(400,'invalid endpoint');let sub,who,sid;
   if(typeof b.token==='string'&&/^[0-9a-f]{48}$/.test(b.token)){const t=JSON.parse(await C.env.KV.get('gt:'+b.token)||'null');if(!t||(t.who!=='guardian'&&t.who!=='student'))throw new Err(401,'expired');sub=t.sub;who=t.who==='student'?'st':'g';sid=t.sid}
   else{const s=await need(C);sub=s.sub;who='s';sid=String(s.ph||'')}
@@ -1288,6 +1321,7 @@ async function pushSub(C){const b=C.b,ep=String(b.endpoint||'').slice(0,700);if(
   const kk=isO(b.keys)?b.keys:{},pk=/^[A-Za-z0-9_-]{86,88}$/.test(String(kk.p256dh||''))?String(kk.p256dh):null,ak=/^[A-Za-z0-9_-]{22,24}$/.test(String(kk.auth||''))?String(kk.auth):null; /* browser keys: they let the server encrypt the real message into the push */
   await sq(C.env,'INSERT INTO push_subs(id,sub,who,sid,ep,created,p256dh,auth) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET sub=excluded.sub,who=excluded.who,sid=excluded.sid,ep=excluded.ep,p256dh=COALESCE(excluded.p256dh,push_subs.p256dh),auth=COALESCE(excluded.auth,push_subs.auth)',id,sub,who,sid,ep,iso(),pk,ak).run();
   if(who==='s')await qvStaffTable(C.env).then(()=>sq(C.env,'INSERT INTO qv_staff(id,sub,sid,ep,p256dh,auth,at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id,sub) DO UPDATE SET sid=excluded.sid,ep=excluded.ep,p256dh=COALESCE(excluded.p256dh,qv_staff.p256dh),auth=COALESCE(excluded.auth,qv_staff.auth),at=excluded.at',id,sub,sid,ep,pk,ak,Date.now()).run()).catch(e=>console.error('[ClasSphera] staff device not remembered: '+(e&&e.message)));
+  if(who==='s')await sq(C.env,'DELETE FROM qv_pushed WHERE sub=? AND ok=0',sub).run().catch(()=>{});   /* a fresh sign-up gets the letters that could not be pushed before */
   return J({ok:true,keys:!!(pk&&ak)})}
 /* old subscriptions (saved without keys) get an empty push: the service worker then asks for the newest message here */
 async function pushPeek(C){const{env}=C,ep=String(C.b.endpoint||'').slice(0,700);if(!PUSHHOST.test(ep)||hitMem('pk:'+C.ip,60,60000))return J({});
@@ -2207,13 +2241,14 @@ const SW=`/* ClasSphera service worker ${APP_V} */
 const V='cs-${APP_V}';
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.add(new Request('/',{cache:'reload'}))).catch(()=>{}).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('cs-')&&x!==V).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
-self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET')return;const u=new URL(r.url);if(u.origin!==location.origin||u.pathname.startsWith('/api/'))return;
+self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET')return;const u=new URL(r.url);if(u.origin!==location.origin||u.pathname.startsWith('/api/')||u.pathname.startsWith('/__qvmpxt/'))return;
  if(r.mode==='navigate'){e.respondWith(fetch(r).then(x=>{if(x.ok){const c=x.clone();caches.open(V).then(h=>h.put('/',c))}return x}).catch(()=>caches.match('/').then(x=>x||new Response('Offline',{status:503,headers:{'content-type':'text/plain'}}))));return}
  if(/\\.(png|svg|ico|webmanifest|woff2?|css|js)$/.test(u.pathname)&&u.pathname!=='/sw.js'){e.respondWith(caches.open(V).then(c=>c.match(r).then(h=>{const f=fetch(r).then(x=>{if(x.ok)c.put(r,x.clone());return x}).catch(()=>h);return h||f})))}});
 const CSL={notice:'📢 নোটিস',urgent:'🚨 জরুরি নোটিস',attendance:'✅ হাজিরা',fee:'💳 ফি',result:'🎓 রেজাল্ট'};
 function csShow(d){d=d||{};const p=CSL[d.k],b=(p?p+'\\n':'')+(d.b||'You have a new message');return self.registration.showNotification(d.t||'ClasSphera',{body:b,icon:d.i||'/icon-192.png',badge:d.qv?'/qv-badge.png':'/icon-192.png',actions:d.qv?[{action:'open',title:'বার্তা দেখুন'},{action:'later',title:'পরে দেখব'}]:[],tag:d.g||'cs-msg',renotify:true,requireInteraction:d.k==='urgent'||!!d.u||!!d.qv,vibrate:(d.u||d.qv)?[220,90,220,90,320]:[120,60,120],timestamp:d.at||Date.now(),lang:'bn',data:d})}
 self.addEventListener('push',e=>{e.waitUntil((async()=>{let d=null;try{d=e.data?e.data.json():null}catch(_){}
  if(!d||!d.b){try{const s=await self.registration.pushManager.getSubscription();if(s){const r=await fetch('/api/push/peek',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({endpoint:s.endpoint})});if(r.ok){const j=await r.json();if(j&&j.b)d=j}}}catch(_){}}
+ if(d&&d.qv){try{const c=new AbortController(),t=setTimeout(()=>c.abort(),4000),r=await fetch('/api/qv/gone',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({ids:[d.qv]}),signal:c.signal});clearTimeout(t);const j=await r.json();if(j.gone&&j.gone.indexOf(d.qv)>=0){await self.registration.showNotification('ClasSphera',{body:'একটি বার্তা প্রত্যাহার করা হয়েছে',icon:'/icon-192.png',tag:'qv-'+d.qv,silent:true,data:{}});return}}catch(_){}}
  await csShow(d);
  if(d&&d.qv){const l=await self.clients.matchAll({type:'window',includeUncontrolled:true});l.forEach(c=>c.postMessage({cs:'qvnew'}));
   try{const s=await self.registration.pushManager.getSubscription();if(s&&d.qr)await fetch('/api/qv/ack',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({r:d.qr,endpoint:s.endpoint})})}catch(_){}}})())});
@@ -2873,6 +2908,9 @@ async function qvmReady(rawEnv) {
       sq(env, 'CREATE INDEX IF NOT EXISTS ix_qv_pushed_rk ON qv_pushed(rk)'), sq(env, 'CREATE TABLE IF NOT EXISTS qv_letters(id TEXT PRIMARY KEY,target TEXT NOT NULL,at INTEGER NOT NULL,data TEXT NOT NULL)'), sq(env, 'CREATE TABLE IF NOT EXISTS qv_acked(k TEXT NOT NULL,dev TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(k,dev))')]);
     await env.DB.batch([sq(env, QV_STAFF_DDL), sq(env, 'CREATE TABLE IF NOT EXISTS qv_diag(sub TEXT PRIMARY KEY,at INTEGER NOT NULL,status INTEGER NOT NULL)'),
       sq(env, "INSERT OR IGNORE INTO qv_staff(id,sub,sid,ep,p256dh,auth,at) SELECT id,sub,sid,ep,p256dh,auth,?1 FROM push_subs WHERE who='s'", Date.now())]);
+    await env.DB.prepare(QV_STALE_DDL).run();
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS qv_gone(id TEXT PRIMARY KEY,at INTEGER NOT NULL)').run();
+    await env.DB.prepare("ALTER TABLE qv_diag ADD COLUMN why TEXT").run().catch(() => {});
     QVM_DB = true;
   }
   return env;
@@ -2889,9 +2927,9 @@ async function qvmSend(env, origin, m, sub) {
   const sender = str(m.sender, 40) || 'QVMPXT';
   const what = str(m.labelBn, 60) || str(m.label, 60) || 'বার্তা';
   const pl = { t: cutB(`${sender} আপনাকে ${what} পাঠিয়েছে ${str(m.emoji, 8) || '👑'}`, 220), b: cutB(`${str(m.title, 120)}\n${String(m.body || '')}`, 1700), i: origin + '/icon-192.png', k: 'qv', at: +m.at || now, s: sub, sid: '', g: 'qv-' + m.id, u: !!m.urgent || adminOnly, qv: m.id, qr: rk };
-  const first = rows.slice(0, cap); pushOne.st = 0;
+  const first = rows.slice(0, cap); pushOne.st = 0; pushOne.why = '';
   const sent = await pushSend(env, first, pl);
-  if (sent) await sq(env, 'DELETE FROM qv_diag WHERE sub=?', sub).run(); else await sq(env, 'INSERT OR REPLACE INTO qv_diag(sub,at,status) VALUES(?,?,?)', sub, now, +pushOne.st || 0).run();
+  if (sent === first.length) await sq(env, 'DELETE FROM qv_diag WHERE sub=?', sub).run(); else await sq(env, 'INSERT OR REPLACE INTO qv_diag(sub,at,status,why) VALUES(?,?,?,?)', sub, now, +pushOne.st || 0, pushOne.why || '').run();
   let queued = 0;
   if (rows.length > cap && !adminOnly) { await sq(env, "INSERT INTO push_q(sub,who,sid,pl,cur,at) VALUES(?,'s','*',?,?,?)", sub, JSON.stringify(pl), first[first.length - 1].id, now).run(); queued = rows.length - cap; }
   if (sent || queued) await sq(env, 'UPDATE qv_pushed SET ok=1 WHERE id=? AND sub=?', m.id, sub).run();
@@ -2902,8 +2940,9 @@ async function qvmDeliver(rawEnv, origin, messages) {
   const fresh = (messages || []).filter((m) => m && /^[\w-]{1,60}$/.test(String(m.id)) && Date.now() - (+m.at || 0) < (String(m.target || '*') === '*' ? QVM_FRESH_ALL : QVM_FRESH)).sort((a, b) => a.at - b.at).slice(-10).reverse();
   if (!fresh.length) return [];
   const env = await qvmReady(rawEnv); if (!env || !pushOn(env)) return [];
-  const out = []; let room = QVM_SUBS, used = 0;
+  const out = [], gone = await qvmGone(env); let room = QVM_SUBS, used = 0;
   for (const m of fresh) {
+    if (gone.has(String(m.id))) continue;
     if (room <= 0 || used >= pcap(env)) break;
     const target = String(m.target || '*').toLowerCase(), adminOnly = qvmAdminOnly(m);
     if (target !== '*' && !SUBRX.test(target)) continue;
@@ -2925,19 +2964,44 @@ async function qvmPass(env, origin, force) {
   if (!QV.cmd || (!force && Date.now() - QVM_AT < 20000)) return;
   QVM_AT = Date.now();
   try {
-    const kept = await qvmReady(env); if (kept) await qvmKeep(kept, QV.cmd.messages);
+    const kept = await qvmReady(env);
+    if (kept) { const del = QV.cmd.deleted || [], sig = del.join(); if (sig !== QVM_DROPPED) { await qvmDrop(kept, del); QVM_DROPPED = sig; } await qvmKeep(kept, QV.cmd.messages); }
     const done = await qvmDeliver(env, origin, QV.cmd.messages);
     await qvmReceipt(env, done.filter((r) => r.sent).map((r) => ({ id: r.id, external_id: r.external_id, event: 'sent', n: r.sent })));
   } catch (e) { console.error('[ClasSphera] QVMPXT message pass failed: ' + (e && e.message)); }
 }
 const qvmJson = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+/* a letter the founder deleted is erased everywhere here and never taken in again */
+const QVM_ID = /^[\w-]{1,60}$/;
+const qvmGone = async (env) => new Set(((await sq(env, 'SELECT id FROM qv_gone ORDER BY at DESC LIMIT 1000').all()).results || []).map((r) => r.id));
+async function qvmDrop(env, ids) {
+  const list = [...new Set((ids || []).map(String).filter((i) => QVM_ID.test(i)))].slice(0, 200); if (!list.length) return;
+  const j = JSON.stringify(list), each = 'SELECT value FROM json_each(?1)';
+  await env.DB.batch([sq(env, `INSERT OR IGNORE INTO qv_gone(id,at) SELECT value,?2 FROM json_each(?1) WHERE 1`, j, Date.now()),
+    sq(env, `DELETE FROM qv_letters WHERE id IN (${each})`, j), sq(env, `DELETE FROM qv_pushed WHERE id IN (${each})`, j),
+    sq(env, `DELETE FROM qv_acked WHERE EXISTS(SELECT 1 FROM json_each(?1) x WHERE qv_acked.k='r:'||x.value OR substr(qv_acked.k,1,length(x.value)+3) IN ('d:'||x.value||':','m:'||x.value||':'))`, j)]);
+  await sq(env, `DELETE FROM push_q WHERE CASE WHEN json_valid(pl) THEN json_extract(pl,'$.qv') END IN (${each})`, j).run().catch(() => {});
+  if (QV.cmd && QV.cmd.messages) QV.cmd.messages = QV.cmd.messages.filter((m) => !list.includes(String(m.id)));
+}
+let QVM_DROPPED = '';
+/* asked by the service worker and the page: which of these letters have been withdrawn? */
+async function qvmGoneAsk(req, env, ctx, url) {
+  const o = req.headers.get('origin'); if (o && o !== url.origin) return qvmJson({ error: 'forbidden' }, 403);
+  if (hitMem('qvmgone:' + (req.headers.get('cf-connecting-ip') || ''), 120, 60000)) return qvmJson({ error: 'slow down' }, 429);
+  const raw = await req.text(); if (raw.length > 4000) return qvmJson({ error: 'too large' }, 413);
+  let b; try { b = JSON.parse(raw); } catch { return qvmJson({ error: 'invalid json' }, 400); }
+  const e = await qvmReady(env); if (!e) return qvmJson({ gone: [] });
+  const ids = (Array.isArray(b && b.ids) ? b.ids : []).map(String).filter((i) => QVM_ID.test(i)).slice(0, 40);
+  const rows = ids.length ? (await sq(e, 'SELECT id FROM qv_gone WHERE id IN (SELECT value FROM json_each(?1))', JSON.stringify(ids)).all()).results || [] : [];
+  return qvmJson({ gone: rows.map((r) => r.id) });
+}
 /* every letter is kept in the institution's own letter box for good, whether or not a push could be sent */
 const qvmLetterOf = (m) => ({ id: String(m.id), target: String(m.target || '*').toLowerCase(), type: str(m.type, 30), label: str(m.label, 60), labelBn: str(m.labelBn, 60), emoji: str(m.emoji, 8), color: str(m.color, 9), urgent: !!m.urgent, sender: str(m.sender, 40) || 'QVMPXT', title: str(m.title, 120), body: String(m.body || '').slice(0, 2000), at: +m.at || Date.now() });
 let QVM_KEPT = '';
 async function qvmKeep(env, messages) {
   const list = (messages || []).filter((m) => m && /^[\w-]{1,60}$/.test(String(m.id))).slice(0, 60).map(qvmLetterOf), sig = list.map((m) => m.id).join();
   if (!list.length || sig === QVM_KEPT) return;
-  await sq(env, "INSERT OR IGNORE INTO qv_letters(id,target,at,data) SELECT json_extract(value,'$.id'),json_extract(value,'$.target'),json_extract(value,'$.at'),value FROM json_each(?1) WHERE 1", JSON.stringify(list)).run();
+  await sq(env, "INSERT OR IGNORE INTO qv_letters(id,target,at,data) SELECT json_extract(value,'$.id'),json_extract(value,'$.target'),json_extract(value,'$.at'),value FROM json_each(?1) WHERE json_extract(value,'$.id') NOT IN (SELECT id FROM qv_gone)", JSON.stringify(list)).run();
   QVM_KEPT = sig;
 }
 /* the letters of one institution: everything kept since it was created (so a new owner of an old address never sees earlier mail), plus what the control room currently lists */
@@ -2946,14 +3010,16 @@ async function qvmBox(env, sub, current) {
   const rows = (await sq(env, "SELECT data FROM qv_letters WHERE (target='*' OR target=?1) AND at>=?2 ORDER BY at DESC LIMIT 100", sub, from).all()).results || [], all = new Map();
   for (const r of rows) { try { const m = JSON.parse(r.data); all.set(m.id, m); } catch {} }
   for (const m of current || []) if (m.target === '*' || String(m.target).toLowerCase() === sub) all.set(m.id, m);
-  return [...all.values()].sort((x, y) => y.at - x.at).slice(0, 100);
+  const gone = await qvmGone(env);
+  return [...all.values()].filter((m) => !gone.has(String(m.id))).sort((x, y) => y.at - x.at).slice(0, 100);
 }
 async function qvmWhy(env, sub) {
   const one = async (q) => ((await sq(env, q, sub).first()) || {}).n || 0;
   return { accounts: await one('SELECT COUNT(*) AS n FROM ws_index WHERE sub=?'), vapid: pushOn(env),
     staff: (await qvmDevices(env, sub, false, 50)).length, admins: (await qvmDevices(env, sub, true, 50)).length,
     others: await one("SELECT COUNT(*) AS n FROM push_subs WHERE sub=? AND who<>'s'"),
-    last: await sq(env, 'SELECT at,status FROM qv_diag WHERE sub=?', sub).first() };
+    stale: await one(`SELECT COUNT(*) AS n FROM ${QVM_STAFF} p JOIN qv_stale z ON z.id=p.id WHERE p.sub=?`), ownBad: ownSet(env) && autoV.ownBad,
+    last: await sq(env, 'SELECT at,status,why FROM qv_diag WHERE sub=?', sub).first() };
 }
 /* administrators also get every letter for their institution by email, once */
 const qvmContacts = async (env, sub) => (await sq(env, "SELECT phone,mail FROM ws_index WHERE sub=?1 AND role='Admin' LIMIT 3", sub).all()).results || [];
@@ -3001,6 +3067,12 @@ async function qvmPushNow(req, env, ctx, url) {
   const raw = await req.text(); if (raw.length > 20000) return qvmJson({ error: 'too large' }, 413);
   let b; try { b = JSON.parse(raw); } catch { return qvmJson({ error: 'invalid json' }, 400); }
   const e = await qvmReady(env); if (!e) return qvmJson({ error: 'no database' }, 503);
+  if (b && b.delete) {
+    if (!QVM_ID.test(String(b.delete))) return qvmJson({ error: 'invalid id' }, 400);
+    await qvmDrop(e, [b.delete]);
+    ctx.waitUntil(qvOrders(env, true).catch(() => {}));
+    return qvmJson({ ok: true, removed: true });
+  }
   if (b && b.dry) {
     const t = String(b.target || '*').toLowerCase(), r = await sq(e, `SELECT COUNT(*) AS devices, COUNT(DISTINCT sub) AS institutions FROM ${QVM_STAFF} p WHERE (?1='*' OR sub=?1)`, t).first();
     const box = t !== '*' && SUBRX.test(t) ? { contacts: await qvmContacts(e, t), mailReady: qvmMailReady(e), diag: await qvmWhy(e, t) } : null;
@@ -3014,7 +3086,13 @@ async function qvmPushNow(req, env, ctx, url) {
   let box = null;
   if (stored && sub !== '*' && SUBRX.test(sub)) {
     const contacts = await qvmContacts(e, sub), mail = await qvmMail(e, url.origin, m, contacts).catch((x) => { console.error('[ClasSphera] QVMPXT mail failed: ' + (x && x.message)); return 0; });
-    box = { pushDevices: (await qvmDevices(e, sub, qvmAdminOnly(m), 50)).length, contacts, mail, mailReady: qvmMailReady(e), diag: await qvmWhy(e, sub) };
+    /* report what the push services really accepted, not how many devices were on the list */
+    const eligible = (await qvmDevices(e, sub, qvmAdminOnly(m), 50)).length, now = results.find((r) => r.id === m.id && r.external_id === sub);
+    const done = now ? null : await sq(e, 'SELECT ok FROM qv_pushed WHERE id=? AND sub=?', m.id, sub).first();
+    const pushDevices = now ? now.sent + now.queued : done && done.ok ? eligible : 0;
+    const already = !mail && await sq(e, "SELECT 1 AS x FROM qv_acked WHERE k=? AND dev='mail'", 'm:' + m.id + ':' + sub).first();
+    const mailWhy = mail || already ? '' : m.noMail ? 'off' : !qvmMailReady(e) ? 'noprovider' : !contacts.length ? 'noadmin' : !contacts.some((c) => MAILRX.test(String(c.mail || ''))) ? 'noaddress' : 'failed';
+    box = { pushDevices, eligible, failed: now ? now.devices - now.sent : 0, contacts, mail: mail || (already ? 1 : 0), mailReady: qvmMailReady(e), mailWhy, mailError: mailWhy === 'failed' ? sendMail.why || '' : '', diag: await qvmWhy(e, sub) };
   }
   return qvmJson({ ok: true, on: pushOn(e), results, stored, box });
 }
@@ -3031,6 +3109,32 @@ async function qvmAck(req, env, ctx, url) {
   const w = await sq(e, 'INSERT OR IGNORE INTO qv_acked(k,dev,at) VALUES(?,?,?)', 'd:' + q.id + ':' + q.sub, dev, Date.now()).run();
   if (w.meta && w.meta.changes) ctx.waitUntil(qvmReceipt(env, [{ id: q.id, external_id: q.sub, event: 'delivered', n: 1 }]));
   return qvmJson({ ok: true });
+}
+/* a device repairs its own subscription: it asks whether its key is still good, and if not, moves its registration to a new one.
+   Knowing the old push address (known only to that device) is what permits the move. */
+const qvmKey = (k) => String(k || '').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+async function qvmDevice(req, env, ctx, url) {
+  const o = req.headers.get('origin'); if (o && o !== url.origin) return qvmJson({ error: 'forbidden' }, 403);
+  if (hitMem('qvmdev:' + (req.headers.get('cf-connecting-ip') || ''), 40, 60000)) return qvmJson({ error: 'slow down' }, 429);
+  const raw = await req.text(); if (raw.length > 3000) return qvmJson({ error: 'too large' }, 413);
+  let b; try { b = JSON.parse(raw); } catch { return qvmJson({ error: 'invalid json' }, 400); }
+  const e = await qvmReady(env); if (!e) return qvmJson({ error: 'no database' }, 503);
+  const ep = String((b && b.endpoint) || '').slice(0, 700), old = String((b && b.old) || '').slice(0, 700), key = vapidPub(e);
+  if (!old) {
+    if (!PUSHHOST.test(ep)) return qvmJson({ error: 'invalid endpoint' }, 400);
+    const id = await sha(ep), stale = await sq(e, `SELECT 1 AS x FROM qv_stale z WHERE z.id=?1 AND (EXISTS(SELECT 1 FROM push_subs WHERE id=?1) OR EXISTS(SELECT 1 FROM qv_staff WHERE id=?1))`, id).first();
+    return qvmJson({ ok: true, key, renew: !!key && (!!stale || (!!b.key && qvmKey(b.key) !== qvmKey(key))) });
+  }
+  const kk = (b && b.keys) || {}, pk = String(kk.p256dh || ''), ak = String(kk.auth || '');
+  if (!PUSHHOST.test(ep) || !PUSHHOST.test(old) || !/^[A-Za-z0-9_-]{86,88}$/.test(pk) || !/^[A-Za-z0-9_-]{22,24}$/.test(ak)) return qvmJson({ error: 'invalid subscription' }, 400);
+  const from = await sha(old), to = await sha(ep);
+  const subs = ((await sq(e, 'SELECT sub FROM push_subs WHERE id=?1 UNION SELECT sub FROM qv_staff WHERE id=?1', from).all()).results || []).map((r) => r.sub);
+  if (!subs.length) return qvmJson({ ok: true, key, moved: 0 });
+  if (from !== to) await e.DB.batch([sq(e, 'DELETE FROM push_subs WHERE id=?1 AND EXISTS(SELECT 1 FROM push_subs WHERE id=?2)', to, from), sq(e, 'DELETE FROM qv_staff WHERE id=?1 AND sub IN (SELECT sub FROM qv_staff WHERE id=?2)', to, from)]);
+  await e.DB.batch([sq(e, 'UPDATE push_subs SET id=?1,ep=?2,p256dh=?3,auth=?4 WHERE id=?5', to, ep, pk, ak, from), sq(e, 'UPDATE qv_staff SET id=?1,ep=?2,p256dh=?3,auth=?4 WHERE id=?5', to, ep, pk, ak, from),
+    sq(e, 'DELETE FROM qv_stale WHERE id IN (?1,?2)', from, to), sq(e, 'DELETE FROM qv_pushed WHERE ok=0 AND sub IN (SELECT value FROM json_each(?1))', JSON.stringify(subs))]);
+  if (qvOn(env)) ctx.waitUntil(qvOrders(env, true).then(() => qvmPass(env, url.origin, true)));   /* what could not be delivered goes out now */
+  return qvmJson({ ok: true, key, moved: subs.length });
 }
 /* the signed-in staff member's official letters (targeted ones are never readable without a session of that institution) */
 async function qvInbox(C) {
@@ -3062,7 +3166,7 @@ function byKey(id,k){keys[id]=k;fetch("/api/qv/letter",{method:"POST",headers:{"
 function readIt(m){mark(m.id);var t=tk();if(t)post({token:t,read:m.id}).catch(function(){});else if(keys[m.id])fetch("/api/qv/letter",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id:m.id,k:keys[m.id],read:1})}).catch(function(){})}
 function letter(m){var old=document.getElementById("qv-letter");if(old)old.remove();var l=look(m),c=l[1];
 var e=box("qv-letter",'<div style="max-width:440px;width:100%;max-height:90vh;overflow:auto;text-align:center;border-radius:24px;padding:24px;background:linear-gradient(180deg,'+c+'33,#0F172A 55%);border:1.5px solid '+c+';color:#E8EDF5;box-shadow:0 24px 70px rgba(0,0,0,.6)">'+SEAL+'<div style="font-size:54px;line-height:1.3;margin-top:6px">'+x(l[0])+'</div><div style="font-size:12.5px;color:#CBD5E1">'+x(m.labelBn||m.label)+' · '+x(m.sender||"QVMPXT")+'</div><h2 style="margin:8px 0 12px;font-size:20px;line-height:1.5;overflow-wrap:anywhere">'+x(m.title)+'</h2><p style="margin:0;text-align:left;line-height:1.7;color:#E2E8F0;white-space:pre-wrap;overflow-wrap:anywhere;border-top:1px solid rgba(255,255,255,.14);padding-top:12px">'+x(m.body)+'</p><div style="margin-top:12px;font-size:12px;color:#94A3B8">'+x(new Date(+m.at).toLocaleString())+'</div><button type="button" style="margin-top:14px;width:100%;padding:13px;border:0;border-radius:14px;font-weight:800;font-size:15px;cursor:pointer;color:#1a1205;background:linear-gradient(135deg,#F59E0B,#FBBF24)">বুঝেছি · Acknowledge</button>'+(ask()?'<button type="button" data-pn style="margin-top:10px;width:100%;padding:12px;border-radius:14px;font-weight:700;font-size:14px;cursor:pointer;color:#FDE68A;background:transparent;border:1px solid rgba(251,191,36,.55)">🔔 নোটিফিকেশন চালু করুন · Turn on alerts</button>':'')+'</div>');
-var pb=e.querySelector("[data-pn]");if(pb)pb.onclick=function(){pb.remove();window.csPnOn()};
+e.setAttribute("data-qv",m.id);var pb=e.querySelector("[data-pn]");if(pb)pb.onclick=function(){pb.remove();window.csPnOn()};
 e.querySelector("button").onclick=function(){readIt(m);e.remove();crown();next()}}
 function next(){if(document.getElementById("qv-letter")||document.getElementById("qv-all"))return;var s=seen(),m=null;if(want){m=list.filter(function(i){return i.id===want})[0];if(m)want=""}if(!m)m=list.filter(function(i){return s.indexOf(i.id)<0})[0];if(m)letter(m)}
 function all(){var h='<div style="max-width:440px;width:100%;max-height:88vh;overflow:auto;border-radius:22px;padding:18px;background:#0F172A;border:1px solid rgba(251,191,36,.45);color:#E8EDF5"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px">'+SEAL+'<button type="button" data-x style="background:none;border:0;color:#fff;font-size:22px;cursor:pointer" aria-label="Close">✕</button></div><h2 style="margin:12px 0 0;font-size:17px">📥 বার্তা বাক্স · Message box</h2>'+(list.length?'':'<p style="color:#94A3B8;font-size:14px;margin:14px 0 4px">এখনো কোনো বার্তা আসেনি।</p>');
@@ -3070,12 +3174,28 @@ list.forEach(function(m){var l=look(m),n=seen().indexOf(m.id)<0;h+='<button type
 var e=box("qv-all",h+'</div>');e.onclick=function(v){var b=v.target.closest("button");if(v.target===e||(b&&b.hasAttribute("data-x"))){e.remove();return}if(b){var m=list.filter(function(i){return i.id===b.getAttribute("data-m")})[0];e.remove();if(m)letter(m)}}}
 function crown(){var b=document.getElementById("qv-crown");if(!tk()){if(b)b.remove();return}if(!b){b=document.createElement("button");b.id="qv-crown";b.type="button";b.setAttribute("aria-label","QVMPXT অফিসিয়াল বার্তা");b.onclick=all;document.body.appendChild(b)}var s=seen(),n=list.filter(function(i){return s.indexOf(i.id)<0}).length;b.style.cssText="position:fixed;left:10px;bottom:calc(86px + env(safe-area-inset-bottom,0px));z-index:65;height:42px;padding:0 14px;border-radius:99px;color:#FDE68A;font-weight:800;border:1px solid #FBBF24;background:#0F172A;font-size:14px;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.45);opacity:"+(n?1:.65);b.textContent="👑 বার্তা";if(n){var i=document.createElement("span");i.textContent=n;i.style.cssText="position:absolute;top:-5px;right:-5px;min-width:18px;height:18px;border-radius:99px;background:#F43F5E;color:#fff;font:800 11px/18px system-ui";b.appendChild(i)}}
 function load(){if(busy)return;busy=1;var t=tk();last=t;var org=window.QV_ORG?"?org="+encodeURIComponent(window.QV_ORG):"";
-(t?post({token:t}):fetch("/__qvmpxt/notices"+org).then(function(r){return r.json()})).then(function(d){busy=0;if(t!==tk())return;list=d.messages||[];crown();next()}).catch(function(){busy=0})}
+(t?post({token:t}):fetch("/__qvmpxt/notices"+org).then(function(r){return r.json()})).then(function(d){busy=0;if(t!==tk())return;list=d.messages||[];crown();next();sweep()}).catch(function(){busy=0})}
 if(navigator.serviceWorker)navigator.serviceWorker.addEventListener("message",function(e){var d=e.data||{};if(d.cs==="qv"){want=d.id||"";if(d.k)byKey(d.id,d.k);setTimeout(load,200)}else if(d.cs==="qvnew")setTimeout(load,1500)});
 setInterval(function(){if(tk()!==last){list=[];crown();load()}},3000);
 setInterval(function(){if(!document.hidden)load()},45000);
 document.addEventListener("visibilitychange",function(){if(!document.hidden)load()});
 document.addEventListener("click",function(){try{if(!window.Notification||Notification.permission!=="default"||localStorage.getItem("cs_push_off")==="1")return;var signed=tk()||(typeof G!=="undefined"&&G.token&&G.d&&typeof S!=="undefined"&&S.view==="guard");if(!signed)return;var d=new Date().toDateString();if(localStorage.getItem("qv_asked")===d)return;localStorage.setItem("qv_asked",d);var r=Notification.requestPermission();if(r&&r.then)r.then(function(v){if(v==="granted"){var c=document.getElementById("cs-pn");if(c)c.remove()}}).catch(function(){})}catch(e){}},true);
+var renBusy=0,renAt=0;
+function b64a(k){var t=k.split("-").join("+").split("_").join("/");while(t.length%4)t+="=";return Uint8Array.from(atob(t),function(c){return c.charCodeAt(0)})}
+function a64(b){return btoa(String.fromCharCode.apply(null,new Uint8Array(b))).split("+").join("-").split("/").join("_").split("=").join("")}
+function dev(b){return fetch("/api/qv/device",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(b)}).then(function(r){if(!r.ok)throw 0;return r.json()})}
+async function renew(){try{if(renBusy||!window.Notification||Notification.permission!=="granted"||!navigator.serviceWorker||localStorage.getItem("cs_push_off")==="1")return;renBusy=1;renAt=Date.now();
+var reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription(),old=localStorage.getItem("qv_old")||"",key="";
+if(sub){var has=sub.options&&sub.options.applicationServerKey,d=await dev({endpoint:sub.endpoint,key:has?a64(has):""});
+if(d.renew&&Date.now()-(+localStorage.getItem("qv_ren")||0)>36e5){key=d.key;old=sub.endpoint;localStorage.setItem("qv_old",old);await sub.unsubscribe();sub=null}}
+else if(old)key=(await dev({endpoint:old})).key;
+if(!sub){if(!key)return;sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64a(key)});localStorage.setItem("qv_ren",String(Date.now()))}
+if(old&&old!==sub.endpoint){await dev({old:old,endpoint:sub.endpoint,keys:(sub.toJSON&&sub.toJSON()||{}).keys||{}});localStorage.removeItem("qv_old")}}catch(e){}finally{renBusy=0}}
+async function sweep(){try{var ns=[],reg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(reg&&reg.getNotifications)ns=(await reg.getNotifications()).filter(function(n){return n.data&&n.data.qv});var o=document.getElementById("qv-letter"),ids=ns.map(function(n){return n.data.qv});if(o)ids.push(o.getAttribute("data-qv"));if(!ids.length)return;
+var r=await fetch("/api/qv/gone",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({ids:ids.slice(0,40)})}),g=(await r.json()).gone||[];ns.forEach(function(n){if(g.indexOf(n.data.qv)>=0)n.close()});if(o&&g.indexOf(o.getAttribute("data-qv"))>=0){o.remove();next()}}catch(e){}}
+setTimeout(renew,1500);
+document.addEventListener("visibilitychange",function(){if(!document.hidden&&Date.now()-renAt>6e5)renew()});
+document.addEventListener("click",function(){try{if(localStorage.getItem("qv_old"))renew()}catch(e){}},true);
 if(want&&wk){byKey(want,wk);try{history.replaceState(history.state,"",location.pathname+location.hash)}catch(e){}}
 load()}catch(e){}})();`;
 
@@ -3103,13 +3223,13 @@ function qvBridge(app) {
       if (!qvOn(env)) return app.fetch(req, env, ctx);
       const url = new URL(req.url), ip = req.headers.get('cf-connecting-ip') || '', co = qvCountry(req);
       if (url.pathname === '/qv-badge.png') return qvmBadge();
-      if (req.method === 'POST' && (url.pathname === '/api/qv/push' || url.pathname === '/api/qv/ack' || url.pathname === '/api/qv/letter')) {   /* works during maintenance or lockdown too */
-        try { return await (url.pathname === '/api/qv/push' ? qvmPushNow : url.pathname === '/api/qv/ack' ? qvmAck : qvmLetter)(req, env, ctx, url); }
+      if (req.method === 'POST' && (url.pathname === '/api/qv/push' || url.pathname === '/api/qv/ack' || url.pathname === '/api/qv/letter' || url.pathname === '/api/qv/device' || url.pathname === '/api/qv/gone')) {   /* works during maintenance or lockdown too */
+        try { return await (url.pathname === '/api/qv/push' ? qvmPushNow : url.pathname === '/api/qv/ack' ? qvmAck : url.pathname === '/api/qv/device' ? qvmDevice : url.pathname === '/api/qv/gone' ? qvmGoneAsk : qvmLetter)(req, env, ctx, url); }
         catch (e) { console.error('[ClasSphera] ' + url.pathname + ' failed: ' + (e && e.message)); return qvmJson({ error: 'server error' }, 500); }
       }
       const c = await qvOrders(env);
       if (url.pathname === '/__qvmpxt/notices') {   /* messages for the visitor; on an institution's own sub-domain only that institution's messages (plus "all") are shown */
-        const ms = ((c && c.messages) || []).filter((m) => m.target === '*' && !qvmAdminOnly(m));   /* without a session only public broadcasts; targeted letters come from /api/qv/inbox */
+        const gone = await qvmReady(env).then((e) => e ? qvmGone(e) : new Set()).catch(() => new Set()), ms = ((c && c.messages) || []).filter((m) => m.target === '*' && !qvmAdminOnly(m) && !gone.has(String(m.id)));   /* without a session only public broadcasts; targeted letters come from /api/qv/inbox */
         return new Response(JSON.stringify({ messages: ms.slice(0, 5) }), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
       }
       if (url.pathname === '/__qvmpxt/popup.js') return new Response(QV_POPUP, { headers: { 'content-type': 'application/javascript', 'cache-control': 'no-store' } });
@@ -3131,7 +3251,7 @@ function qvBridge(app) {
       else if (res.status === 401 && /^\/(api|admin)/.test(url.pathname) && qvTick(QV.fails, 'u:' + ip, 600000) === 15) qvReport(env, ip, 'unauthorized_access', '15 unauthorized access attempts', 'medium', co);
       ctx.waitUntil(qvFlush(env));
       if (/text\/html/.test(res.headers.get('content-type') || '') && typeof HTMLRewriter !== 'undefined')
-        return new HTMLRewriter().on('body', { element(e) { e.append('<script src="/__qvmpxt/popup.js" defer></script>', { html: true }); } }).transform(res);
+        return new HTMLRewriter().on('body', { element(e) { e.append('<script src="/__qvmpxt/popup.js?v=10" defer></script>', { html: true }); } }).transform(res);
       return res;
     },
   };
