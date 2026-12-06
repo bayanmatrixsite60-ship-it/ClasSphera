@@ -2,6 +2,11 @@
 <html lang="en" spellcheck="false"><head>
 <script id="dn-early">(function(){try{if(/^#donate(\?|$)/i.test(location.hash)||(!location.hash&&/^\/donate\//i.test(location.pathname))){var d=document.documentElement;d.className+=' dn-pre';setTimeout(function(){d.className=d.className.replace(/\bdn-pre\b/,'')},4000)}}catch(e){}})();</script>
 <script id="cs-compat">
+/* null-safe field access: a field that is not on screen reads as empty and is skipped when written */
+function csVal(s){var e=null;try{e=document.querySelector(s)}catch(x){}return e&&e.value!=null?e.value:""}
+function csSet(s,v){var e=null;try{e=document.querySelector(s)}catch(x){}if(e)e.value=v}
+function csValId(i){var e=document.getElementById(i);return e&&e.value!=null?e.value:""}
+function csSetId(i,v){var e=document.getElementById(i);if(e)e.value=v}
 /* ClasSphera compatibility guard (plain ES5, runs before the app).
    Old browsers and WebViews (common on Huawei phones without Google services) cannot run the app code.
    Instead of a blank screen the person sees what to do. */
@@ -1982,8 +1987,9 @@ window.csTs = () => new Promise((res, rej) => {
   s.onerror = () => rej({ error: "Could not load the security check. Check your connection and try again." });
   document.head.appendChild(s);
 });
-const rq = (u, b, ms = 15e3) => {
+const rq = (u, b, ms = 15e3, ext) => {
   const c = new AbortController(), tm = setTimeout(() => c.abort(), ms);
+  if (ext) { if (ext.aborted) c.abort(); else ext.addEventListener("abort", () => c.abort(), { once: true }); }
   return fetch(u, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b), signal: c.signal }).then(async (r) => {
     const t2 = await r.text().catch(() => ""), j = (() => {
       try {
@@ -2218,8 +2224,8 @@ const gUser = async (j) => {
   }
   if (f) {
     authModal("login");
-    $("#ld").value = f;
-    $("#le").value = (j.email || "").toLowerCase();
+    csSet("#ld", f);
+    csSet("#le", (j.email || "").toLowerCase());
     toast("Google verified. Enter your phone number and password.");
   } else {
     P.w = { we: j.name || "", wg: j.email, wm: j.email };
@@ -2369,7 +2375,7 @@ function recoverModal() {
 }
 async function doRecover() {
   try {
-    const code = $("#rc").value.trim(), rk = w().rk, raw = await unseal(await kek(code, rk.salt), rk.wk);
+    const code = csVal("#rc").trim(), rk = w().rk, raw = await unseal(await kek(code, rk.salt), rk.wk);
     S.DK = await impDK(raw);
     await loadLed();
     const u = w().users.find((x) => x.email === S.user.email);
@@ -2423,7 +2429,7 @@ function wiz(n) {
 }
 async function wst(n, d) {
   const ids = { 1: ["wn", "wt", "ws", "wu"], 2: ["wa", "wy", "wc", "wd", "wz", "wk"], 3: ["we", "wh", "wm", "wp"] }[n];
-  ids.forEach((i) => P.w[i] = $("#" + i).value);
+  ids.forEach((i) => P.w[i] = csVal("#" + i));
   if (n === 2) ["wa", "wc", "wd", "wz"].forEach((i) => P.w[i] = wizPunct(P.w[i]).replace(/\s*[\r\n]+\s*/g, ", ").trim()); /* saved as one line, so receipts and letterheads stay tidy */
   if (d > 0 && ids.some((i) => i !== "wz" && !String(P.w[i]).trim())) return toast("Complete every field");
   if (d > 0 && ids.some((i) => i !== "wp" && RX.test(P.w[i]))) {
@@ -2826,7 +2832,7 @@ function listCard(k, title, ph) {
   return `<div class="glass p-4"><h3 class="font-bold mb-2">${title}</h3>${a.length ? a.map((x, i) => `<div class="text-sm py-1 flex justify-between gap-2"><span>${esc(x)}</span><button class="mu bg-transparent border-0 cursor-pointer" onclick="w().${k}.splice(${i},1);save();render()" aria-label="Remove">✕</button></div>`).join("") : '<p class="text-sm mu">Nothing added yet.</p>'}<div class="flex gap-2 mt-3"><input id="in_${k}" type="text" placeholder="${ph}"><button class="btn" onclick="addItem('${k}')">Add</button></div></div>`;
 }
 function addItem(k) {
-  const v = $("#in_" + k).value.trim();
+  const v = csVal("#in_" + k).trim();
   if (!v || bad(v)) return;
   w()[k].push(v);
   save();
@@ -2932,7 +2938,7 @@ function stuForm() {
 }
 function saveStu() {
   if (!adm()) return;
-  const v = [1, 2, 3, 4, 5, 6].map((i) => $("#f" + i).value.trim());
+  const v = [1, 2, 3, 4, 5, 6].map((i) => csVal("#f" + i).trim());
   if (!v[0]) return toast("Enter the student’s name");
   if (v.some(bad)) return;
   const x = w();
@@ -2961,7 +2967,7 @@ function staffForm() {
 }
 function saveStaff() {
   if (!adm()) return;
-  const v = [1, 2, 3, 4, 5, 6].map((i) => $("#f" + i).value.trim());
+  const v = [1, 2, 3, 4, 5, 6].map((i) => csVal("#f" + i).trim());
   if (!v[0]) return toast("Enter a name");
   if (v.some(bad)) return;
   const x = w();
@@ -3010,7 +3016,7 @@ async function notify() {
   render();
 }
 function saveMarks() {
-  const sub = $("#ms").value.trim();
+  const sub = csVal("#ms").trim();
   if (!sub) return toast("Enter a subject or exam");
   if (bad(sub)) return;
   let n = 0;
@@ -3035,7 +3041,7 @@ Section C (2 × 10): extended answers with examples.
 Plan: 10 min recap, 25 min teaching, 15 min practice, 10 min quiz.`;
 }
 async function genPaper() {
-  const b = { sub: S.user.sub, subject: $("#as").value.trim(), chapter: $("#ac").value.trim(), difficulty: $("#ad").value, kind: $("#ak").value };
+  const b = { sub: S.user.sub, subject: csVal("#as").trim(), chapter: csVal("#ac").trim(), difficulty: csVal("#ad"), kind: csVal("#ak") };
   if (!b.subject || !b.chapter) return toast("Enter a subject and chapter");
   if (bad(b.subject + b.chapter)) return;
   if (!aiQuota()) return;
@@ -3048,10 +3054,10 @@ async function genPaper() {
   }
 }
 function addLed() {
-  const a = +$("#la").value, c = $("#lc").value.trim();
+  const a = +csVal("#la"), c = csVal("#lc").trim();
   if (!a || !c) return toast("Enter a category and amount");
   if (bad(c)) return;
-  mkLed({ t: $("#lt").value, c, a, cur: $("#lu").value, m: $("#lm").value });
+  mkLed({ t: csVal("#lt"), c, a, cur: csVal("#lu"), m: csVal("#lm") });
 }
 async function mkLed(o) {
   const l = __spreadProps(__spreadValues({}, o), { d: today(), rc: "R-" + String(S.L.length + 1001) });
@@ -3065,9 +3071,9 @@ function collect(id) {
   modal(`<h3 class="text-lg font-bold">Collect fee · ${esc(s.name)}</h3>${fld("ca", "Amount", s.feeAmt, "number")}${sel("cm2", "Method", ALLG)}<button class="btn pri w-full mt-4" onclick="doCollect('${id}')">Record payment</button>`);
 }
 function doCollect(id) {
-  const s = w().students.find((a2) => a2.id === id), a = +$("#ca").value;
+  const s = w().students.find((a2) => a2.id === id), a = +csVal("#ca");
   if (!a) return toast("Enter an amount");
-  mkLed({ t: "Income", c: `Fee · ${s.name} (${s.feeCyc})`, a, cur: w().cur, m: $("#cm2").value });
+  mkLed({ t: "Income", c: `Fee · ${s.name} (${s.feeCyc})`, a, cur: w().cur, m: csVal("#cm2") });
 }
 function receipt(rc) {
   const l = S.L.find((a) => a.rc === rc), i = w().inst;
@@ -3075,7 +3081,7 @@ function receipt(rc) {
 }
 function send() {
   if (window.vrBusy && window.vrBusy()) return window.vrSend();
-  const v = $("#cm").value.trim();
+  const v = csVal("#cm").trim();
   if (!v || !P.cc || bad(v)) return;
   const x = w();
   x.th = x.th || {};
@@ -3142,7 +3148,7 @@ function setA(k, v) {
 }
 async function addUser() {
   if (!adm()) return;
-  const nm = $("#un").value.trim(), e = nph($("#ue").value), em = $("#um").value.trim().toLowerCase(), r = $("#ur").value, p = $("#up").value;
+  const nm = csVal("#un").trim(), e = nph(csVal("#ue")), em = csVal("#um").trim().toLowerCase(), r = csVal("#ur"), p = csVal("#up");
   if (!nm || !e || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em) || p.length < 8) return toast("Enter a name, phone, email and an 8+ character password");
   if (bad(nm)) return;
   if (w().users.some((u2) => u2.email === e)) return toast("That phone number already has access");
@@ -3178,24 +3184,24 @@ async function flush() {
 }
 async function sendFb() {
   var _a;
-  const m = $("#fm").value.trim();
+  const m = csVal("#fm").trim();
   if (!m) return toast("Write a message first");
   if (bad(m)) return;
-  const tp = $("#ft").value, ok = await relay("FEEDBACK", { topic: tp, message: m });
-  $("#fm").value = "";
+  const tp = csVal("#ft"), ok = await relay("FEEDBACK", { topic: tp, message: m });
+  csSet("#fm", "");
   modal(`<h3 class="font-bold mb-2">${ok ? "Sent to the founder" : "Saved, will send when the service is reachable"}</h3><div class="glass p-4 text-sm"><div class="font-bold">${esc(((_a = S.ws) == null ? void 0 : _a.inst.name) || "Visitor")}</div><div class="mu text-xs">${S.ws ? `${S.ws.id} · ${esc(S.user.sub)}.classphera.com` : "Not signed in"}</div><div class="mt-2"><b>${esc(tp)}</b></div><div>${esc(m)}</div></div><button class="btn w-full mt-4" onclick="closeM()">Close</button>`);
 }
 async function sendPubFb() {
-  const nm = $("#pfn").value.trim(), ct = $("#pfc").value.trim(), m = $("#pfm").value.trim(), tp = $("#pft").value;
+  const nm = csVal("#pfn").trim(), ct = csVal("#pfc").trim(), m = csVal("#pfm").trim(), tp = csVal("#pft");
   if (!nm) return toast("Enter your name");
   if (!ct) return toast("Enter your phone or email");
   if (!m) return toast("Write a message first");
   if (bad(nm) || bad(ct) || bad(m)) return;
   const full = "Name: " + nm + "\nContact: " + ct + "\n\n" + m;
   const ok = await relay("FEEDBACK", { topic: tp, message: full, name: nm, contact: ct });
-  $("#pfn").value = "";
-  $("#pfc").value = "";
-  $("#pfm").value = "";
+  csSet("#pfn", "");
+  csSet("#pfc", "");
+  csSet("#pfm", "");
   modal(`<h3 class="font-bold mb-2">${ok ? "Sent to the Founder" : "Saved, will send when the service is reachable"}</h3><div class="glass p-4 text-sm"><div class="font-bold">${esc(nm)}</div><div class="mu text-xs">${esc(ct)}</div><div class="mt-2"><b>${esc(tp)}</b></div><div>${esc(m)}</div></div><button class="btn w-full mt-4" onclick="closeM()">Close</button>`);
 }
 let DP = null;
@@ -3410,7 +3416,7 @@ addEventListener("offline", stat);
     };
   });
   window.mAdd = (k) => {
-    const a = $("#ma").value.trim(), b = $("#mb").value.trim(), s = $("#mc").value;
+    const a = csVal("#ma").trim(), b = csVal("#mb").trim(), s = csVal("#mc");
     if (!a) return toast("Enter a name or title");
     if (RX.test(a + b)) {
       threat("Injection in module", a);
@@ -3492,7 +3498,7 @@ addEventListener("offline", stat);
     return `<h3 class="font-extrabold mt-8 mb-3" style="font-size:1.1rem">Specialized tools</h3><div class="tg">${SUBS[k].map((n, i) => `<button onclick="nav('dash:${k}:${i}')">${esc(n[0])}<small>${((x.sub || {})[sk(k, i)] || []).length} records</small></button>`).join("")}</div>`;
   }
   window.subAdd = (k, i) => {
-    const a = $("#sa").value.trim(), b = $("#sb").value.trim(), s = $("#sc").value;
+    const a = csVal("#sa").trim(), b = csVal("#sb").trim(), s = csVal("#sc");
     if (!a) return toast("Enter a title");
     if (bad(a) || bad(b)) return;
     const x = w();
@@ -3676,7 +3682,7 @@ addEventListener("offline", stat);
   window.saveStu = () => {
     if (!adm()) return;
     if (full()) return toast("Plan limit reached (" + lim() + " students). Upgrade under Pricing");
-    const v = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => $("#f" + i).value.trim());
+    const v = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => csVal("#f" + i).trim());
     if (!v[0]) return toast("Enter the student’s name");
     if (v.some(bad)) return;
     const x = w();
@@ -3709,10 +3715,10 @@ addEventListener("offline", stat);
     sfDl();
   };
   window.sfDl = () => {
-    $("#sfl").innerHTML = fvals($("#sfk").value).map((v) => `<option value="${esc(v)}">`).join("");
+    $("#sfl").innerHTML = fvals(csVal("#sfk")).map((v) => `<option value="${esc(v)}">`).join("");
   };
   window.sfOk = () => {
-    const k = $("#sfk").value, v = $("#sfv").value.trim();
+    const k = csVal("#sfk"), v = csVal("#sfv").trim();
     if (!v || bad(v)) return;
     (P.sf = P.sf || []).push({ k, v });
     close();
@@ -3736,7 +3742,7 @@ addEventListener("offline", stat);
   }
   const stu = (id) => w().students.find((a) => a.id === id);
   window.remAdd = (id) => {
-    const v = $("#rmk").value.trim();
+    const v = csVal("#rmk").trim();
     if (!v || bad(v)) return;
     const s = stu(id);
     (s.rem = s.rem || []).unshift({ d: today(), x: v });
@@ -3748,7 +3754,7 @@ addEventListener("offline", stat);
     modal(`<h3 class="font-bold text-lg">Add custom field</h3>${fld("cfn", "Field name")}${fld("cfv", "Value")}<button class="btn pri w-full mt-4" onclick="cfSave('${id}')">Save field</button>`);
   };
   window.cfSave = (id) => {
-    const n = $("#cfn").value.trim(), v = $("#cfv").value.trim();
+    const n = csVal("#cfn").trim(), v = csVal("#cfv").trim();
     if (!__rx("^[\\p{L}\\p{N} _-]{1,40}$", "u", /^[A-Za-z0-9\u00C0-\u024F\u0300-\u036F\u0370-\u052F\u0590-\u06FF\u0750-\u077F\u0900-\u0DFF\u0E00-\u0E7F\u3040-\u9FFF\uAC00-\uD7AF _-]{1,40}$/).test(n) || /^(__proto__|constructor|prototype)$/i.test(n)) return toast("Use letters, numbers and spaces for the field name");
     if (bad(v)) return;
     const s = stu(id);
@@ -4906,7 +4912,7 @@ addEventListener("offline", stat);
     return sec("Secure messages · Class teacher / Head of institution", `<button type="button" class="gv-mc" onclick="gvMsgOpen()"><i class="gv-mci"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.5-4.6A8 8 0 1 1 21 12z"/><path d="M8.5 11h7M8.5 14.5h4"/></svg></i><span class="gv-mct"><b>অভিভাবক টিচারের সাথে যোগাযোগ করুন</b><small>${l ? esc(String(l.x || "").slice(0, 80)) : "Start a private conversation with the school."}</small></span><svg class="gv-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button><p class="text-xs mu mt-3">🔒 Sent over TLS to your institution only.</p>`);
   };
   window.gSend = async () => {
-    const x = $("#gmg").value.trim();
+    const x = csVal("#gmg").trim();
     if (!x || bad(x)) return;
     try {
       const j = await gp2("/api/g/send", { token: G.token, text: x });
@@ -5614,7 +5620,7 @@ addEventListener("offline", stat);
     const go2 = () => {
       M.push(m);
       gvKeep(m);
-      const typed = $("#cm") ? $("#cm").value : "";
+      const typed = $("#cm") ? csVal("#cm") : "";
       render();
       const n = $("#cm");
       if (n) {
@@ -5809,7 +5815,7 @@ addEventListener("offline", stat);
     toast(v ? "CCTV enabled. Re-publish to apply." : "CCTV disabled. Re-publish to apply.");
   };
   window.gaNote = async () => {
-    const t2 = $("#gnt").value.trim();
+    const t2 = csVal("#gnt").trim();
     if (!adm() || !t2 || bad(t2)) return;
     const x = w(), u = $("#gnu").checked;
     try {
@@ -5828,7 +5834,7 @@ addEventListener("offline", stat);
   D.ntc = () => nt0() + (adm() ? `<div class="glass p-4 mt-4"><h3 class="font-bold">📢 Broadcast notice</h3><p class="text-xs mu mb-2">One click sends this notice to every teacher and staff member (shown when they log in) and publishes it to all student and guardian portals.</p><input id="bct" maxlength="50" placeholder="Title (optional)"><textarea id="bcm" maxlength="240" rows="3" placeholder="Write the notice"></textarea><label class="flex gap-2 items-center mt-2"><input id="bcu" type="checkbox" style="width:auto"> Mark as urgent</label><button type="button" class="btn pri mt-2" onclick="bcSend()">Send to everyone</button><div class="mt-3">${bcRows()}</div></div>` : "");
   window.bcSend = async () => {
     if (!adm()) return;
-    const h = $("#bct").value.trim(), m = $("#bcm").value.trim();
+    const h = csVal("#bct").trim(), m = csVal("#bcm").trim();
     if (!m || bad(m) || h && bad(h)) return toast("Write the notice first");
     const x = w();
     x.board = x.board || [];
@@ -6560,7 +6566,7 @@ addEventListener("offline", stat);
     }
   };
   window.aSend = async (m) => {
-    const i = A2.sel, v = (n) => ($("#ap" + n).value || "").trim(), mark = (ns) => {
+    const i = A2.sel, v = (n) => (csVal("#ap" + n) || "").trim(), mark = (ns) => {
       ns.forEach((n) => $("#ap" + n).classList.add("afe"));
       const f = $("#ap" + ns[0]);
       f.focus();
@@ -6639,7 +6645,7 @@ Message: ${v(8) || "-"}`, ap = { name: v(1), dob: v(2), cls: v(3), guardian: v(1
   D.web = () => wb0() + (adm() ? pubCard() : "");
   window.gaPub = async () => {
     if (!adm()) return;
-    const v = (i) => ($("#" + i).value || "").trim(), x = w(), p = { listed: $("#pb0").checked, country: v("pb1"), city: v("pb2"), address: v("pb3"), phone: v("pb4"), email: v("pb5"), wa: v("pb6"), admission: v("pb7"), about: v("pb8"), fees: (x.pub || {}).fees, classes: (x.pub || {}).classes, modes: (x.pub || {}).modes };
+    const v = (i) => (csVal("#" + i) || "").trim(), x = w(), p = { listed: $("#pb0").checked, country: v("pb1"), city: v("pb2"), address: v("pb3"), phone: v("pb4"), email: v("pb5"), wa: v("pb6"), admission: v("pb7"), about: v("pb8"), fees: (x.pub || {}).fees, classes: (x.pub || {}).classes, modes: (x.pub || {}).modes };
     if (Object.values(p).some((a) => typeof a === "string" && bad(a))) return;
     if (p.email && !EM.test(p.email)) return toast("Enter a valid email");
     x.pub = p;
@@ -6676,7 +6682,7 @@ Message: ${v(8) || "-"}`, ap = { name: v(1), dob: v(2), cls: v(3), guardian: v(1
     };
     window.aoSave = async () => {
       if (!adm()) return;
-      const v = (i) => ($("#" + i).value || "").trim(), ph = v("ao1"), em = v("ao2"), wa = v("ao3"), fa = v("ao4"), fm = v("ao5"), fy = v("ao6"), ab = v("ao7"), cl = v("ao8"), md = v("ao9");
+      const v = (i) => (csVal("#" + i) || "").trim(), ph = v("ao1"), em = v("ao2"), wa = v("ao3"), fa = v("ao4"), fm = v("ao5"), fy = v("ao6"), ab = v("ao7"), cl = v("ao8"), md = v("ao9");
       if ([ph, em, wa, fa, fm, fy, ab, cl, md].some((a2) => bad(a2))) return;
       if (em && !EM.test(em)) return toast("Enter a valid email");
       if (ph && !PH.test(ph)) return toast("Enter a valid phone number");
@@ -7078,7 +7084,7 @@ Message: ${v(8) || "-"}`, ap = { name: v(1), dob: v(2), cls: v(3), guardian: v(1
       if (!adm() || aoBusy) return;
       const a = aoItems.find((r) => r.id === id);
       if (!a) return;
-      const cls = ($("#ok1").value || "").trim(), fa = Math.max(0, +$("#ok2").value || 0), fm = Math.max(0, +$("#ok3").value || 0);
+      const cls = (csVal("#ok1") || "").trim(), fa = Math.max(0, +csVal("#ok2") || 0), fm = Math.max(0, +csVal("#ok3") || 0);
       if (!cls || bad(cls)) return toast("Enter the class");
       aoBusy = 1;
       const x = w();
@@ -9142,7 +9148,7 @@ for (let i = 1; i <= 3; i++) console.log(i * i);</textarea><span id="gsls" class
   }
   window.pzSavePm = () => {
     if (!can("finance")) return;
-    const x = pzX(), v = { bKash: $("#pmb1").value.trim(), Nagad: $("#pmn1").value.trim(), Rocket: $("#pmr1").value.trim() };
+    const x = pzX(), v = { bKash: csVal("#pmb1").trim(), Nagad: csVal("#pmn1").trim(), Rocket: csVal("#pmr1").trim() };
     for (const k in v) {
       if (v[k] && !/^[\d+\-\s]{6,20}$/.test(v[k])) return toast(k + ": enter digits only");
       if (bad(v[k])) return;
@@ -9163,7 +9169,7 @@ for (let i = 1; i <= 3; i++) console.log(i * i);</textarea><span id="gsls" class
   };
   window.pzAnnounce = () => {
     if (!can("finance")) return;
-    const x = pzX(), c = $("#fck").value, k = c === "Monthly Fee" ? "m" : c === "Exam Fee" ? "e" : "c", t0 = ($("#fct").value || "").trim().slice(0, 40), a = +$("#fca").value, due = $("#fcd").value, from = $("#fcf").value, rec = $("#fcr").value === "Every month" ? "monthly" : "", g = ($("#fcg").value || "").trim();
+    const x = pzX(), c = csVal("#fck"), k = c === "Monthly Fee" ? "m" : c === "Exam Fee" ? "e" : "c", t0 = (csVal("#fct") || "").trim().slice(0, 40), a = +csVal("#fca"), due = csVal("#fcd"), from = csVal("#fcf"), rec = csVal("#fcr") === "Every month" ? "monthly" : "", g = (csVal("#fcg") || "").trim();
     if (!(a > 0)) return toast("Enter an amount");
     if (k === "c" && !t0) return toast("Enter a title for a custom fee");
     if (bad(t0 + g)) return;
@@ -9420,7 +9426,7 @@ try {
       };
       modal(`<div class="text-center"><div class="hd font-extrabold text-xl">${esc(w().inst.name)}</div><div class="text-xs mu">Academic transcript · ${esc(nm(id))} · ${esc(id)}</div></div>${Object.keys(by).sort().map((s) => `<h4 class="font-bold mt-4">${esc(s)}</h4><table><tr><th>Course</th><th>Cr</th><th>Marks</th><th>Grade</th><th>GP</th></tr>${by[s].map((r) => `<tr><td>${esc(r.co)}</td><td>${r.cr}</td><td>${r.mk}</td><td>${G4(r.mk)[0]}</td><td>${G4(r.mk)[1].toFixed(2)}</td></tr>`).join("")}</table><div class="text-sm">SGPA <b>${gp2(by[s]).toFixed(2)}</b></div>`).join("")}<div class="glass p-3 mt-4 text-center">CGPA <b class="text-xl">${gp2(a).toFixed(2)}</b> / 4.00 · ${sum(a, "cr")} credits</div><button class="btn pri w-full mt-4" onclick="print()">Print or save as PDF</button>`);
     };
-    XT.gpa = { t: "GPA, CGPA and transcript generator", d: "Automated 4.00-scale grading with a digital, printable transcript.", c: [{ k: "res", t: "Results", f: [["sid", "Student", "S"], ["sem", "Semester", "t"], ["co", "Course", "t"], ["cr", "Credit hours", "n"], ["mk", "Marks (0-100)", "n"]], chk: (r) => r.cr > 0 && r.mk !== "" && r.mk <= 100 ? "" : "Enter credits and marks (0-100)", v: [["Grade", (r) => tag(G4(r.mk)[0], r.mk >= 40 ? "#10b981" : "#ef4444")], ["GP", (r) => G4(r.mk)[1].toFixed(2)]], sum: () => `<div class="xp"><div class="xf"><div><label>Transcript for</label><select id="xts">${w().students.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join("")}</select></div><button class="btn pri xgo" onclick="xTr($('#xts').value)">View transcript</button></div></div>` }] };
+    XT.gpa = { t: "GPA, CGPA and transcript generator", d: "Automated 4.00-scale grading with a digital, printable transcript.", c: [{ k: "res", t: "Results", f: [["sid", "Student", "S"], ["sem", "Semester", "t"], ["co", "Course", "t"], ["cr", "Credit hours", "n"], ["mk", "Marks (0-100)", "n"]], chk: (r) => r.cr > 0 && r.mk !== "" && r.mk <= 100 ? "" : "Enter credits and marks (0-100)", v: [["Grade", (r) => tag(G4(r.mk)[0], r.mk >= 40 ? "#10b981" : "#ef4444")], ["GP", (r) => G4(r.mk)[1].toFixed(2)]], sum: () => `<div class="xp"><div class="xf"><div><label>Transcript for</label><select id="xts">${w().students.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join("")}</select></div><button class="btn pri xgo" onclick="xTr(csVal('#xts'))">View transcript</button></div></div>` }] };
     XT.thesis = { t: "Research and thesis portal", d: "Thesis submission with supervisor approval flow. Tap the status to move it to the next stage.", c: [{ k: "thz", t: "Submissions", st: ["Submitted", "Under review", "Revision requested", "Approved", "Rejected"], f: [["sid", "Student", "S"], ["ti", "Thesis title", "t"], ["sv", "Supervisor", "T"], ["lk", "Paper link or file name", "t"]] }] };
     XT.batch = { t: "Batch and shift management", d: "Morning and evening shifts, batches and student assignment.", c: [
       { k: "bch", t: "Batches", f: [["nm", "Batch name", "t"], ["sh", "Shift", ["Morning", "Evening"]], ["tm", "Days and time", "t"], ["cp", "Capacity", "n"]], v: [["Enrolled", (r) => w().students.filter((s) => s.batch === r.nm).length + " / " + (r.cp || "—")]], sum: (a) => sm([["Batches", a.length], ["Morning", a.filter((r) => r.sh === "Morning").length], ["Evening", a.filter((r) => r.sh === "Evening").length]]) },
@@ -9469,10 +9475,10 @@ try {
     }, v: [["Questions", (r) => (r.qs || []).length], ["", (r) => ed() ? `<button class="btn" onclick="xQ('${r.id}')">+ Question</button><button class="btn pri" style="margin-left:.5rem" onclick="xTake('${r.id}')">Take</button>` : ""]] }, { k: "mqr", t: "Result matrix", f: [], nt: 1, sum: evalMx }, { k: "mqk", t: "Merit ranks", f: [], nt: 1, sum: () => rankMx() }] };
     window.xQ = (id) => modal(`<h3 class="text-lg font-bold">Add MCQ</h3>${fld("mqq", "Question")}${[0, 1, 2, 3].map((i) => fld("mqo" + i, "Option " + "ABCD"[i])).join("")}${sel("mqa", "Correct answer", ["A", "B", "C", "D"])}<button class="btn pri w-full mt-4" onclick="xQs('${id}')">Save question</button>`);
     window.xQs = (id) => {
-      const q = $("#mqq").value.trim(), o = [0, 1, 2, 3].map((i) => $("#mqo" + i).value.trim());
+      const q = csVal("#mqq").trim(), o = [0, 1, 2, 3].map((i) => csVal("#mqo" + i).trim());
       if (!q || o.some((a) => !a)) return toast("Fill in the question and all four options");
       if ([q, ...o].some(bad)) return;
-      R("mq").find((e) => e.id === id).qs.push({ q, o, a: "ABCD".indexOf($("#mqa").value) });
+      R("mq").find((e) => e.id === id).qs.push({ q, o, a: "ABCD".indexOf(csVal("#mqa")) });
       save();
       close();
       render();
@@ -9492,7 +9498,7 @@ try {
         if (k && +k.value === q.a) c++;
       });
       const t2 = e.qs.length, p = Math.round(c * 100 / t2);
-      R("mqr").unshift({ id: rid(), eid: id, sid: $("#mqs").value, sc: c, tot: t2, p, at: today() });
+      R("mqr").unshift({ id: rid(), eid: id, sid: csVal("#mqs"), sc: c, tot: t2, p, at: today() });
       save();
       render();
       modal(`<div class="text-center"><div class="text-3xl font-extrabold">${c}/${t2}</div><div class="text-lg">${p}% · Grade ${G5(p)[0]}</div><button class="btn pri w-full mt-4" onclick="closeM()">Close</button></div>`);
@@ -9759,10 +9765,10 @@ try {
       };
       window.ptCertAdd = () => {
         if (!adm()) return;
-        const s = w().students.find((x) => x.id === $("#ptcs").value), rm = $("#ptcr").value.trim();
+        const s = w().students.find((x) => x.id === csVal("#ptcs")), rm = csVal("#ptcr").trim();
         if (!s) return toast("Select a student first");
         if (bad(rm)) return;
-        const c = issue(s, $("#ptct").value, $("#ptcl").value, rm);
+        const c = issue(s, csVal("#ptct"), csVal("#ptcl"), rm);
         save();
         render();
         ptCertView(c.id);
@@ -10061,7 +10067,7 @@ try {
     const gLet = (g) => g >= 5 ? "A+" : g >= 4 ? "A" : g >= 3.5 ? "A-" : g >= 3 ? "B" : g >= 2 ? "C" : g >= 1 ? "D" : "F";
     D.rcard = () => {
       const T = w().students;
-      return `<div class="xw">${H("GPA report cards")}<p class="xs">Bangladeshi 5.00-scale report card built from each student's subject marks and continuous assessment records. Print it or save it as a PDF.</p>${T.length ? `<div class="xp"><div class="xf"><div><label>Student</label><select id="xrs">${T.map((s) => `<option value="${esc(s.id)}">${esc(s.name)} · ${esc(s.cls || "")}</option>`).join("")}</select></div><button class="btn pri xgo" onclick="xRcard($('#xrs').value)">View report card</button></div></div>` : '<div class="empty">Add students first.</div>'}</div>`;
+      return `<div class="xw">${H("GPA report cards")}<p class="xs">Bangladeshi 5.00-scale report card built from each student's subject marks and continuous assessment records. Print it or save it as a PDF.</p>${T.length ? `<div class="xp"><div class="xf"><div><label>Student</label><select id="xrs">${T.map((s) => `<option value="${esc(s.id)}">${esc(s.name)} · ${esc(s.cls || "")}</option>`).join("")}</select></div><button class="btn pri xgo" onclick="xRcard(csVal('#xrs'))">View report card</button></div></div>` : '<div class="empty">Add students first.</div>'}</div>`;
     };
     window.xRcard = (id) => {
       const x = w(), s = x.students.find((a) => a.id === id);
@@ -10242,7 +10248,7 @@ ${GRP.map((g) => {
       toast("Saved");
     };
     window.xTx = () => {
-      const a = +$("#xta").value || 0, t2 = xc().tax || { n: "VAT", r: 0 }, x = a * t2.r / 100;
+      const a = +csVal("#xta") || 0, t2 = xc().tax || { n: "VAT", r: 0 }, x = a * t2.r / 100;
       $("#xtx").innerHTML = `<small>${esc(t2.n)} ${t2.r}%</small><b>${cur()} ${fm(x.toFixed(2))} · Total ${cur()} ${fm((a + x).toFixed(2))}</b>`;
     };
     const qrl = () => new Promise((ok, no) => {
@@ -10255,7 +10261,7 @@ ${GRP.map((g) => {
     });
     D.idc = () => {
       const x = w();
-      return `<div class="xw">${H("Digital ID card generator")}<p class="xs">Printable card with an embedded QR code for any student or staff member.</p>${x.students.length + x.staff.length ? `<div class="xp"><div class="xf"><div><label>Person</label><select id="xcp">${x.students.map((s) => `<option value="${esc(s.id)}">${esc(s.name)} · Student</option>`).join("")}${x.staff.map((s) => `<option value="${esc(s.id)}">${esc(s.name)} · Staff</option>`).join("")}</select></div><button class="btn pri xgo" onclick="xCard($('#xcp').value)">Generate card</button></div></div>` : '<div class="empty">Add students or staff first.</div>'}</div>`;
+      return `<div class="xw">${H("Digital ID card generator")}<p class="xs">Printable card with an embedded QR code for any student or staff member.</p>${x.students.length + x.staff.length ? `<div class="xp"><div class="xf"><div><label>Person</label><select id="xcp">${x.students.map((s) => `<option value="${esc(s.id)}">${esc(s.name)} · Student</option>`).join("")}${x.staff.map((s) => `<option value="${esc(s.id)}">${esc(s.name)} · Staff</option>`).join("")}</select></div><button class="btn pri xgo" onclick="xCard(csVal('#xcp'))">Generate card</button></div></div>` : '<div class="empty">Add students or staff first.</div>'}</div>`;
     };
     window.xCard = async (id) => {
       const x = w(), s = x.students.find((a) => a.id === id), p = s || x.staff.find((a) => a.id === id);
@@ -10275,7 +10281,7 @@ ${GRP.map((g) => {
     };
     window.xCam = () => {
       if (!adm()) return;
-      const n = $("#xcn").value.trim(), u = $("#xcu").value.trim();
+      const n = csVal("#xcn").trim(), u = csVal("#xcu").trim();
       if (!n || bad(n + u)) return toast("Enter a room name");
       if (!/^https:\/\//i.test(u)) return toast("The address must start with https://");
       R("cam").push({ id: rid(), n, u });
@@ -10309,7 +10315,7 @@ ${GRP.map((g) => {
     D.aia = () => `<div class="xw">${H("AI academic assistant")}<p class="xs">Builds a performance summary from attendance, marks, grades and Hifz logs.</p>${w().students.length ? `<div class="xp"><div class="xf"><div><label>Student</label><select id="xas">${w().students.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}</select></div><button class="btn pri xgo" onclick="xRep()">Generate report</button></div></div><pre id="xo" class="xo">Choose a student and press Generate.</pre><div class="flex gap-2"><button class="btn" onclick="navigator.clipboard&&navigator.clipboard.writeText($('#xo').textContent).then(()=>toast('Copied'))">Copy</button><button class="btn" onclick="xPrint()">Print</button></div>` : '<div class="empty">Add students first.</div>'}</div>`;
     window.xPrint = () => modal(`<pre class="text-sm" style="white-space:pre-wrap;font-family:inherit">${esc($("#xo").textContent)}</pre><button class="btn pri w-full mt-4" onclick="print()">Print or save as PDF</button>`);
     window.xRep = async () => {
-      const x = w(), id = $("#xas").value, s = x.students.find((a) => a.id === id), o = $("#xo");
+      const x = w(), id = csVal("#xas"), s = x.students.find((a) => a.id === id), o = $("#xo");
       if (!s) return;
       const dy = Object.keys(x.att || {}).filter((d) => x.att[d][id]), pr = dy.filter((d) => x.att[d][id] === "Present").length, at = dy.length ? Math.round(pr * 100 / dy.length) : null, mk = avg(s), g = R("grade").filter((r) => r.sid === id), gp2 = g.length ? g.reduce((a, r) => a + G5(r.tot)[1], 0) / g.length : null, hf = R("hifz").filter((r) => r.sid === id), hc = GRD.map((q) => gcnt(hf, q)), st = [], fo = [];
       if (at != null) (at >= 90 ? st : at < 75 ? fo : []).push(at >= 90 ? "excellent attendance" : "attendance below 75%");
@@ -10581,9 +10587,13 @@ setTimeout(() => {
       }
     };
     window.csBad = bad;
+    let subCtl = null;
     async function subChk(u) {
       try {
-        const j = await rq("/api/subdomain/check", { sub: u });
+        if (subCtl) subCtl.abort();
+        const ctl = subCtl = new AbortController();
+        const j = await rq("/api/subdomain/check", { sub: u }, 15e3, ctl.signal);
+        if (ctl.signal.aborted) return "err";
         if (!j || !j.valid) return "invalid";
         return j.available ? "ok" : "taken";
       } catch (e) {
@@ -10691,7 +10701,7 @@ setTimeout(() => {
           const c = CM.get(g("wk").toLowerCase());
           if (!c) er.push(["wk", sy("Please select a valid country", "তালিকা থেকে একটি সঠিক দেশ বেছে নিন")]);
           else {
-            $("#wk").value = c[0];
+            csSet("#wk", c[0]);
             fix("wk");
           }
         }
@@ -10701,7 +10711,7 @@ setTimeout(() => {
           const p = phone2(g("wh"), P.w.wk);
           if (p.e) er.push(["wh", p.e]);
           else {
-            $("#wh").value = p.v;
+            csSet("#wh", p.v);
             fix("wh");
             try {
               ls.set("cs_cc", P.w.wk);
@@ -10710,7 +10720,7 @@ setTimeout(() => {
           }
           if (!/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(g("wm"))) er.push(["wm", "Enter a valid email address"]);
           else fix("wm");
-          const pw = $("#wp").value;
+          const pw = csVal("#wp");
           if (pw.length < 8 || !/[A-Za-z]/.test(pw) || !/\d/.test(pw)) er.push(["wp", "Use 8+ characters with letters and numbers"]);
           else fix("wp");
         }
@@ -10808,7 +10818,7 @@ setTimeout(() => {
     window.csEnter = enter;
     window.login = async function() {
       if (Date.now() < S.lock) return toast("Too many attempts. Try again in a minute.");
-      const dm = $("#ld").value, ph = nph($("#lh").value), em = $("#le").value.trim().toLowerCase(), pw = $("#lp").value;
+      const dm = csVal("#ld"), ph = nph(csVal("#lh")), em = csVal("#le").trim().toLowerCase(), pw = csVal("#lp");
       if (!dm.trim() || !ph || !em || !pw) return toast("Fill in all four fields");
       if (RX.test(dm + em)) {
         threat("Injection in login", dm + " " + em);
@@ -10820,7 +10830,7 @@ setTimeout(() => {
       if (btn) btn.disabled = true;
       try {
         const f = await fp();
-        const phs = loginPhones2($("#lh").value);
+        const phs = loginPhones2(csVal("#lh"));
         let j = null, ph1 = ph, e0 = null;
         for (let i = 0; i < phs.length; i++) {
           const c = phs[i];
@@ -11312,7 +11322,7 @@ var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
       modal(`<h3 class="text-lg font-bold">🔑 ${esc(title)}</h3>${extra}<label>Master Recovery PIN</label><input id="mpin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"><div id="mpm"></div><button class="btn pri w-full mt-4" id="mpgo">Confirm</button>`);
       const b = $("#mpgo");
       b.onclick = async () => {
-        const v = $("#mpin").value.trim(), msg = (t) => {
+        const v = csVal("#mpin").trim(), msg = (t) => {
           $("#mpm").innerHTML = `<div class="cs-msg">⚠ ${t}</div>`;
         };
         if (!/^\d{6}$/.test(v)) return msg("Enter the 6-digit PIN");
@@ -11370,7 +11380,7 @@ var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
       modal(`<h3 class="text-lg font-bold">Confirm your password</h3><label>Administrator password</label><input id="apw" type="password" autocomplete="current-password"><div id="apm"></div><button class="btn pri w-full mt-4" id="apgo">Continue</button>`);
       $("#apgo").onclick = async () => {
         const u = w().users.find((x) => x.email === S.user.email);
-        if (u && u.p === await hash(u.salt + $("#apw").value)) await then();
+        if (u && u.p === await hash(u.salt + csVal("#apw"))) await then();
         else $("#apm").innerHTML = '<div class="cs-msg">⚠ Wrong password</div>';
       };
     }
@@ -11974,7 +11984,7 @@ var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
 (() => {
   try {
     let kr2 = function(keep) {
-      const q = $("#e-kq").value.trim().toLowerCase(), r = pool().filter((s) => !q || (s.name + " " + s.id + " " + s.cls).toLowerCase().includes(q)).slice(0, 8);
+      const q = csVal("#e-kq").trim().toLowerCase(), r = pool().filter((s) => !q || (s.name + " " + s.id + " " + s.cls).toLowerCase().includes(q)).slice(0, 8);
       $("#e-kr").innerHTML = r.length ? r.map((s, i) => `<button class="e-i ${i === ki ? "on" : ""}" data-id="${esc(s.id)}"><span>${esc(s.name)}</span><small>${esc(s.id)} · ${esc(s.cls)}</small></button>`).join("") : "<small>No student found.</small>";
       $("#e-kr").querySelectorAll(".e-i").forEach((b) => b.onclick = () => {
         kk.classList.remove("open");
@@ -12339,7 +12349,7 @@ var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
         };
       }
       kk.classList.add("open");
-      $("#e-kq").value = "";
+      csSet("#e-kq", "");
       ki = 0;
       kr2();
       setTimeout(() => $("#e-kq").focus(), 30);
@@ -12358,7 +12368,7 @@ var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
       }
     };
     window.csPin = async (id) => {
-      let p = $("#e-pin").value.trim();
+      let p = csVal("#e-pin").trim();
       {
         const c = p.replace(/[\s-]/g, "").toUpperCase().replace(/O/g, "0").replace(/[IL]/g, "1");
         if (/^[0-9A-Z]{20}$/.test(c)) p = c.match(/.{4}/g).join("-");
@@ -20830,7 +20840,7 @@ ${av.length ? `<section class="fx-card"><div class="fx-h"><h3>${T("Audit trail",
   FX.save = async () => {
     const c = FX.cs, s = sOf(c.sid), rows = c.rows.filter((r) => String(r.n).trim() && +r.a > 0);
     if (!rows.length) return toast(T("Add at least one fee head with an amount.", "অন্তত একটি খাত ও পরিমাণ দিন।"));
-    if (!s && !(document.getElementById("fxpn").value || "").trim()) return toast(T("Choose a student or type the payer name.", "ছাত্র বেছে নিন বা প্রদানকারীর নাম লিখুন।"));
+    if (!s && !(csValId("fxpn") || "").trim()) return toast(T("Choose a student or type the payer name.", "ছাত্র বেছে নিন বা প্রদানকারীর নাম লিখুন।"));
     if (!c.ms.length) return toast(T("Select at least one month.", "কমপক্ষে একটি মাস বেছে নিন।"));
     const ms = c.ms.slice().sort(), K = ms.length;
     const sub1 = rows.reduce((t, r) => t + r.a, 0), ds1 = rows.reduce((t, r) => t + Math.min(+r.d || 0, r.a), 0), net1 = sub1 - ds1;
@@ -20843,10 +20853,10 @@ ${av.length ? `<section class="fx-card"><div class="fx-h"><h3>${T("Audit trail",
     if (pool > 0) fp[ms[K - 1]] = r2((fp[ms[K - 1]] || 0) + pool);
     let rp = pr, rr = rec;
     const it = rows.map((r) => { const a = r.a * K, d = Math.min(+r.d || 0, r.a) * K, n = a - d, cv = Math.min(n, rp); rp -= cv; const p = Math.min(n - cv, rr); rr -= p; return { n: String(r.n).trim().slice(0, 60), a, d, pp: cv, p }; });
-    const name = s ? s.name : document.getElementById("fxpn").value.trim().slice(0, 80), heads = rows.map((r) => String(r.n).trim().slice(0, 60)).join(", ");
+    const name = s ? s.name : csValId("fxpn").trim().slice(0, 80), heads = rows.map((r) => String(r.n).trim().slice(0, 60)).join(", ");
     if (typeof bad === "function" && (bad(name) || bad(heads))) return;
     const mtxt = K > 3 ? ms[0] + " … " + ms[K - 1] : ms.join(", ");
-    const o = { t: "Income", c: `Fee · ${name} (${heads} · ${mtxt})`, ck: "Fees", a: rec, cur: cur(), m: document.getElementById("fxm").value, sid: s ? s.id : "", sn: name, pm: ms[0], it, ds: ds1 * K, nt: net1 * K, pr, du: Math.max(0, r2(need - rec)), rf: (document.getElementById("fxrf").value || "").trim().slice(0, 60), nb: (document.getElementById("fxnb").value || "").trim().slice(0, 120), tm: Date.now(), by: by() };
+    const o = { t: "Income", c: `Fee · ${name} (${heads} · ${mtxt})`, ck: "Fees", a: rec, cur: cur(), m: csValId("fxm"), sid: s ? s.id : "", sn: name, pm: ms[0], it, ds: ds1 * K, nt: net1 * K, pr, du: Math.max(0, r2(need - rec)), rf: (csValId("fxrf") || "").trim().slice(0, 60), nb: (csValId("fxnb") || "").trim().slice(0, 120), tm: Date.now(), by: by() };
     if (K > 1) { o.fm = ms; o.fp = fp; }
     FX.cs = null;
     await window.mkLed(o);
@@ -20875,20 +20885,20 @@ ${av.length ? `<section class="fx-card"><div class="fx-h"><h3>${T("Audit trail",
     modal(`<h3 class="text-lg font-bold">${T("New entry", "নতুন এন্ট্রি")}</h3><div class="fx-f"><div id="fxae">${draw()}</div><div class="two"><div><label>${T("Amount", "পরিমাণ")}</label><input id="fxaa" type="number" min="0" inputmode="decimal"></div><div><label>${T("Currency", "মুদ্রা")}</label><select id="fxau">${["BDT", "USD", "EUR", "GBP", "SAR", "AED", "INR", "USDT", "BTC"].map((c) => `<option ${c === cur() ? "selected" : ""}>${c}</option>`).join("")}</select></div></div><div class="two"><div><label>${T("Method", "পদ্ধতি")}</label><select id="fxam">${["Cash"].concat(ALLG.filter((g) => g !== "Cash")).map((g) => `<option>${esc(g)}</option>`).join("")}</select></div><div><label>${T("From / to (optional)", "কার কাছ থেকে / কাকে (ঐচ্ছিক)")}</label><input id="fxap" type="text"></div></div><label>${T("Note (optional)", "নোট (ঐচ্ছিক)")}</label><input id="fxan" type="text"></div><button class="fx-go w" style="margin-top:1rem" onclick="FX.addSave()">${sv("receipt")}${T("Save and print receipt", "সংরক্ষণ ও রশীদ প্রিন্ট")}</button><button class="btn w-full mt-2" onclick="closeM()">${T("Cancel", "বাতিল")}</button>`);
   };
   FX.addSave = async () => {
-    const t = FX.ae.t, a = +document.getElementById("fxaa").value, cc = (document.getElementById("fxcc").value || "").trim().slice(0, 80), ck = FX.ae.ck, pur = ck || cc;
+    const t = FX.ae.t, a = +csValId("fxaa"), cc = (csValId("fxcc") || "").trim().slice(0, 80), ck = FX.ae.ck, pur = ck || cc;
     if (!(a > 0)) return toast(T("Enter an amount.", "পরিমাণ দিন।"));
     if (!pur) return toast(T("Choose or type a category.", "খাত বেছে নিন বা লিখুন।"));
     if (typeof bad === "function" && bad(pur)) return;
-    const lab = ck ? catLabel(ck) : pur, pe = (document.getElementById("fxap").value || "").trim().slice(0, 80), nb = (document.getElementById("fxan").value || "").trim().slice(0, 120);
+    const lab = ck ? catLabel(ck) : pur, pe = (csValId("fxap") || "").trim().slice(0, 80), nb = (csValId("fxan") || "").trim().slice(0, 120);
     FX.ae = null;
-    await window.mkLed({ t, c: lab + (pe ? " · " + pe : ""), ck: ck || cc, a, cur: document.getElementById("fxau").value, m: document.getElementById("fxam").value, pe, nb, tm: Date.now(), by: by() });
+    await window.mkLed({ t, c: lab + (pe ? " · " + pe : ""), ck: ck || cc, a, cur: csValId("fxau"), m: csValId("fxam"), pe, nb, tm: Date.now(), by: by() });
   };
   FX.voidAsk = (rc) => {
     const l = LD().find((x) => x.rc === rc); if (!l || !adm()) return;
     modal(`<h3 class="text-lg font-bold">${T("Void this entry?", "এই এন্ট্রি বাতিল করবেন?")}</h3><p class="fx-note">${esc(l.rc)} · ${money(l.a, l.cur)}<br>${T("The entry stays in the ledger marked VOID and is left out of all totals. This is recorded in the audit trail.", "এন্ট্রিটি খাতায় বাতিল চিহ্নসহ থাকবে এবং কোনো হিসাবে ধরা হবে না। এটি অডিট ট্রেইলে লেখা থাকবে।")}</p><div class="fx-f"><label>${T("Reason (required)", "কারণ (আবশ্যক)")}</label><input id="fxvw" type="text" maxlength="120"></div><button class="fx-go w red" style="margin-top:1rem" onclick="FX.voidDo('${esc(rc)}')">${T("Void entry", "বাতিল করুন")}</button><button class="btn w-full mt-2" onclick="closeM()">${T("Keep it", "রেখে দিন")}</button>`);
   };
   FX.voidDo = async (rc) => {
-    const l = LD().find((x) => x.rc === rc), why = (document.getElementById("fxvw").value || "").trim().slice(0, 120);
+    const l = LD().find((x) => x.rc === rc), why = (csValId("fxvw") || "").trim().slice(0, 120);
     if (!l || !why) return toast(T("Please write the reason.", "কারণ লিখুন।"));
     l.vd = { at: Date.now(), by: by(), why };
     audit({ act: "void", rc: l.rc, a: l.a, cur: l.cur, why });
@@ -20898,12 +20908,12 @@ ${av.length ? `<section class="fx-card"><div class="fx-h"><h3>${T("Audit trail",
     const bg = w().fvb || {};
     modal(`<h3 class="text-lg font-bold">${T("Monthly budget", "মাসিক বাজেট")} (${esc(cur())})</h3><div class="fx-f" style="max-height:60vh;overflow:auto">${EXP_C.map((c, i) => `<label>${esc(cl(c))}</label><input type="number" min="0" id="fxb${i}" value="${bg[c[0]] || ""}">`).join("")}</div><button class="fx-go w" style="margin-top:1rem" onclick="FX.bsave()">${T("Save budget", "বাজেট সংরক্ষণ")}</button><button class="btn w-full mt-2" onclick="closeM()">${T("Cancel", "বাতিল")}</button>`);
   };
-  FX.bsave = () => { const o = {}; EXP_C.forEach((c, i) => { const v = +document.getElementById("fxb" + i).value; if (v > 0) o[c[0]] = v; }); w().fvb = o; save(); closeM(); render(); };
+  FX.bsave = () => { const o = {}; EXP_C.forEach((c, i) => { const v = +csValId("fxb" + i); if (v > 0) o[c[0]] = v; }); w().fvb = o; save(); closeM(); render(); };
   FX.rset = () => {
     const r = w().fvr || {};
     modal(`<h3 class="text-lg font-bold">${T("Receipt settings", "রশীদ সেটিংস")}</h3><div class="fx-f"><label>${T("Authorized signatory (name and title)", "স্বাক্ষরকারী (নাম ও পদবি)")}</label><input id="fxrs" type="text" maxlength="60" value="${esc(r.sign || "")}" placeholder="${T("e.g. Accountant", "যেমন: হিসাবরক্ষক")}"><label>${T("Footer note", "রশীদের নিচের নোট")}</label><input id="fxrn" type="text" maxlength="140" value="${esc(r.note || "")}" placeholder="${T("e.g. Fees are not refundable.", "যেমন: প্রদত্ত ফি ফেরতযোগ্য নয়।")}"><label>${T("Show QR code and receipt code", "QR কোড ও রশীদ কোড দেখান")}</label><select id="fxrq"><option value="1" ${r.qr === 0 ? "" : "selected"}>${T("Yes", "হ্যাঁ")}</option><option value="0" ${r.qr === 0 ? "selected" : ""}>${T("No", "না")}</option></select></div><button class="fx-go w" style="margin-top:1rem" onclick="FX.rsave()">${T("Save", "সংরক্ষণ")}</button><button class="btn w-full mt-2" onclick="closeM()">${T("Cancel", "বাতিল")}</button>`);
   };
-  FX.rsave = () => { w().fvr = { sign: document.getElementById("fxrs").value.trim(), note: document.getElementById("fxrn").value.trim(), qr: +document.getElementById("fxrq").value }; save(); closeM(); toast(T("Saved", "সংরক্ষিত")); };
+  FX.rsave = () => { w().fvr = { sign: csValId("fxrs").trim(), note: csValId("fxrn").trim(), qr: +csValId("fxrq") }; save(); closeM(); toast(T("Saved", "সংরক্ষিত")); };
   FX.csv = () => {
     if (!pro()) return toast(T("Export needs Starter or above.", "এক্সপোর্টের জন্য স্টার্টার বা তার ওপরের প্ল্যান লাগবে।"));
     const set = new Set(rgMonths()), q = (v) => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
@@ -21055,7 +21065,7 @@ ${st.length ? `<div class="fx-list">${rows}</div>` : `<div class="fx-empty">${sv
     modal(`<h3 class="text-lg font-bold">${T("Pay salary", "বেতন দিন")}</h3><div class="fx-f"><p class="fx-note">${esc(s.name)} · ${esc(s.id)} · ${esc(mlab(m, 1))}</p><div class="two"><div><label>${T("Base salary", "মূল বেতন")}</label><input id="fxsb" type="number" min="0" inputmode="decimal" value="${salOf(s) || ""}" oninput="FX.salCalc()"></div><div><label>${T("Bonus", "বোনাস")}</label><input id="fxsbn" type="number" min="0" inputmode="decimal" placeholder="0" oninput="FX.salCalc()"></div></div><div class="two"><div><label>${T("Deduction", "কর্তন")}</label><input id="fxsdd" type="number" min="0" inputmode="decimal" placeholder="0" oninput="FX.salCalc()"></div><div><label>${T("Method", "পদ্ধতি")}</label><select id="fxsm">${["Cash"].concat(ALLG.filter((g) => g !== "Cash")).map((g) => `<option>${esc(g)}</option>`).join("")}</select></div></div><label>${T("Date", "তারিখ")}</label><input id="fxsd" type="date" value="${today()}"><div class="fx-tot"><div class="g"><span>${T("Net payable", "নিট প্রদেয়")}</span><b id="fxsn"></b></div></div></div><button class="fx-go w" style="margin-top:1rem" onclick="FX.salSave()">${sv("receipt")}${T("Pay and print payslip", "বেতন দিয়ে পে-স্লিপ নিন")}</button><button class="btn w-full mt-2" onclick="closeM()">${T("Cancel", "বাতিল")}</button>`);
     FX.salCalc();
   };
-  const salVals = () => { const v = (i) => Math.max(0, +document.getElementById(i).value || 0), b = v("fxsb"), p = v("fxsbn"), d = v("fxsdd"); return { b, p, d, net: r2(Math.max(0, b + p - d)) }; };
+  const salVals = () => { const v = (i) => Math.max(0, +csValId(i) || 0), b = v("fxsb"), p = v("fxsbn"), d = v("fxsdd"); return { b, p, d, net: r2(Math.max(0, b + p - d)) }; };
   FX.salCalc = () => { const e = document.getElementById("fxsn"); if (e) e.textContent = money(salVals().net); };
   FX.salSave = async () => {
     const c = FX.sp, s = c && staff().find((x) => x.id === c.id); if (!s) return;
@@ -21063,7 +21073,7 @@ ${st.length ? `<div class="fx-list">${rows}</div>` : `<div class="fx-empty">${sv
     if (!(v.net > 0)) return toast(T("Net salary must be greater than zero.", "নিট বেতন শূন্যের বেশি হতে হবে।"));
     if (salPaid(c.m)[s.id]) return toast(T("This month is already paid.", "এই মাসের বেতন আগেই দেওয়া হয়েছে।"));
     const nb = T("Salary for ", "বেতন: ") + mlab(c.m, 1) + (v.p ? " · " + T("bonus ", "বোনাস ") + money(v.p) : "") + (v.d ? " · " + T("deduction ", "কর্তন ") + money(v.d) : "");
-    const out = await addMany([salEntry(s, v.net, c.m, { m: document.getElementById("fxsm").value, d: document.getElementById("fxsd").value || today(), nb })]);
+    const out = await addMany([salEntry(s, v.net, c.m, { m: csValId("fxsm"), d: csValId("fxsd") || today(), nb })]);
     if (!out) return; FX.sp = null; closeM(); render(); receipt(out[0].rc);
   };
   FX.salAll = async () => {
@@ -21933,7 +21943,7 @@ html body .cn-role{white-space:normal!important;overflow-wrap:anywhere}
   };
   window.csCfNew = () => {
     if (!boss()) return;
-    const n = $("#sx-fn").value.trim(), t = $("#sx-ft").value, m = $("#sx-fm").value, o = $("#sx-fo").value.trim().slice(0, 200);
+    const n = csVal("#sx-fn").trim(), t = csVal("#sx-ft"), m = csVal("#sx-fm"), o = csVal("#sx-fo").trim().slice(0, 200);
     if (!okName(n)) return toast(L("Write a field name (2 to 40 letters).", "ফিল্ডের নাম লিখুন (২ থেকে ৪০ অক্ষর)।"));
     if (t === "Dropdown" && !o) return toast(L("Write the list choices.", "তালিকার অপশনগুলো লিখুন।"));
     if (!addDef(n, t, m, o)) return toast(L("This field already exists.", "এই ফিল্ড আগে থেকেই আছে।"));

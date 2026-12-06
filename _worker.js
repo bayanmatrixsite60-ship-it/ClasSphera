@@ -2357,6 +2357,9 @@ async function donRcptVerify(C){const{env,u,ip}=C;await migrate(env);
 Object.assign(R,{'/api/donate/info':donInfo,'/api/donate/submit':donSubmit,'/api/donate/status':donStatus,'/api/donate/config':donConfig,'/api/donate/admin/list':donList,'/api/donate/admin/decide':donDecide,'/api/donate/admin/alerts':donAlerts,'/api/donate/admin/seen':donSeen,'/api/media/put':mediaPut,'/api/donate/push':donPush,'/api/donate/admin/smshook':donHook,'/api/media/del':mediaDel});
 const BODY_LIMIT={'/api/g/reply':86e5,'/api/g/send':86e5,'/api/g/profile':4e5,'/api/media/put':5e5,'/api/ws/save':30e6,'/api/ws/create':30e6,'/api/g/sync':25e6,'/api/backup':26e6,'/api/founder/restore':1e5};
 const MUTATING=new Set(['/api/ws/save','/api/ws/create','/api/g/sync','/api/backup','/api/preferences']);
+/* a browser that navigates away, types fast or loses signal aborts its request; that is normal, not a server fault */
+const isGone=e=>{const m=String(e&&(e.message||e)||'');return !!e&&(e.name==='AbortError'||/client disconnected|can'?t read from request stream|request stream|network connection lost|aborted/i.test(m))};
+const GONE=()=>J({ok:false,error:'Client disconnected'},499);
 async function api(req,env,ctx,u,ip,tenant){
  const t0=Date.now(),p=u.pathname,C={req,env,ctx,u,ip,tenant,path:p,host:u.hostname.toLowerCase(),b:{},raw:''};
  try{
@@ -2382,7 +2385,9 @@ async function api(req,env,ctx,u,ip,tenant){
   if(req.method!=='POST')return J({error:'not found'},404);
   const h=R[p];if(!h)return J({error:'not found'},404);
   const lim=BODY_LIMIT[p]||262144,cl=+req.headers.get('content-length')||0;if(cl>lim)return J({error:'too large'},413);
-  C.raw=await req.text();if(C.raw.length>lim)return J({error:'too large'},413);
+  if(req.signal&&req.signal.aborted)return GONE();
+  if(!req.body)C.raw='';else{try{C.raw=await req.text()}catch(e){if(isGone(e)||(req.signal&&req.signal.aborted))return GONE();throw e}}
+  if(C.raw.length>lim)return J({error:'too large'},413);
   if(C.raw){try{const x=JSON.parse(C.raw);C.b=isO(x)?x:{}}catch{if(p!=='/api/stripe/webhook')return J({error:'invalid json'},400)}}
   const cv=req.headers.get('x-app-schema-version')||'';
   if(cv){const maj=+cv.split('.')[0];C.clientMajor=maj||0;
@@ -2399,6 +2404,7 @@ async function api(req,env,ctx,u,ip,tenant){
   return res
  }catch(e){
   if(e instanceof Err)return J({error:e.message,...e.extra},e.status);
+  if(isGone(e)||(C.req&&C.req.signal&&C.req.signal.aborted))return GONE(); /* client left mid-request: no alert, no 500 */
   bg(C,sysAlert(env,'WORKER_EXCEPTION',`${p}: ${String(e&&e.message).slice(0,200)}`,{key:p+String(e&&e.message).slice(0,60),ttl:900,ip}));
   console.error('[ClasSphera] '+p+' failed: '+(e&&e.stack||e));
   if(p==='/api/ws/create')return J({error:whyOf(e),code:'internal_error'},500); /* the real reason, so sign-up problems can be fixed from the screen */
