@@ -10486,7 +10486,7 @@ setTimeout(() => {
         relay("UNKNOWN_DEVICE", { sub: O.sub, mail: O.em, fp: O.f.slice(0, 16), note: "Access locked pending OTP" });
       } catch (e) {
       }
-      modal(`<div class="text-center"><div style="font-size:2.2rem">🔐</div><h3 class="text-xl font-bold mt-1">Two-step verification</h3><p class="text-xs mu mt-2">Enter the 6-digit code sent to <b>${E(O.em.replace(/(.).+(@.*)/, "$1•••$2"))}</b>. The dashboard stays locked until it is verified.</p></div>${O.known ? "" : '<div class="cs-warn">🚨 Unrecognized device. Access is locked and the Principal / Super Admin has been notified. Verification is mandatory.</div>'}<input id="otp" class="cs-otp mt-4" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="••••••"><div id="otpm"></div><button class="btn pri w-full mt-4" onclick="csOtp()">Verify and open dashboard</button><button class="btn w-full mt-2" onclick="S.otp=null;closeM()">Cancel</button>`);
+      modal(`<div class="text-center"><div style="font-size:2.2rem">🔐</div><h3 class="text-xl font-bold mt-1">Two-step verification</h3><p class="text-xs mu mt-2">${O.via === "none" ? (O.weekly ? "No code was sent: this institution has already used its " + E(O.cap) + " verification codes for this week" + (O.resetOn ? " (new codes after <b>" + E(O.resetOn) + "</b>)" : "") + ". Use the <b>Authenticator app</b> or <b>Fingerprint / Face ID</b> tab below." : "No code could be sent right now. Use the <b>Authenticator app</b> or <b>Fingerprint / Face ID</b> tab below.") : O.to === "admin" ? "A 6-digit approval code was sent to your institution\u2019s <b>Admin / Principal</b> e-mail. Ask them for the code and enter it here." : "Enter the 6-digit code sent to <b>" + E(O.em.replace(/(.).+(@.*)/, "$1•••$2")) + "</b>."} The dashboard stays locked until it is verified.</p></div>${O.known ? "" : '<div class="cs-warn">🚨 Unrecognized device. Access is locked and the Principal / Super Admin has been notified. Verification is mandatory.</div>'}<input id="otp" class="cs-otp mt-4" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="••••••"><div id="otpm"></div><button class="btn pri w-full mt-4" onclick="csOtp()">Verify and open dashboard</button><button class="btn w-full mt-2" onclick="S.otp=null;closeM()">Cancel</button>`);
       const i = $("#otp");
       i.addEventListener("input", () => {
         i.value = i.value.replace(/\D/g, "");
@@ -10827,7 +10827,7 @@ setTimeout(() => {
           try {
             if (await migrateLocal(sub, c, em, pw, f)) return;
             const sj = await rq("/api/ws/salt", { sub, phone: c, mail: em }), proof = await hash(String(sj.salt || "") + pw);
-            j = await rq("/api/ws/login", { sub, phone: c, mail: em, proof, fp: f });
+            j = await rq("/api/ws/login", { sub, phone: c, mail: em, proof, fp: f, lang: (typeof LNG === "string" ? LNG : "en") });
             ph1 = c;
             break;
           } catch (x) {
@@ -10840,7 +10840,7 @@ setTimeout(() => {
         S.fails = 0;
         if (j.token && !j.otp) return await enter(sub, ph1, em, pw, j.token);
         if (!j.otp) throw {};
-        otpModal2({ sub, ph: ph1, em, pw, f, known: j.known === true, exp: Date.now() + 3e5, tries: 0 });
+        otpModal2({ sub, ph: ph1, em, pw, f, known: j.known === true, exp: Date.now() + 3e5, tries: 0, to: j.to || "self", via: j.via || "mail", weekly: j.weekly === true, cap: j.cap || 5, resetOn: j.resetOn || "" });
       } catch (e) {
         if (e && e.status === 401) {
           S.fails++;
