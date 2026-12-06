@@ -188,6 +188,7 @@ const SCHEMA=[
 ,['3.9',['CREATE TABLE IF NOT EXISTS don_receipt(code TEXT PRIMARY KEY,no TEXT NOT NULL,don_id TEXT NOT NULL UNIQUE,sub TEXT NOT NULL,inst TEXT,fund TEXT,donor TEXT NOT NULL DEFAULT \'\',anon INTEGER NOT NULL DEFAULT 0,amt_minor INTEGER NOT NULL,cur TEXT NOT NULL,method TEXT,trx TEXT NOT NULL DEFAULT \'\',pat TEXT,at INTEGER NOT NULL,sig TEXT NOT NULL,appr TEXT)','CREATE INDEX IF NOT EXISTS idx_don_rc_sub ON don_receipt(sub,at)']] /* permanent, HMAC-signed donor receipt (one per verified donation), opened from /api/donate/receipt?c=<code> */
 ,['4.0',['CREATE INDEX IF NOT EXISTS idx_events_at ON events(at)','CREATE INDEX IF NOT EXISTS idx_portal_inbox_at ON portal_inbox(at)','CREATE INDEX IF NOT EXISTS idx_portal_out_at ON portal_out(at)','CREATE INDEX IF NOT EXISTS idx_trusted_seen ON trusted(last_seen)','CREATE INDEX IF NOT EXISTS idx_kvx_exp ON kvx(exp)','CREATE INDEX IF NOT EXISTS idx_payments_sub_status ON payments(sub,status,at)']] /* scale: the daily clean-up and the plan lookup no longer scan whole tables when thousands of institutions are stored */
 ,['4.1',['CREATE TABLE IF NOT EXISTS portal_file(sub TEXT NOT NULL,sid TEXT NOT NULL,fid TEXT NOT NULL,i INTEGER NOT NULL,at INTEGER NOT NULL,size INTEGER NOT NULL DEFAULT 0,rk TEXT,data TEXT,PRIMARY KEY(sub,sid,fid,i))','CREATE INDEX IF NOT EXISTS idx_portal_file_at ON portal_file(at)']] /* files and voice notes the institution sends to a guardian: in R2 when connected (rk), otherwise in D1 chunks (data) */
+,['4.2',['ALTER TABLE trusted ADD COLUMN cc TEXT','ALTER TABLE trusted ADD COLUMN asn TEXT']] /* the country and network a trusted device was last used from (risk-based sign-in) */
 ];
 let MIGRATED=null;
 function migrate(env){
@@ -357,9 +358,9 @@ async function sendMail(env,to,subject,html,text){
  sendMail.why=why.join(' | ').slice(0,400);return false}
 /* OTP e-mail and 2-step guide texts, 13 languages (same codes as the website language list). Every language has every key. */
 const OTP_L={
-en:{sS:'🔐 Your ClasSphera verification code',sA:'🔐 {n} needs your approval to sign in · ClasSphera',tS:'Your verification code',tA:'Approve a new-device sign-in',lS:'Use this 6-digit code to finish signing in on this new device.',lA:'<b style="color:#fff">{n}</b> ({r}) is trying to sign in from a device that has not been used before. Give this code only if you are sure it is really them.',sel:'Tap and hold to select · or use the button',cp:'Copy code',op:'Open ClasSphera',dt:'Details & guide',val:'Valid for 5 minutes · single use',by:'Requested by',ph:'Phone / ID',in:'Institution',dv:'Device',nw:'Network',tm:'Time',left:'Codes left for this institution this week: {l} of {c}',wA:'Do not recognise this person or device? Do not share the code and change the password. The code expires on its own.',wS:'Never share this code. ClasSphera will never ask you for it. Did not request it? Ignore this e-mail and tell your Principal.',ft:'Sent securely by ClasSphera · automatic message, please do not reply.',pH:'Skip e-mail codes next time',pT:'Turn on the Authenticator app or Fingerprint / Face ID once, and you can sign in on a new device without waiting for an e-mail. Free, no SMS fees.',pA:'Authenticator app',pB:'Fingerprint / Face ID',pN:'Set up after signing in: Overview → 🛡️ card.',
+en:{sS:'🔐 Your ClasSphera verification code',sA:'🔐 {n} needs your approval to sign in · ClasSphera',tS:'Your verification code',tA:'Approve a new-device sign-in',lS:'Use this 6-digit code to finish signing in on this new device.',lA:'<b style="color:#fff">{n}</b> ({r}) is trying to sign in from a device that has not been used before. Give this code only if you are sure it is really them.',sel:'Tap and hold to select · or use the button',cp:'Copy code',op:'Open ClasSphera',dt:'Details & guide',val:'Valid for 5 minutes · single use',by:'Requested by',ph:'Phone / ID',in:'Institution',dv:'Device',nw:'Network',tm:'Time',left:'Codes left for you this week: {l} of {c}',wA:'Do not recognise this person or device? Do not share the code and change the password. The code expires on its own.',wS:'Never share this code. ClasSphera will never ask you for it. Did not request it? Ignore this e-mail and tell your Principal.',ft:'Sent securely by ClasSphera · automatic message, please do not reply.',pH:'Skip e-mail codes next time',pT:'Turn on the Authenticator app or Fingerprint / Face ID once, and you can sign in on a new device without waiting for an e-mail. Free, no SMS fees.',pA:'Authenticator app',pB:'Fingerprint / Face ID',pN:'Set up after signing in: Overview → 🛡️ card.',
  ti:'Two-step sign-in guide',intro:'Set these up once, after you sign in. Then a new device no longer needs an e-mailed code. Both are free.',aH:'📱 Authenticator app (works on any device)',a1:'Sign in and open your dashboard Overview.',a2:'Find the card “🛡️ Fingerprint, Face ID and authenticator app” and tap “Set up authenticator app”.',a3:'Install Google Authenticator, Microsoft Authenticator or Authy on your phone (free).',a4:'In the app tap Add account → Enter a setup key. Paste the key shown in ClasSphera (use “Copy key”). Keep it time-based, 6 digits.',a5:'Type the 6-digit code from the app into ClasSphera to confirm.',a6:'Next time, on the two-step screen choose the “Authenticator app” tab and enter the current code.',bH:'👆 Fingerprint / Face ID (fastest on your own device)',b1:'Sign in on the device you use most and open your dashboard Overview.',b2:'In the same card, tap “Add fingerprint / Face ID”.',b3:'Approve with your fingerprint, Face ID or screen lock when the device asks.',b4:'Next time choose the “Fingerprint / Face ID” tab and tap “Scan”.',tH:'💡 Good to know',t1:'The authenticator works on every device; fingerprint / Face ID works on the device where you added it (and on devices that sync your passkeys, such as iCloud Keychain or Google Password Manager).',t2:'Keep your phone’s date and time on automatic, otherwise the authenticator code will not match.',t3:'Each institution can request only 5 e-mailed codes per week, so these two methods keep you from being locked out.',lg:'Language'},
-bn:{sS:'🔐 আপনার ClasSphera ভেরিফিকেশন কোড',sA:'🔐 {n} সাইন ইন করতে আপনার অনুমোদন চান · ClasSphera',tS:'আপনার ভেরিফিকেশন কোড',tA:'নতুন ডিভাইসে সাইন-ইন অনুমোদন করুন',lS:'এই নতুন ডিভাইসে সাইন ইন সম্পন্ন করতে ৬ সংখ্যার এই কোডটি ব্যবহার করুন।',lA:'<b style="color:#fff">{n}</b> ({r}) এমন একটি ডিভাইস থেকে সাইন ইন করার চেষ্টা করছেন যা আগে ব্যবহৃত হয়নি। আপনি নিশ্চিত হলে তবেই কোডটি তাঁকে দিন।',sel:'চেপে ধরে সিলেক্ট করুন · অথবা বাটন ব্যবহার করুন',cp:'কোড কপি করুন',op:'ClasSphera খুলুন',dt:'বিস্তারিত নিয়ম',val:'৫ মিনিট বৈধ · একবারই ব্যবহারযোগ্য',by:'অনুরোধকারী',ph:'ফোন / আইডি',in:'প্রতিষ্ঠান',dv:'ডিভাইস',nw:'নেটওয়ার্ক',tm:'সময়',left:'এই সপ্তাহে প্রতিষ্ঠানের বাকি কোড: {l} / {c}',wA:'ব্যক্তি বা ডিভাইসটি চিনতে পারছেন না? কোড দেবেন না এবং পাসওয়ার্ড বদলে ফেলুন। কোড নিজে থেকেই মেয়াদোত্তীর্ণ হবে।',wS:'এই কোড কাউকে দেবেন না। ClasSphera কখনো এটি চাইবে না। আপনি চাননি? ইমেইলটি উপেক্ষা করুন এবং আপনার প্রিন্সিপালকে জানান।',ft:'ClasSphera-র নিরাপদ স্বয়ংক্রিয় বার্তা · উত্তর দেবেন না।',pH:'পরেরবার ইমেইল কোড ছাড়াই ঢুকুন',pT:'একবার Authenticator app অথবা আঙুলের ছাপ / Face ID চালু করুন। তারপর নতুন ডিভাইসে ইমেইলের অপেক্ষা ছাড়াই সাইন ইন করা যাবে। সম্পূর্ণ বিনামূল্যে, কোনো SMS খরচ নেই।',pA:'Authenticator app',pB:'আঙুলের ছাপ / Face ID',pN:'সাইন ইনের পর: ওভারভিউ → 🛡️ কার্ড থেকে চালু করুন।',
+bn:{sS:'🔐 আপনার ClasSphera ভেরিফিকেশন কোড',sA:'🔐 {n} সাইন ইন করতে আপনার অনুমোদন চান · ClasSphera',tS:'আপনার ভেরিফিকেশন কোড',tA:'নতুন ডিভাইসে সাইন-ইন অনুমোদন করুন',lS:'এই নতুন ডিভাইসে সাইন ইন সম্পন্ন করতে ৬ সংখ্যার এই কোডটি ব্যবহার করুন।',lA:'<b style="color:#fff">{n}</b> ({r}) এমন একটি ডিভাইস থেকে সাইন ইন করার চেষ্টা করছেন যা আগে ব্যবহৃত হয়নি। আপনি নিশ্চিত হলে তবেই কোডটি তাঁকে দিন।',sel:'চেপে ধরে সিলেক্ট করুন · অথবা বাটন ব্যবহার করুন',cp:'কোড কপি করুন',op:'ClasSphera খুলুন',dt:'বিস্তারিত নিয়ম',val:'৫ মিনিট বৈধ · একবারই ব্যবহারযোগ্য',by:'অনুরোধকারী',ph:'ফোন / আইডি',in:'প্রতিষ্ঠান',dv:'ডিভাইস',nw:'নেটওয়ার্ক',tm:'সময়',left:'এই সপ্তাহে আপনার বাকি কোড: {l} / {c}',wA:'ব্যক্তি বা ডিভাইসটি চিনতে পারছেন না? কোড দেবেন না এবং পাসওয়ার্ড বদলে ফেলুন। কোড নিজে থেকেই মেয়াদোত্তীর্ণ হবে।',wS:'এই কোড কাউকে দেবেন না। ClasSphera কখনো এটি চাইবে না। আপনি চাননি? ইমেইলটি উপেক্ষা করুন এবং আপনার প্রিন্সিপালকে জানান।',ft:'ClasSphera-র নিরাপদ স্বয়ংক্রিয় বার্তা · উত্তর দেবেন না।',pH:'পরেরবার ইমেইল কোড ছাড়াই ঢুকুন',pT:'একবার Authenticator app অথবা আঙুলের ছাপ / Face ID চালু করুন। তারপর নতুন ডিভাইসে ইমেইলের অপেক্ষা ছাড়াই সাইন ইন করা যাবে। সম্পূর্ণ বিনামূল্যে, কোনো SMS খরচ নেই।',pA:'Authenticator app',pB:'আঙুলের ছাপ / Face ID',pN:'সাইন ইনের পর: ওভারভিউ → 🛡️ কার্ড থেকে চালু করুন।',
  ti:'দুই-ধাপ সাইন-ইন গাইড',intro:'সাইন ইন করার পর এগুলো একবার চালু করে নিন। এরপর নতুন ডিভাইসে আর ইমেইল কোড লাগবে না। দুটোই বিনামূল্যে।',aH:'📱 Authenticator app (যেকোনো ডিভাইসে কাজ করে)',a1:'সাইন ইন করে ড্যাশবোর্ডের ওভারভিউ খুলুন।',a2:'“🛡️ Fingerprint, Face ID and authenticator app” কার্ডটি খুঁজে “Set up authenticator app” বাটনে চাপ দিন।',a3:'ফোনে Google Authenticator, Microsoft Authenticator বা Authy ইনস্টল করুন (বিনামূল্যে)।',a4:'অ্যাপে Add account → Enter a setup key বেছে নিন। ClasSphera-য় দেখানো কীটি (“Copy key” দিয়ে কপি করে) বসান। টাইম-বেসড ও ৬ সংখ্যা রাখুন।',a5:'অ্যাপে দেখানো ৬ সংখ্যার কোডটি ClasSphera-য় লিখে নিশ্চিত করুন।',a6:'পরেরবার দুই-ধাপ স্ক্রিনে “Authenticator app” ট্যাব বেছে বর্তমান কোডটি লিখুন।',bH:'👆 আঙুলের ছাপ / Face ID (নিজের ডিভাইসে সবচেয়ে দ্রুত)',b1:'যে ডিভাইস সবচেয়ে বেশি ব্যবহার করেন সেটিতে সাইন ইন করে ওভারভিউ খুলুন।',b2:'একই কার্ডে “Add fingerprint / Face ID” বাটনে চাপ দিন।',b3:'ডিভাইস চাইলে আঙুলের ছাপ, Face ID বা স্ক্রিন লক দিয়ে অনুমতি দিন।',b4:'পরেরবার “Fingerprint / Face ID” ট্যাব বেছে “Scan” চাপুন।',tH:'💡 জেনে রাখুন',t1:'Authenticator সব ডিভাইসে চলে। আঙুলের ছাপ / Face ID চলে যে ডিভাইসে যোগ করেছেন সেটিতে (এবং আপনার পাসকি সিঙ্ক করা ডিভাইসে, যেমন iCloud Keychain বা Google Password Manager)।',t2:'ফোনের তারিখ ও সময় স্বয়ংক্রিয় রাখুন, নইলে Authenticator-এর কোড মিলবে না।',t3:'প্রতিটি প্রতিষ্ঠান সপ্তাহে মাত্র ৫টি ইমেইল কোড চাইতে পারে। এই দুই পদ্ধতি থাকলে আপনি কখনো আটকে যাবেন না।',lg:'ভাষা'},
 ar:{sS:'🔐 رمز التحقق الخاص بك في ClasSphera',sA:'🔐 {n} يحتاج إلى موافقتك لتسجيل الدخول · ClasSphera',tS:'رمز التحقق الخاص بك',tA:'وافق على تسجيل دخول من جهاز جديد',lS:'استخدم هذا الرمز المكوّن من 6 أرقام لإكمال تسجيل الدخول على هذا الجهاز الجديد.',lA:'يحاول <b style="color:#fff">{n}</b> ({r}) تسجيل الدخول من جهاز لم يُستخدم من قبل. لا تعطِ الرمز إلا إذا كنت متأكدًا أنه هو فعلًا.',sel:'اضغط مطولًا للتحديد · أو استخدم الزر',cp:'نسخ الرمز',op:'فتح ClasSphera',dt:'التفاصيل والدليل',val:'صالح لمدة 5 دقائق · استخدام واحد',by:'طلب من',ph:'الهاتف / المعرّف',in:'المؤسسة',dv:'الجهاز',nw:'الشبكة',tm:'الوقت',left:'الرموز المتبقية للمؤسسة هذا الأسبوع: {l} من {c}',wA:'لا تعرف هذا الشخص أو الجهاز؟ لا تشارك الرمز وغيّر كلمة المرور. ينتهي الرمز من تلقاء نفسه.',wS:'لا تشارك هذا الرمز مع أحد. لن يطلبه منك ClasSphera أبدًا. لم تطلبه؟ تجاهل هذه الرسالة وأبلغ مدير المؤسسة.',ft:'أُرسل بأمان من ClasSphera · رسالة تلقائية، يرجى عدم الرد.',pH:'في المرة القادمة بدون رمز بالبريد',pT:'فعّل تطبيق المصادقة أو بصمة الإصبع / Face ID مرة واحدة، ثم سجّل الدخول على أي جهاز جديد دون انتظار بريد إلكتروني. مجاني وبلا رسوم رسائل SMS.',pA:'تطبيق المصادقة',pB:'البصمة / Face ID',pN:'فعّله بعد تسجيل الدخول: النظرة العامة ← بطاقة 🛡️.',
  ti:'دليل تسجيل الدخول بخطوتين',intro:'اضبطهما مرة واحدة بعد تسجيل الدخول. بعدها لن يحتاج أي جهاز جديد إلى رمز بالبريد. كلاهما مجاني.',aH:'📱 تطبيق المصادقة (يعمل على أي جهاز)',a1:'سجّل الدخول وافتح «النظرة العامة» (Overview) في لوحة التحكم.',a2:'ابحث عن بطاقة «🛡️ Fingerprint, Face ID and authenticator app» واضغط «Set up authenticator app».',a3:'ثبّت Google Authenticator أو Microsoft Authenticator أو Authy على هاتفك (مجانًا).',a4:'في التطبيق اختر «إضافة حساب» ← «إدخال مفتاح الإعداد». الصق المفتاح الظاهر في ClasSphera (باستخدام «Copy key»). أبقِه قائمًا على الوقت ومن 6 أرقام.',a5:'اكتب في ClasSphera الرمز المكوّن من 6 أرقام الظاهر في التطبيق للتأكيد.',a6:'في المرة القادمة، على شاشة الخطوتين اختر تبويب «Authenticator app» وأدخل الرمز الحالي.',bH:'👆 البصمة / Face ID (الأسرع على جهازك الخاص)',b1:'سجّل الدخول على الجهاز الذي تستخدمه أكثر وافتح «النظرة العامة».',b2:'في البطاقة نفسها اضغط «Add fingerprint / Face ID».',b3:'وافق باستخدام البصمة أو Face ID أو قفل الشاشة عندما يطلب الجهاز.',b4:'في المرة القادمة اختر تبويب «Fingerprint / Face ID» واضغط «Scan».',tH:'💡 من المفيد أن تعرف',t1:'يعمل تطبيق المصادقة على كل جهاز؛ أما البصمة / Face ID فتعمل على الجهاز الذي أضفتها عليه (وعلى الأجهزة التي تزامن مفاتيح المرور لديك مثل iCloud Keychain أو مدير كلمات مرور Google).',t2:'أبقِ تاريخ الهاتف ووقته تلقائيين وإلا فلن يتطابق رمز المصادقة.',t3:'يمكن لكل مؤسسة طلب 5 رموز بالبريد فقط في الأسبوع؛ وهاتان الطريقتان تمنعان إغلاق الوصول عنك.',lg:'اللغة'},
@@ -388,18 +389,21 @@ de:{sS:'🔐 Ihr ClasSphera-Bestätigungscode',sA:'🔐 {n} benötigt Ihre Freig
 /* ── OTP: who receives it, weekly cap per institution, and the e-mail itself ──
    · A staff / teacher / accountant who signs in on a new device: the code goes to the institution's Admin (Principal) e-mail(s), so the Admin approves the device.
    · The Admin signing in on a new device: the code goes to the Admin's own e-mail. If an institution somehow has no Admin e-mail, the person's own e-mail is used so nobody is locked out.
-   · One institution can ask for at most OTP_WEEKLY_CAP (default 5) codes in any rolling 7 days. Authenticator app and fingerprint / Face ID still work after that.
+   · Each person can ask for at most OTP_WEEKLY_CAP (default 5) codes in any rolling 7 days; one person using up theirs never blocks anybody else.
+     A high ceiling per institution (OTP_INST_WEEKLY_CAP, default 12 × the personal cap) only stops e-mail flooding. Authenticator app and fingerprint / Face ID still work after that.
    · Sent with the Google Cloud Gmail API first (sendMail order is unchanged). */
 const OTP_WEEK_MS=7*86400000;
 const otpCap=env=>Math.max(1,Math.min(50,Math.floor(+env.OTP_WEEKLY_CAP||5)));
-async function otpWeekTake(env,sub,cap){
- const k='otpw:'+sub+':w',now=Date.now();let a=[];try{a=JSON.parse(await env.KV.get(k)||'[]')}catch{}
+const otpInstCap=env=>Math.max(5,Math.min(5000,Math.floor(+env.OTP_INST_WEEKLY_CAP||0)||otpCap(env)*12));
+const otpWkKey=(sub,uid)=>'otpw:'+sub+(uid?':'+uid:'')+':w';   /* uid empty = the whole-institution ceiling */
+async function otpWeekTake(env,sub,cap,uid){
+ const k=otpWkKey(sub,uid),now=Date.now();let a=[];try{a=JSON.parse(await env.KV.get(k)||'[]')}catch{}
  a=(Array.isArray(a)?a:[]).map(Number).filter(t=>t>now-OTP_WEEK_MS);
  if(a.length>=cap)return{ok:false,left:0,reset:Math.min(...a)+OTP_WEEK_MS};
  let stamp=now;while(a.includes(stamp))stamp++;   /* unique, so a refund removes exactly this one */
  a.push(stamp);await env.KV.put(k,JSON.stringify(a),{expirationTtl:Math.ceil(OTP_WEEK_MS/1000)+3600});
  return{ok:true,left:cap-a.length,stamp}}
-async function otpWeekGive(env,sub,stamp){try{const k='otpw:'+sub+':w';let a=JSON.parse(await env.KV.get(k)||'[]');a=(Array.isArray(a)?a:[]).filter(t=>+t!==+stamp);await env.KV.put(k,JSON.stringify(a),{expirationTtl:Math.ceil(OTP_WEEK_MS/1000)+3600})}catch{}}
+async function otpWeekGive(env,sub,stamp,uid){try{const k=otpWkKey(sub,uid);let a=JSON.parse(await env.KV.get(k)||'[]');a=(Array.isArray(a)?a:[]).filter(t=>+t!==+stamp);await env.KV.put(k,JSON.stringify(a),{expirationTtl:Math.ceil(OTP_WEEK_MS/1000)+3600})}catch{}}
 async function otpTargets(env,sub,u,mail){
  if(u&&u.role==='Admin')return{list:[mail],self:true};
  let rows=[];try{rows=(await sq(env,"SELECT mail FROM ws_index WHERE sub=? AND role='Admin' AND mail<>'' ORDER BY phone LIMIT 3",sub).all()).results||[]}catch{}
@@ -459,8 +463,15 @@ async function auth(C){
 async function need(C,roles){const s=await auth(C);if(!s)throw new Err(401,'invalid session');if(roles&&!roles.includes(s.role))throw new Err(403,'Your role cannot do this');return s}
 async function issue(C,u,fp){await qvGuard(C,u.sub);const now=nowS(),exp=now+28800,token=await signJWT(C.env,{sub:u.sub,ph:u.ph,role:u.role,fp:String(fp||'').slice(0,64),iat:now,exp,v:APP_V});return{token,exp,cookie:`cs_s=${token}; Path=/api; Max-Age=28800; HttpOnly; Secure; SameSite=Strict`}}
 const sessResp=(t,o)=>J({...o,token:t.token,exp:t.exp},200,{'set-cookie':t.cookie});
-async function trustDevice(env,sub,uid,fp,ip){const t=iso();
- await env.DB.batch([sq(env,'INSERT INTO trusted(sub,uid,fp,first_seen,last_seen) VALUES(?,?,?,?,?) ON CONFLICT(sub,uid,fp) DO UPDATE SET last_seen=excluded.last_seen',sub,uid,fp,t,t),
+/* where a request comes from: country and network (ASN), both given by Cloudflare. Empty when unknown (Tor "T1", "XX", or not on Cloudflare). */
+const netOf=req=>{const cf=(req&&req.cf)||{};let cc=String(cf.country||(req&&req.headers&&req.headers.get('cf-ipcountry'))||'').toUpperCase().slice(0,2);if(!/^[A-Z]{2}$/.test(cc)||cc==='XX'||cc==='T1')cc='';const asn=/^\d{1,10}$/.test(String(cf.asn||''))?String(cf.asn):'';return{cc,asn}};
+/* Risk rule (the Admin can switch it on or off in Settings; the default is off, or on when RISK_OTP_DEFAULT=on) */
+const riskKey=sub=>'riskotp:'+sub+':v';
+async function riskOn(env,sub){try{const v=await env.KV.get(riskKey(sub));return v==null?String(env.RISK_OTP_DEFAULT||'').toLowerCase()==='on':v==='1'}catch{return false}}
+/* a new device is let in only when the same person has signed in before, with a trusted device, from this very country AND this very network */
+const riskKnown=async(env,sub,uid,net)=>!!(net.cc&&net.asn&&await sq(env,"SELECT 1 AS x FROM trusted WHERE sub=? AND uid=? AND cc=? AND asn=? LIMIT 1",sub,uid,net.cc,net.asn).first());
+async function trustDevice(env,sub,uid,fp,ip,net){const t=iso(),cc=(net&&net.cc)||'',asn=(net&&net.asn)||'';
+ await env.DB.batch([sq(env,"INSERT INTO trusted(sub,uid,fp,first_seen,last_seen,cc,asn) VALUES(?,?,?,?,?,?,?) ON CONFLICT(sub,uid,fp) DO UPDATE SET last_seen=excluded.last_seen,cc=CASE WHEN excluded.cc<>'' THEN excluded.cc ELSE trusted.cc END,asn=CASE WHEN excluded.asn<>'' THEN excluded.asn ELSE trusted.asn END",sub,uid,fp,t,t,cc,asn),
   sq(env,'INSERT INTO devices(sub,fp,first_seen,last_seen,ip,trusted) VALUES(?,?,?,?,?,1) ON CONFLICT(sub,fp) DO UPDATE SET last_seen=excluded.last_seen,ip=excluded.ip,trusted=1',sub,fp,t,t,ip),
   sq(env,'DELETE FROM trusted WHERE sub=?1 AND uid=?2 AND fp NOT IN (SELECT fp FROM trusted WHERE sub=?1 AND uid=?2 ORDER BY last_seen DESC LIMIT 20)',sub,uid)])}
 
@@ -747,23 +758,31 @@ async function wsLogin(C){
  const u=await findUser(env,sub,phone,mail),ok=!!u&&FPRX.test(String(u.p||''))&&eq(proof,u.p);
  if(!ok){await env.KV.put(lk,String(fails+1),{expirationTtl:900});await fail(env,ip,'login '+sub);await dbAudit(env,'Login failed',sub,ip);throw new Err(401,'Credentials do not match')}
  await env.KV.delete(lk);
+ const net=netOf(C.req),fp0=String(b.fp0||'');
  let known=!!(await sq(env,'SELECT 1 AS x FROM trusted WHERE sub=? AND uid=? AND fp=?',sub,phone,fp).first());
+ /* a device trusted under the old hardware-based id keeps its trust: it moves to the new fixed id */
+ if(!known&&FPRX.test(fp0)&&fp0!==fp)known=!!(await sq(env,'SELECT 1 AS x FROM trusted WHERE sub=? AND uid=? AND fp=?',sub,phone,fp0).first());
  if(!known&&u.role==='Admin'&&await env.KV.get('skipotp:'+sub)){known=true;await env.KV.delete('skipotp:'+sub)}
- if(known){await trustDevice(env,sub,phone,fp,ip);return sessResp(await issue(C,{sub,ph:phone,role:u.role},fp),{})}
+ /* the Admin allowed this person's next new device beforehand: used once */
+ if(!known&&u.role!=='Admin'&&await env.KV.get('preok:'+sub+':'+phone)){known=true;await env.KV.delete('preok:'+sub+':'+phone);await dbAudit(env,'Pre-approved device used',`${sub} ${phone}`,ip)}
+ /* risk rule: same person, same country and same network as an earlier trusted sign-in → no code, device is added quietly */
+ if(!known&&await riskOn(env,sub)&&await riskKnown(env,sub,phone,net)){known=true;await dbAudit(env,'Device added: usual country and network',`${sub} ${phone} ${net.cc} AS${net.asn}`,ip)}
+ if(known){await trustDevice(env,sub,phone,fp,ip,net);return sessResp(await issue(C,{sub,ph:phone,role:u.role},fp),{})}
  const hasTotp=!!(await sq(env,'SELECT 1 AS x FROM totp WHERE sub=? AND uid=?',sub,phone).first()),hasPk=!!(await sq(env,'SELECT 1 AS x FROM passkeys WHERE sub=? AND uid=? LIMIT 1',sub,phone).first());
  await env.KV.put('pend:'+sub+':'+fp+':'+phone,JSON.stringify({ph:phone,mail,role:u.role}),{expirationTtl:300});
  let via=null,limited=false,weekly=false,to='self',reset=0,cap=otpCap(env);
  if(await hit(env,'otps:'+sub+':'+phone,5,900)||await spend(env,'otpg',1,+env.OTP_DAILY_CAP||2000,86400))limited=true;
- else{const wk=await otpWeekTake(env,sub,cap);
+ else{let wk=await otpWeekTake(env,sub,cap,phone),ik=null;   /* a quota of this person's own, so one person using theirs up never blocks the others */
+  if(wk.ok){ik=await otpWeekTake(env,sub,otpInstCap(env));if(!ik.ok){await otpWeekGive(env,sub,wk.stamp,phone);wk={ok:false,reset:ik.reset}}}
   if(!wk.ok){limited=true;weekly=true;reset=wk.reset}
   else{const code=String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).padStart(6,'0'),ok2='otp:'+sub+':'+fp+':'+phone;
    await env.KV.put(ok2,JSON.stringify({h:await hmac(env,`otp|${code}|${sub}|${fp}|${phone}`),n:0,mail,role:u.role}),{expirationTtl:300});
    const tg=await otpTargets(env,sub,u,mail),ins=await dbInst(env,sub).catch(()=>null),req=C.req.headers;
-   via=await sendOtp(env,tg.list,code,{self:tg.self,sub,inst:(ins&&ins.name)||'',lang,name:u.name||'',role:u.role,phone,device:otpDevice(req.get('user-agent')),ip,country:req.get('cf-ipcountry')||'',when:new Date().toISOString().slice(0,16).replace('T',' ')+' UTC',left:wk.left,cap});
-   if(!via){await env.KV.delete(ok2);await otpWeekGive(env,sub,wk.stamp)}else to=tg.self?'self':'admin'}}
+   via=await sendOtp(env,tg.list,code,{self:tg.self,sub,inst:(ins&&ins.name)||'',lang,name:u.name||'',role:u.role,phone,device:otpDevice(req.get('user-agent')),ip,country:req.get('cf-ipcountry')||'',when:new Date().toISOString().slice(0,16).replace('T',' ')+' UTC',left:/^(en|bn)$/.test(String(lang))?wk.left:null,cap});
+   if(!via){await env.KV.delete(ok2);await otpWeekGive(env,sub,wk.stamp,phone);await otpWeekGive(env,sub,ik.stamp)}else to=tg.self?'self':'admin'}}
  await dbAudit(env,'Unknown device',`${sub} ${phone} via ${via||'none'}${via?' to '+to:''}${weekly?' · weekly OTP cap reached':''}`,ip);
  const when=reset?new Date(reset).toISOString().slice(0,10):'';
- if(!via&&!hasTotp&&!hasPk)throw new Err(limited?429:503,weekly?`This institution has used all ${cap} verification codes allowed this week. Try again after ${when}, or set up the authenticator app / fingerprint.`:limited?'Too many codes requested. Wait a few minutes.':'We could not send the verification code. Ask the founder to enable e-mail delivery, or use an authenticator app.');
+ if(!via&&!hasTotp&&!hasPk)throw new Err(limited?429:503,weekly?`You have used all ${cap} verification codes allowed this week. Try again after ${when}, or set up the authenticator app / fingerprint.`:limited?'Too many codes requested. Wait a few minutes.':'We could not send the verification code. Ask the founder to enable e-mail delivery, or use an authenticator app.');
  return J({otp:true,known:false,via:via||'none',to:via?to:'none',weekly,cap,resetOn:when,totp:hasTotp,passkey:hasPk})}
 async function otpVerify(C){
  const{b,env,ip}=C,sub=wsn(b.sub),fp=String(b.fp||''),code=String(b.code||''),phone=nph(b.phone),mail=str(b.mail,120).toLowerCase();
@@ -772,7 +791,7 @@ async function otpVerify(C){
  if(!rec)throw new Err(410,'Code expired. Sign in again.');
  if(rec.n>=3){await env.KV.delete(k);throw new Err(429,'Too many wrong codes.')}
  if(rec.mail!==mail||!eq(await hmac(env,`otp|${code}|${sub}|${fp}|${phone}`),rec.h)){rec.n++;await env.KV.put(k,JSON.stringify(rec),{expirationTtl:300});await fail(env,ip,'otp '+sub);await dbAudit(env,'OTP mismatch',sub,ip);throw new Err(401,'Incorrect code.')}
- await env.KV.delete(k);await env.KV.delete('pend:'+sub+':'+fp+':'+phone);await trustDevice(env,sub,phone,fp,ip);
+ await env.KV.delete(k);await env.KV.delete('pend:'+sub+':'+fp+':'+phone);await trustDevice(env,sub,phone,fp,ip,netOf(C.req));
  await r2log(env,'OTP verified',`${sub} · device ${fp.slice(0,12)}`,ip);
  return sessResp(await issue(C,{sub,ph:phone,role:rec.role},fp),{ok:true})}
 async function wsLoad(C){
@@ -926,6 +945,30 @@ async function devRevoke(C){
  const d=((await sq(C.env,'SELECT fp FROM devices WHERE sub = ?',s.sub).all()).results||[]).find(x=>x.fp.startsWith(pre));if(!d)throw new Err(404,'not found');
  await C.env.DB.batch([sq(C.env,'DELETE FROM devices WHERE sub = ? AND fp = ?',s.sub,d.fp),sq(C.env,'DELETE FROM trusted WHERE sub = ? AND fp = ?',s.sub,d.fp)]);
  await dbAudit(C.env,'Device revoked',`${s.sub} ${pre}`,C.ip);return J({ok:true})}
+/* ───────────── Admin: devices per person, allow the next new device beforehand, remove all of a person's devices, risk rule switch ───────────── */
+async function staffPhone(env,sub,uid){const u=nph(uid);if(!PHONERX.test(u))throw new Err(400,'invalid user');const r=await sq(env,'SELECT phone,role FROM ws_index WHERE sub=? AND phone=?',sub,u).first();if(!r)throw new Err(404,'user not found');return r}
+async function devUsers(C){
+ const s=await need(C,['Admin']),env=C.env;
+ const us=(await sq(env,'SELECT phone,role FROM ws_index WHERE sub=? ORDER BY role,phone LIMIT 300',s.sub).all()).results||[];
+ const tr=new Map(((await sq(env,'SELECT uid,COUNT(*) AS n,MAX(last_seen) AS last FROM trusted WHERE sub=? GROUP BY uid',s.sub).all()).results||[]).map(r=>[r.uid,r]));
+ const out=[];for(const u of us.slice(0,150)){const t=tr.get(u.phone)||{};out.push({uid:u.phone,role:u.role||'',n:t.n||0,last:t.last||'',pre:u.role!=='Admin'&&!!(await env.KV.get('preok:'+s.sub+':'+u.phone))})}
+ return J({users:out,risk:await riskOn(env,s.sub),me:s.ph})}
+async function devApprove(C){
+ const s=await need(C,['Admin']),env=C.env,u=await staffPhone(env,s.sub,C.b.uid);
+ if(u.role==='Admin')throw new Err(400,'An administrator cannot be pre-approved');
+ const k='preok:'+s.sub+':'+u.phone;
+ if(C.b.off===true)await env.KV.delete(k);else await env.KV.put(k,'1',{expirationTtl:3*86400});   /* the next new device of this person, within 3 days, once */
+ await dbAudit(env,C.b.off===true?'Device pre-approval cancelled':'Device pre-approved',`${s.sub} ${u.phone}`,C.ip);return J({ok:true,pre:C.b.off!==true})}
+async function devClear(C){
+ const s=await need(C,['Admin']),env=C.env,u=await staffPhone(env,s.sub,C.b.uid);
+ if(u.phone===s.ph)throw new Err(400,'Use Revoke for your own devices');
+ await env.DB.batch([sq(env,'DELETE FROM trusted WHERE sub=? AND uid=?',s.sub,u.phone),sq(env,'DELETE FROM devices WHERE sub=?1 AND fp NOT IN (SELECT fp FROM trusted WHERE sub=?1)',s.sub)]);
+ await env.KV.put('sxu:'+s.sub+':'+u.phone,String(nowS()),{expirationTtl:90000});memoDel('rv:'+s.sub+':'+u.phone);   /* signed out everywhere, must pass the check again */
+ await env.KV.delete('preok:'+s.sub+':'+u.phone);
+ await dbAudit(env,'All devices of a user removed',`${s.sub} ${u.phone}`,C.ip);return J({ok:true})}
+async function riskSet(C){
+ const s=await need(C,['Admin']);await C.env.KV.put(riskKey(s.sub),C.b.on===true?'1':'0');
+ await dbAudit(C.env,'Risk-based sign-in '+(C.b.on===true?'on':'off'),s.sub,C.ip);return J({ok:true,risk:C.b.on===true})}
 /* Administrator credential reset. The public "founder override" form was removed from the login page; this is now reachable ONLY by the QVMPXT Control Room,
    which proves itself with the shared sync key (QVMPXT_SYNC_KEY = FOUNDER_SYNC_KEY_CLASSPHERA) after the founder's own 5-layer sign-in there. */
 async function qvAdminReset(C){
@@ -1011,7 +1054,7 @@ async function pkVerify(C){
   if(!(ad[32]&1)||!(ad[32]&4))return await bad();
   const cnt=new DataView(ad.buffer,ad.byteOffset+33,4).getUint32(0);if(pk.counter>0&&cnt<=pk.counter)return await bad();
   if(!(await verifyAssertion(pk,ad,cdj,sig)))return await bad();
-  await sq(env,'UPDATE passkeys SET counter=? WHERE id=?',cnt,id).run();await trustDevice(env,sub,phone,fp,ip);
+  await sq(env,'UPDATE passkeys SET counter=? WHERE id=?',cnt,id).run();await trustDevice(env,sub,phone,fp,ip,netOf(C.req));
   await r2log(env,'Passkey sign-in',`${sub} ${phone}`,ip);return sessResp(await issue(C,{sub,ph:phone,role:u.role},fp),{ok:true})
  }catch(e){if(e instanceof Err)throw e;return await bad()}}
 const B32='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -1038,7 +1081,7 @@ async function totpVerify(C){
  if(!row){await fail(env,ip,'totp none '+sub);throw new Err(401,'Authenticator app is not set up for this account.')}
  let st=0;try{st=await totpStep(await unseal(env,row.secret),code,row.last_step)}catch{}
  if(!st){await fail(env,ip,'totp '+sub);await dbAudit(env,'TOTP mismatch',sub,ip);throw new Err(401,'Incorrect code.')}
- await sq(env,'UPDATE totp SET last_step=? WHERE sub=? AND uid=?',st,sub,phone).run();await env.KV.delete('pend:'+sub+':'+fp+':'+phone);await trustDevice(env,sub,phone,fp,ip);
+ await sq(env,'UPDATE totp SET last_step=? WHERE sub=? AND uid=?',st,sub,phone).run();await env.KV.delete('pend:'+sub+':'+fp+':'+phone);await trustDevice(env,sub,phone,fp,ip,netOf(C.req));
  return sessResp(await issue(C,{sub,ph:phone,role:pend.role},fp),{ok:true})}
 
 /* ───────────── preferences, enterprise state, client queues ───────────── */
@@ -1977,7 +2020,7 @@ async function health(C){
 const R={
  '/api/telegram':telegram,'/api/qv/admin-reset':qvAdminReset,'/api/qv/inbox':qvInbox,'/api/oauth/claim':oauthClaim,'/api/id/new':idNew,'/api/subdomain/check':subCheck,
  '/api/ws/create':wsCreate,'/api/ws/find':wsFind,'/api/ws/salt':wsSalt,'/api/ws/login':wsLogin,'/api/ws/load':wsLoad,'/api/ws/save':wsSave,'/api/ws/recover':wsRecover,'/api/ws/recover/enroll':recEnroll,
- '/api/otp/verify':otpVerify,'/api/session/check':sessCheck,'/api/session/logout':sessLogout,'/api/devices/list':devList,'/api/devices/revoke':devRevoke,
+ '/api/otp/verify':otpVerify,'/api/session/check':sessCheck,'/api/session/logout':sessLogout,'/api/devices/list':devList,'/api/devices/revoke':devRevoke,'/api/devices/users':devUsers,'/api/devices/approve':devApprove,'/api/devices/clear':devClear,'/api/devices/risk':riskSet,
  '/api/passkey/challenge':pkChallenge,'/api/passkey/register':pkRegister,'/api/passkey/verify':pkVerify,'/api/mfa/totp/enable':totpEnable,'/api/mfa/totp/verify':totpVerify,
  '/api/preferences':prefs,'/api/schema/fields':schemaFields,'/api/audit':clientEvent,'/api/sync':clientEvent,
  '/api/notify':notifyLegacy,'/api/notify/sms':notifyCh,'/api/notify/whatsapp':notifyCh,'/api/notify/push':notifyCh,
@@ -3036,7 +3079,7 @@ async function qvHeld(env, sub) {   /* names nobody may register: banned, kicked
   return qvRestoring(env, sub);
 }
 /* ---- Delete in the control room: permanent. Live rows, archived rows, short-lived keys and cloud backup files of that one account are removed ---- */
-const QV_KEYS = ['pend', 'sxu', 'acctbak', 'pkc', 'lf', 'otp', 'otps', 'otpw', 'rcf', 'gqf', 'gq', 'prem', 'aim', 'ai', 'aic', 'ac', 'ads', 'go', 'tvu'];
+const QV_KEYS = ['pend', 'sxu', 'acctbak', 'pkc', 'lf', 'otp', 'otps', 'otpw', 'preok', 'riskotp', 'rcf', 'gqf', 'gq', 'prem', 'aim', 'ai', 'aic', 'ac', 'ads', 'go', 'tvu'];
 async function qvPurgeFiles(env, sub, from, to) {   /* only files written during that account's life time; true when none are left */
   if (!env.R2) return true;
   for (const dir of ['snapshots', 'backups', 'account-backups', 'media', 'parts', 'chat']) {
