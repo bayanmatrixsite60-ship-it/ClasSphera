@@ -1560,6 +1560,23 @@ html body .fxr .bx,html body .fxr .sm{background:#f4f6f8;border-color:#e5e7eb}
 html body .fxr .wd{background:#f8fafc;border:0;border-left:4px solid #0f766e;border-radius:4px 12px 12px 4px}
 #mbox .fxr .wd small{color:#0f766e!important}
 </style>
+<style id="cs-gaps">
+/* tighter side gaps on phones, whole site; bigger finance balance card */
+@media(max-width:700px){
+html body main#app#app{padding-inline:max(.4rem,env(safe-area-inset-left,0px)) max(.4rem,env(safe-area-inset-right,0px))!important}
+html body main#app#app .xw{padding:.7rem .6rem!important;border-radius:18px}
+html body main#app#app .xp{padding:.75rem .65rem}
+html body main#app#app .glass{border-radius:16px}
+html body main#app#app .fxv .fx-card{padding:.85rem .75rem}
+}
+html body main#app#app .fxv .fx-hero{padding:1.7rem 1.35rem 1.5rem;min-height:215px;border-radius:28px}
+html body main#app#app .fxv .fx-hero .fx-net small,html body main#app#app .fxv .fx-hero small{font-size:.9rem}
+html body main#app#app .fxv .fx-net .amt{font-size:clamp(2.7rem,13vw,4rem);margin-top:.5rem}
+html body main#app#app .fxv .fx-pillrow{gap:.55rem;margin-top:1.2rem}
+html body main#app#app .fxv .fx-pill{padding:.5rem .95rem;font-size:.86rem}
+html body main#app#app .fxv .fx-pill svg{width:16px;height:16px}
+@media(max-width:700px){html body main#app#app .fxv .fx-hero{margin-inline:-.1rem}}
+</style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="gv" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#818cf8"/><stop offset="1" stop-color="#34d399"/></linearGradient><linearGradient id="gw" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fbbf24"/><stop offset="1" stop-color="#f472b6"/></linearGradient><linearGradient id="ga" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#34d399" stop-opacity=".5"/><stop offset="1" stop-color="#34d399" stop-opacity="0"/></linearGradient><linearGradient id="ig" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#a5b4fc"/><stop offset="1" stop-color="#34d399"/></linearGradient></defs></svg>
@@ -5120,7 +5137,7 @@ addEventListener("offline", stat);
   const NGEN = ["overview", "students", "staff", "attend", "marks", "ai", "finance", "chat", "portal", "tt", "exam", "lib", "ntc", "settings", "system", "web", "fbk"];
   const NMOD = ["tt", "lib"];
   const NGRP = ["students", "staff", "attend", "marks", "finance", "overview", "chat", "portal", "ai", "exam", "ntc", "settings", "system", "web", "fbk", "tt", "lib"];
-  const PRI = ["overview", "students", "attend", "marks", "exam", "admitc", "rcard", "grade", "mcq", "batch", "ptt", "hw", "ptm", "credit", "gpa", "thesis", "portal", "idc", "hifz", "dept", "adm", "cert", "leave", "mess", "hst", "alu", "exec", "audit", "brep", "bulk", "staff", "finance", "ntc", "chat", "hr", "trn", "rep", "inv", "sadaqah", "rcpt", "ovr", "ai", "aia", "cctv", "notes", "web", "fbk", "brand", "campus", "bkp", "cfg", "settings", "system"];
+  const PRI = ["overview", "students", "attend", "finance", "ntc", "adm", "marks", "exam", "admitc", "rcard", "grade", "mcq", "batch", "ptt", "hw", "ptm", "credit", "gpa", "thesis", "portal", "idc", "hifz", "dept", "cert", "leave", "mess", "hst", "alu", "exec", "audit", "brep", "bulk", "staff", "chat", "hr", "trn", "rep", "inv", "sadaqah", "rcpt", "ovr", "ai", "aia", "cctv", "notes", "web", "fbk", "brand", "campus", "bkp", "cfg", "settings", "system"];
   const nB = () => {
     try {
       return LNG === "bn";
@@ -23792,7 +23809,7 @@ html body .qvft{white-space:nowrap!important;overflow:hidden;text-overflow:ellip
     const tools = isA ? `<p class="xs">${X("The administrator is the person who signed up first. Admin access is fixed and cannot be switched off.", "অ্যাডমিন হলেন যিনি প্রথমে সাইন আপ করেছেন। অ্যাডমিনের অ্যাক্সেস স্থির, কোনোটিই বন্ধ করা যায় না।")}</p>` : `<p class="xs"><b>${esc(per.name || per.email)}</b> · ${X(RL[role][0], RL[role][1])}. ${X("These switches apply to this person only.", "এই সুইচগুলো শুধু এই ব্যক্তির জন্য।")}</p><div class="e-bs mb-3"><button class="btn pri" onclick="csAclAll('${esc(sel)}')">${X("Turn on all access", "সব অ্যাক্সেস চালু করুন")}</button> <button class="btn" onclick="csAclReset('${esc(sel)}')">${X("Back to default", "ডিফল্টে ফিরুন")}</button></div>`;
     return `<div class="xw">${head(X("Access", "অ্যাক্সেস"))}<p class="xs">${X("Choose a person, then switch each section on or off for that person. The administrator always has everything.", "একজন ব্যক্তি বেছে নিন, তারপর তার জন্য প্রতিটি অংশ চালু বা বন্ধ করুন। অ্যাডমিনের সব অ্যাক্সেস সবসময় থাকে।")}</p><div class="chips xc mb-3">${chips}</div>${tools}<section class="xp">${rows}</section></div>`;
   };
-  const acBar = () => `<style>.sxa-bar{position:sticky;bottom:12px;display:flex;justify-content:flex-end;align-items:center;gap:.6rem;flex-wrap:wrap;margin-top:1rem;padding:.2rem 0;z-index:5}.sxa-bar small{margin-right:auto;color:#fbbf24;font-size:.78rem}.sxa-bar button{border:0;border-radius:.8rem;padding:.7rem 1.3rem;font-weight:800;font-size:.95rem;color:#fff;cursor:pointer}.sxa-bar .sxa-c{background:#000;border:1px solid #ffffff40}.sxa-bar .sxa-s{background:#0b5cff}.sxa-bar button:disabled{opacity:.6;cursor:wait}</style><div class="sxa-bar">${P.acd ? `<small>${X("Unsaved changes", "অসংরক্ষিত পরিবর্তন আছে")}</small>` : ""}<button type="button" class="sxa-c" ${P.acs ? "disabled" : ""} onclick="csAclCancel()">${X("Cancel", "বাতিল")}</button><button type="button" class="sxa-s" ${P.acs ? "disabled" : ""} onclick="csAclSave()">${P.acs ? X("Saving…", "সেভ হচ্ছে…") : X("Save", "সেভ")}</button></div>`;
+  const acBar = () => `<style>.sxa-bar{position:static;display:flex;justify-content:flex-end;align-items:center;gap:.6rem;flex-wrap:wrap;margin-top:1rem;padding:.9rem 0 0;border-top:1px solid #ffffff1a}.sxa-bar small{margin-right:auto;color:#fbbf24;font-size:.78rem}.sxa-bar button{border:0;border-radius:.8rem;padding:.7rem 1.3rem;font-weight:800;font-size:.95rem;color:#fff;cursor:pointer}.sxa-bar .sxa-c{background:#000;border:1px solid #ffffff40}.sxa-bar .sxa-s{background:#0b5cff}.sxa-bar button:disabled{opacity:.6;cursor:wait}</style><div class="sxa-bar">${P.acd ? `<small>${X("Unsaved changes", "অসংরক্ষিত পরিবর্তন আছে")}</small>` : ""}<button type="button" class="sxa-c" ${P.acs ? "disabled" : ""} onclick="csAclCancel()">${X("Cancel", "বাতিল")}</button><button type="button" class="sxa-s" ${P.acs ? "disabled" : ""} onclick="csAclSave()">${P.acs ? X("Saving…", "সেভ হচ্ছে…") : X("Save", "সেভ")}</button></div>`;
   const acPage = () => {
     if (!adm()) return acPage0();
     const had = !!(w() && w().xc), keep = had ? w().xc.acl : void 0;
@@ -23810,7 +23827,7 @@ html body .qvft{white-space:nowrap!important;overflow:hidden;text-overflow:ellip
         else w().xc.acl = keep;
       }
     }
-    return h.replace(/<\/div>\s*$/, acBar() + "</div>");
+    return /<\/section>\s*<\/div>\s*$/.test(h) ? h.replace(/<\/section>\s*<\/div>\s*$/, acBar() + "</section></div>") : h.replace(/<\/div>\s*$/, acBar() + "</div>");
   };
   window.csAccAdd = (r) => {
     r = r === "Teacher" ? "Teacher" : "Accountant";
@@ -23993,6 +24010,7 @@ html body .qvft{white-space:nowrap!important;overflow:hidden;text-overflow:ellip
 .bxs-lkp p{font-size:.82rem;color:var(--mu)}
 .bxs-bg{display:grid;grid-template-columns:140px 1fr;gap:.8rem;align-items:center}.bxs-bgp{height:90px;border-radius:12px;border:1px dashed #3a4390;background:#080a18 center/cover;display:grid;place-items:center;font-size:.72rem;color:var(--mu);text-align:center}
 @media(max-width:520px){.bxs-bg{grid-template-columns:1fr}.bxs-dob{grid-template-columns:1fr}}
+@media(max-width:640px){main#app:has(.bxs){padding-inline:.35rem!important}main#app:has(.bxs) .xw{padding:.5rem!important;border-radius:16px}.bxs-hero,.bxs-sc,.bxs-c,.bxs-st,.bxs-lc{padding:.7rem .6rem!important}.bxs-main,.bxs-grid{gap:.6rem}}
 /* ID cards */
 .bxid{background:#fff;color:#111;position:relative;overflow:hidden;box-sizing:border-box;font-family:Inter,"Noto Sans Bengali",sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;flex:none}
 .bxid.l{width:86mm;height:54mm}.bxid.p{width:54mm;height:86mm}
@@ -24083,11 +24101,14 @@ document.addEventListener("change", (e) => { if (e.target && e.target.id === "fc
     kufi: ["Modern Kufi", "আধুনিক কুফি", "'Reem Kufi',sans-serif", "'Hind Siliguri','Reem Kufi',sans-serif"],
     naskh: ["Elegant Naskh", "মার্জিত নাসখ", "'Noto Naskh Arabic',serif", "'Noto Serif Bengali','Noto Naskh Arabic',serif"]
   };
-  let fontLoaded = false;
-  const loadFonts = () => {
-    if (fontLoaded) return; fontLoaded = true;
+  const FONTQ = { aref: "Aref+Ruqaa:wght@400;700&family=Galada", amiri: "Amiri:wght@400;700&family=Tiro+Bangla", kufi: "Reem+Kufi:wght@400..700&family=Hind+Siliguri:wght@500;700", naskh: "Noto+Naskh+Arabic:wght@400..700&family=Noto+Serif+Bengali:wght@400..700" };
+  const fontDone = {};
+  /* loads only the one calligraphy font that is actually chosen, instead of eight heavy families at once (that froze phones) */
+  const loadFonts = (k) => {
+    try { k = k || (X() || {}).font || ""; } catch (e) { k = k || ""; }
+    if (!k || !FONTQ[k] || fontDone[k]) return; fontDone[k] = 1;
     const l = document.createElement("link"); l.rel = "stylesheet";
-    l.href = "https://fonts.googleapis.com/css2?family=Aref+Ruqaa:wght@400;700&family=Galada&family=Amiri:wght@400;700&family=Tiro+Bangla&family=Reem+Kufi:wght@400..700&family=Hind+Siliguri:wght@500;700&family=Noto+Naskh+Arabic:wght@400..700&family=Noto+Serif+Bengali:wght@400..700&display=swap";
+    l.href = "https://fonts.googleapis.com/css2?family=" + FONTQ[k] + "&display=swap";
     document.head.appendChild(l);
   };
   const fam = (k) => { const f = FONTS[k] || FONTS[""]; return f[3] === "inherit" ? "inherit" : f[3] + "," + f[2]; };
@@ -24312,7 +24333,7 @@ document.addEventListener("change", (e) => { if (e.target && e.target.id === "fc
   }; }
   const applyPub = () => {
     const p = PUB; if (!p) return;
-    if (p.font || (S.user && X().font)) loadFonts();
+    if (p.font || (S.user && X().font)) loadFonts(p.font || X().font);
     applyBg(); applyApp(); applyMode(); injectWelcome();
     /* default language: only until the person picks one */
     try { if (p.lang && p.lang !== LNG && localStorage.getItem("cs_lang") == null && !applyPub.l) { applyPub.l = 1; LNG = p.lang; render(); } } catch (e) { }
@@ -24438,7 +24459,7 @@ document.addEventListener("change", (e) => { if (e.target && e.target.id === "fc
   window.bxSet = (k, v, re) => {
     if (!adm() || !has(KEYNEED[k] || "doc")) return;
     const b = X(); if (v === "" || v == null) delete b[k]; else b[k] = v;
-    if (k === "font") loadFonts();
+    if (k === "font") loadFonts(v);
     save(); bxPub(); if (re) render(); else refresh();
   };
   window.bxTog = (k, def) => { const b = X(), cur = b[k] == null ? def : b[k]; window.bxSet(k, cur ? 0 : 1, true); };
@@ -24448,7 +24469,7 @@ document.addEventListener("change", (e) => { if (e.target && e.target.id === "fc
   window.bxKit = (k) => {
     if (!adm() || !has("kit") || !KITS[k]) return; const K = KITS[k], b = X(), x = S.ws;
     x.brand = { p: "c", c: K.c }; b.kit = k; b.bis = K.bis; b.hj = K.hj; b.dg = K.dg; b.motto = K.mot[LNG === "bn" ? 1 : 0];
-    if (has("msg")) b.tone = K.tone; if (has("font")) { b.font = K.font; loadFonts(); }
+    if (has("msg")) b.tone = K.tone; if (has("font")) { b.font = K.font; loadFonts(K.font); }
     save(); try { window.csBrandApply(); } catch (e) { } bxPub(); render(); toast(T(K.n[0] + " kit applied", K.n[1] + " কিট প্রয়োগ হয়েছে"));
   };
   window.bxDob = () => { const s = S.ws.students.find((a) => a.id === csVal("#bxdi")), d = csVal("#bxdd"); if (!s || !/^\d{4}-\d\d-\d\d$/.test(d)) return toast(T("Pick a student and a date", "শিক্ষার্থী ও তারিখ বেছে নিন")); s.dob = d; save(); toast(T("Birthday saved", "জন্মদিন সংরক্ষিত")); };
@@ -24490,7 +24511,7 @@ document.addEventListener("change", (e) => { if (e.target && e.target.id === "fc
     if (!has("score")) return "";
     const L = SC.filter((a) => (a[0] === "pri" ? has("sig") : true)), done = L.filter((a) => { try { return a[1](); } catch (e) { return false; } }), left = L.filter((a) => !done.includes(a)), pc = Math.round(done.length * 100 / L.length);
     const bn = LNG === "bn", n = (v) => bn ? toBn(v) : v;
-    return `<div class="bxs-sc"><div class="bxs-scr"><div><small>${T("Brand score", "ব্র্যান্ড স্কোর")}</small><b>${n(pc)}%</b></div><p>${pc >= 100 ? T("Your brand is complete. Every document now carries your identity.", "আপনার ব্র্যান্ড সম্পূর্ণ। প্রতিটি নথিতে এখন আপনার পরিচয় আছে।") : T(`Your brand is ${pc}% complete, ${left.length} task${left.length > 1 ? "s" : ""} left`, `আপনার ব্র্যান্ড ${n(pc)}% সম্পূর্ণ, আর ${n(left.length)}টি কাজ বাকি`)}</p></div><div class="bxs-bar"><i style="width:${pc}%"></i></div>${left.length ? `<div class="bxs-todo">${left.slice(0, 6).map((a) => `<button type="button" onclick="${a[3]}">+ ${a[2][bn ? 1 : 0]}</button>`).join("")}</div>` : ""}</div>`;
+    return `<div class="bxs-sc"><div class="bxs-scr"><div><small>${T("Brand score", "ব্র্যান্ড স্কোর")}</small><b>${n(pc)}%</b></div><p>${pc >= 100 ? T("Your brand is complete. Every document now carries your identity.", "আপনার ব্র্যান্ড সম্পূর্ণ। প্রতিটি নথিতে এখন আপনার পরিচয় আছে।") : T(`Your brand is ${pc}% complete, ${left.length} task${left.length > 1 ? "s" : ""} left`, `আপনার ব্র্যান্ড ${n(pc)}% সম্পূর্ণ, আর ${n(left.length)}টি কাজ বাকি`)}</p></div><div class="bxs-bar"><i style="width:${pc}%"></i></div>${left.length ? `<div class="bxs-todo">${left.map((a) => `<button type="button" onclick="${a[3]}">+ ${a[2][bn ? 1 : 0]}</button>`).join("")}</div>` : ""}</div>`;
   };
   const sampleRows = (k) => k === "report" ? `<table class="bxs-tb"><tr><th>${T("Subject", "বিষয়")}</th><th>${T("Marks", "নম্বর")}</th><th>${T("Grade", "গ্রেড")}</th></tr><tr><td>${T("Quran & Tajweed", "কুরআন ও তাজবীদ")}</td><td>92</td><td>A+</td></tr><tr><td>${T("Bangla", "বাংলা")}</td><td>86</td><td>A+</td></tr><tr><td>${T("Mathematics", "গণিত")}</td><td>78</td><td>A</td></tr></table><p class="bxs-sm">${T("GPA 4.83 · Attendance 96%", "জিপিএ ৪.৮৩ · উপস্থিতি ৯৬%")}</p>` : `<table class="bxs-tb"><tr><td>${T("Receipt", "রশিদ")}</td><td>RC-20481</td></tr><tr><td>${T("For", "বিষয়")}</td><td>${T("Monthly fee · Rahim Uddin", "মাসিক ফি · রহিম উদ্দিন")}</td></tr><tr><td>${T("Method", "মাধ্যম")}</td><td>bKash</td></tr><tr><td><b>${T("Amount", "পরিমাণ")}</b></td><td><b>BDT 1,500</b></td></tr></table>`;
   const pvHtml = () => {
