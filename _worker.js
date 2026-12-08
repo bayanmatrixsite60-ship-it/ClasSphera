@@ -615,6 +615,39 @@ function checkUsers(us){
 const usersIdx=us=>JSON.stringify(us.map(u=>({e:u.email,m:String(u.mail).toLowerCase(),r:u.role})));
 const idxStmts=(env,sub,us)=>[sq(env,'DELETE FROM ws_index WHERE sub=?',sub),sq(env,'INSERT OR REPLACE INTO ws_index(sub,phone,mail,role) SELECT ?1,json_extract(value,\'$.e\'),json_extract(value,\'$.m\'),json_extract(value,\'$.r\') FROM json_each(?2) WHERE 1',sub,usersIdx(us))];
 async function findUser(env,sub,phone,mail){const us=await getJson(env,sub,'users');return Array.isArray(us)?us.find(x=>x&&x.email===phone&&String(x.mail||'').toLowerCase()===mail)||null:null}
+/* v2.8.4 sign-in: the same mobile number can be written +8801XXXXXXXXX, 8801XXXXXXXXX or 01XXXXXXXXX. They are one number: compare the digits without the country code / leading zeros (at least 7 digits must match) AND the e-mail must match. */
+const phKey=v=>String(v==null?'':v).replace(/\D/g,'').replace(/^0+/,'');
+const phSame=(a,b)=>{a=phKey(a);b=phKey(b);if(!a||!b)return false;if(a===b)return true;const sh=a.length<=b.length?a:b,lg=sh===a?b:a;return sh.length>=7&&lg.endsWith(sh)};
+const mailEq=(a,b)=>String(a||'').trim().toLowerCase()===String(b||'').trim().toLowerCase();
+async function findUserLoose(env,sub,phone,mail){const us=await getJson(env,sub,'users');if(!Array.isArray(us))return null;
+ return us.find(x=>x&&x.email===phone&&mailEq(x.mail,mail))||us.find(x=>x&&mailEq(x.mail,mail)&&phSame(x.email,phone))||null}
+/* The founder is told the exact reason a sign-in failed, in plain words. The person at the sign-in screen only sees a neutral message (so nobody can probe which accounts exist). */
+async function loginWhy(env,sub,phone,mail,u,n,fp2){
+ let inst=null;try{inst=await sq(env,'SELECT sub FROM institutions WHERE sub=?',sub).first()}catch{}
+ let us=null;try{us=await getJson(env,sub,'users')}catch{}
+ const L=[];let code='';
+ if(!inst&&!Array.isArray(us)){code='NO_INSTITUTION';L.push('এই সাবডোমেইনে কোনো প্রতিষ্ঠান নিবন্ধিত নেই।','সম্ভাব্য কারণ: ঠিকানা ভুল লেখা হয়েছে (যেমন বানান ভুল), অথবা প্রতিষ্ঠানটি এখনো তৈরি হয়নি।','করণীয়: সঠিক ঠিকানা কী তা প্রতিষ্ঠানের অ্যাডমিনের কাছ থেকে জেনে নিন।')}
+ else if(!Array.isArray(us)||!us.length){code='NO_MEMBERS';L.push('প্রতিষ্ঠানটি আছে কিন্তু সার্ভারে এর সদস্য-তালিকা পাওয়া যায়নি।','সম্ভাব্য কারণ: অ্যাডমিন সদস্য যোগ করেছেন কিন্তু তা সার্ভারে সেভ/সিঙ্ক হয়নি, অথবা ডেটা লোড হয়নি।','করণীয়: অ্যাডমিন নিজের লগইনে গিয়ে সদস্য-তালিকা দেখুন; না থাকলে সদস্যকে আবার যোগ করুন।')}
+ else{
+  const byP=us.filter(x=>x&&phSame(x.email,phone)),byM=us.filter(x=>x&&mailEq(x.mail,mail));
+  if(u){
+   if(!FPRX.test(String(u.p||''))){code='BAD_HASH';L.push('ফোন ও ইমেইল দুটোই মিলেছে, কিন্তু এই সদস্যের পাসওয়ার্ড-রেকর্ডটি অসম্পূর্ণ বা নষ্ট।','করণীয়: অ্যাডমিন "Reset access" দিয়ে নতুন পাসওয়ার্ড তৈরি করে দিন।')}
+   else{code='WRONG_PASSWORD';L.push('ফোন নম্বর ✔ মিলেছে, ইমেইল ✔ মিলেছে — কিন্তু পাসওয়ার্ড ✘ মেলেনি।','সম্ভাব্য কারণ: (১) পাসওয়ার্ডের বড়/ছোট হাতের অক্ষর ভুল, (২) মোবাইল কীবোর্ড স্বয়ংক্রিয়ভাবে প্রথম অক্ষর বড় করেছে বা শেষে ফাঁকা স্থান (স্পেস) বসিয়েছে, (৩) অ্যাডমিন পরে পাসওয়ার্ড রিসেট করেছেন কিন্তু পুরোনোটি দিচ্ছেন, (৪) অ্যাডমিনের দেওয়া পাসওয়ার্ডটি অন্য কারও (বা অন্য প্রতিষ্ঠানের) পাসওয়ার্ডের সাথে গুলিয়ে গেছে।','করণীয়: অ্যাডমিন সদস্যের জন্য "Reset access" করে নতুন পাসওয়ার্ড পাঠান।')}
+   L.push('সদস্য: '+(u.name||'—')+' · ভূমিকা: '+(u.role||'—'))}
+  else if(byP.length&&!byM.length){code='MAIL_MISMATCH';L.push('ফোন নম্বর ✔ এই প্রতিষ্ঠানে আছে, কিন্তু ইমেইল ✘ মেলেনি।','সংরক্ষিত ইমেইল: '+String(byP[0].mail||'—')+'  |  লগইনকারী দিয়েছে: '+mail,'সম্ভাব্য কারণ: অ্যাডমিন সদস্য যোগ করার সময় অন্য ইমেইল বসিয়েছেন, অথবা লগইনকারী ভুল ইমেইল লিখেছেন।','করণীয়: দুটো ইমেইল মিলিয়ে দেখুন; ভুল হলে অ্যাডমিন সদস্যকে মুছে সঠিক ইমেইলে আবার যোগ করুন।','সদস্য: '+(byP[0].name||'—')+' · ভূমিকা: '+(byP[0].role||'—'))}
+  else if(byM.length&&!byP.length){code='PHONE_MISMATCH';L.push('ইমেইল ✔ এই প্রতিষ্ঠানে আছে, কিন্তু ফোন নম্বর ✘ মেলেনি।','সংরক্ষিত ফোন: '+String(byM[0].email||'—')+'  |  লগইনকারী দিয়েছে: '+phone,'সম্ভাব্য কারণ: অ্যাডমিন সদস্য যোগ করার সময় অন্য নম্বর বসিয়েছেন, অথবা লগইনকারী ভুল নম্বর লিখেছেন।','করণীয়: নম্বর মিলিয়ে দেখুন; ভুল হলে অ্যাডমিন সদস্যকে মুছে সঠিক নম্বরে আবার যোগ করুন।','সদস্য: '+(byM[0].name||'—')+' · ভূমিকা: '+(byM[0].role||'—'))}
+  else if(byP.length&&byM.length){code='PHONE_MAIL_DIFFERENT_MEMBERS';L.push('ফোন নম্বর ও ইমেইল আলাদা আলাদা দুইজন সদস্যের — একজনের ফোন, আরেকজনের ইমেইল দেওয়া হয়েছে।','করণীয়: সদস্যকে তার নিজের ফোন ও ইমেইল একসাথে দিতে বলুন।')}
+  else{code='NO_SUCH_MEMBER';L.push('ফোন নম্বর ✘ ও ইমেইল ✘ — কোনোটিই এই প্রতিষ্ঠানের কোনো সদস্যের সাথে মেলেনি।','সম্ভাব্য কারণ: (১) ভুল প্রতিষ্ঠানের ঠিকানা দেওয়া হয়েছে, (২) সদস্যকে অ্যাডমিন এখনো যোগ করেননি বা যোগ করার পর সেভ হয়নি, (৩) ফোন ও ইমেইল দুটোই ভুল লেখা হয়েছে।','করণীয়: অ্যাডমিন সদস্য-তালিকায় এই ব্যক্তি আছেন কি না দেখুন।')}
+ }
+ return{code,text:L.join('\n')}}
+async function loginAlert(C,o){
+ const{env,ip,req}=C;try{
+  if(await spend(env,'lga',1,80,3600))return;
+  const w=await loginWhy(env,o.sub,o.phone,o.mail,o.u,o.n),cf=req.cf||{},ua=String(req.headers.get('user-agent')||'').slice(0,160);
+  const lock=o.n>=5?'\n⛔ <b>৫ বার ভুল হওয়ায় এই অ্যাকাউন্ট ১৫ মিনিটের জন্য লক হয়েছে।</b>':'';
+  await dbAudit(env,'Login refused: '+w.code,`${o.sub} ${o.phone}`,ip);
+  await tg(env,`🚨 <b>লগইন ব্যর্থ — কারণ জানানো হলো</b>\n━━━━━━━━━━━━━━━━━━\n🏫 <b>প্রতিষ্ঠান:</b> ${X(o.sub)}.classphera.com\n📱 <b>ফোন (দিয়েছে):</b> ${X(o.phone)}\n✉️ <b>ইমেইল (দিয়েছে):</b> ${X(o.mail)}\n🔁 <b>ভুল চেষ্টা:</b> ${o.n}/5${lock}\n━━━━━━━━━━━━━━━━━━\n❌ <b>কারণ (${X(w.code)}):</b>\n${X(w.text)}\n━━━━━━━━━━━━━━━━━━\n🌐 IP: ${X(ip)}${cf.country?' · '+X(cf.country):''}${cf.asn?' · AS'+X(cf.asn):''}\n🧭 ${X(ua)}`)
+ }catch(e){console.error('[ClasSphera] login alert failed: '+String(e&&e.message||e).slice(0,200))}}
 
 /* role rules for writing sections (denied sections are dropped, never an error, so one stray key cannot block a whole sync) */
 const ADMIN_ONLY=new Set(['users','rk','mp','inst','plan','nk','pub','cctv','cam','xc','board','gin','gth','cur','sn','pm']); /* pm = where fee money goes (numbers, links, bank account) */
@@ -863,15 +896,20 @@ async function wsFind(C){
 async function wsSalt(C){
  const{b,env,ip}=C,sub=str(b.sub,40).toLowerCase(),phone=nph(b.phone),mail=str(b.mail,120).toLowerCase();
  if(!SUBRX.test(sub))throw new Err(400,'Invalid request');if(hitMem('sl:'+ip,60,600000))throw new Err(429,'rate limited');
- const u=await findUser(env,sub,phone,mail),fake=(await hmac(env,'salt|'+sub+'|'+phone+'|'+mail)).slice(0,16).toUpperCase();
+ const u=await findUserLoose(env,sub,phone,mail),fake=(await hmac(env,'salt|'+sub+'|'+phone+'|'+mail)).slice(0,16).toUpperCase();
  return J({salt:u&&typeof u.salt==='string'?u.salt:fake})}
 async function wsLogin(C){
- const{b,env,ip}=C,sub=str(b.sub,40).toLowerCase(),phone=nph(b.phone),mail=str(b.mail,120).toLowerCase(),proof=String(b.proof||''),fp=String(b.fp||''),lang=otpLang(b.lang);
- if(!SUBRX.test(sub)||!PHONERX.test(phone)||!MAILRX.test(mail)||!FPRX.test(proof)||!FPRX.test(fp))throw new Err(400,'Invalid request');
+ const{b,env,ip}=C,sub=str(b.sub,40).toLowerCase(),phone0=nph(b.phone),mail=str(b.mail,120).toLowerCase().trim(),proof=String(b.proof||''),proof2=String(b.proof2||''),fp=String(b.fp||''),lang=otpLang(b.lang);let phone=phone0;
+ if(!SUBRX.test(sub)||!PHONERX.test(phone0)||!MAILRX.test(mail)||!FPRX.test(proof)||!FPRX.test(fp))throw new Err(400,'Invalid request');
  if(hitMem('lg:'+ip,40,600000)||await hit(env,'lg:'+ip,25,600))throw new Err(429,'Too many attempts. Try again later.');
- const lk='lf:'+sub+':'+phone,fails=+(await env.KV.get(lk))||0;if(fails>=5)throw new Err(429,'Too many wrong attempts. Wait 15 minutes.');
- const u=await findUser(env,sub,phone,mail),ok=!!u&&FPRX.test(String(u.p||''))&&eq(proof,u.p);
- if(!ok){await env.KV.put(lk,String(fails+1),{expirationTtl:900});await fail(env,ip,'login '+sub);await dbAudit(env,'Login failed',sub,ip);throw new Err(401,'Credentials do not match')}
+ const u=await findUserLoose(env,sub,phone0,mail);
+ if(u)phone=u.email;   /* from here on the number is the one stored for the member, whichever way it was typed */
+ const lk='lf:'+sub+':'+(u?phKey(u.email):phKey(phone0)),fails=+(await env.KV.get(lk))||0;
+ if(fails>=5){if(fails===5)bg(C,tg(env,`⛔ <b>লগইন লক</b>\n${X(sub)}.classphera.com · ${X(phone0)} · ${X(mail)}\nকারণ: ৫ বার ভুল চেষ্টার পর ১৫ মিনিটের জন্য আটকানো আছে। এই সময়ে সঠিক তথ্য দিলেও প্রবেশ করা যাবে না।`));throw new Err(429,'Too many wrong attempts. Wait 15 minutes.')}
+ let pwOk=!!u&&FPRX.test(String(u.p||''))&&eq(proof,u.p),pt=false;
+ if(!pwOk&&u&&FPRX.test(String(u.p||''))&&FPRX.test(proof2)&&eq(proof2,u.p)){pwOk=true;pt=true}   /* same password typed with a stray space at the start/end */
+ const ok=pwOk;
+ if(!ok){await env.KV.put(lk,String(fails+1),{expirationTtl:900});await fail(env,ip,'login '+sub);await dbAudit(env,'Login failed',sub,ip);bg(C,loginAlert(C,{sub,phone:phone0,mail,u,n:fails+1}));throw new Err(401,'Credentials do not match',{alerted:true})}
  await env.KV.delete(lk);
  const net=netOf(C.req),fp0=String(b.fp0||'');
  let known=!!(await sq(env,'SELECT 1 AS x FROM trusted WHERE sub=? AND uid=? AND fp=?',sub,phone,fp).first());
@@ -888,7 +926,7 @@ async function wsLogin(C){
  if(!known&&await riskOn(env,sub)&&await riskKnown(env,sub,phone,net)){known=true;auto=true;net.how='network';await dbAudit(env,'Device added: usual country and network',`${sub} ${phone} ${net.cc} AS${net.asn}`,ip)}
  if(known){await trustDevice(env,sub,phone,fp,ip,net);if(moved)await dropOldDevice(env,sub,phone,fp0);
   if(auto)bg(C,devNotice(C,u,{sub,phone,mail,lang,net,ip}));   /* automatic notice to the Admin: no quota, never blocks the sign-in */
-  return sessResp(await issue(C,{sub,ph:phone,role:u.role},fp),{})}
+  return sessResp(await issue(C,{sub,ph:phone,role:u.role},fp),{phone,pt})}
  const hasTotp=!!(await sq(env,'SELECT 1 AS x FROM totp WHERE sub=? AND uid=?',sub,phone).first()),hasPk=!!(await sq(env,'SELECT 1 AS x FROM passkeys WHERE sub=? AND uid=? LIMIT 1',sub,phone).first());
  await env.KV.put('pend:'+sub+':'+fp+':'+phone,JSON.stringify({ph:phone,mail,role:u.role}),{expirationTtl:300});
  let via=null,limited=false,weekly=false,to='self',reset=0,cap=otpCap(env),inst=false;
@@ -904,7 +942,7 @@ async function wsLogin(C){
  await dbAudit(env,'Unknown device',`${sub} ${phone} via ${via||'none'}${via?' to '+to:''}${weekly?' · weekly OTP cap reached':''}`,ip);
  const when=reset?new Date(reset).toISOString().slice(0,10):'';
  if(!via&&!hasTotp&&!hasPk)throw new Err(limited?429:503,weekly?(inst?`This institution has reached its weekly safety limit of verification codes. Try again after ${when}, or use the authenticator app / fingerprint.`:`You have used all ${cap} verification codes allowed this week. Try again after ${when}, or set up the authenticator app / fingerprint.`):limited?'Too many codes requested. Wait a few minutes.':'We could not send the verification code. Ask the founder to enable e-mail delivery, or use an authenticator app.');
- return J({otp:true,known:false,via:via||'none',to:via?to:'none',weekly,cap,scope:inst?'inst':'user',resetOn:when,totp:hasTotp,passkey:hasPk})}
+ return J({otp:true,phone,pt,known:false,via:via||'none',to:via?to:'none',weekly,cap,scope:inst?'inst':'user',resetOn:when,totp:hasTotp,passkey:hasPk})}
 async function otpVerify(C){
  const{b,env,ip}=C,sub=wsn(b.sub),fp=String(b.fp||''),code=String(b.code||''),phone=nph(b.phone),mail=str(b.mail,120).toLowerCase();
  if(!SUBRX.test(sub)||!FPRX.test(fp)||!/^\d{6}$/.test(code)||!PHONERX.test(phone))throw new Err(400,'invalid request');
@@ -1279,7 +1317,7 @@ async function notifyCh(C){
  if(ch==='sms'||ch==='whatsapp'||PHONERX.test(to)||hasSid){
   if(!hasSid&&!PHONERX.test(to))throw new Err(400,'invalid phone');
   if(hitMem('ntf:'+s.sub,2000,86400000))throw new Err(429,'daily limit');
-  const r=await inApp(env,s.sub,[{to,sid:hasSid?sid:'',ev,msg}],C);status=r.sent?'in_app':'no_guardian_portal'}
+  const r=await inApp(env,s.sub,[{to,sid:hasSid?sid:'',ev,msg:msg+await bxSig(env,s.sub)}],C);status=r.sent?'in_app':'no_guardian_portal'}
  await sq(env,'INSERT INTO events(sub,kind,data,at) VALUES(?,?,?,?)',s.sub,'out:'+ch,JSON.stringify({to,event:ev,msg,status}),iso()).run();
  return J({ok:true,status})}
 async function notifyLegacy(C){ /* {sub,id,key,messages:[{to,name,status,inst}]} → {sent,failed}; the server writes the alert text itself and saves it in-app */
@@ -1287,8 +1325,9 @@ async function notifyLegacy(C){ /* {sub,id,key,messages:[{to,name,status,inst}]}
  await tenantAuth(C,sub,['Admin','Teacher']);
  if(hitMem('sms:'+C.ip,12,3600000))throw new Err(429,'rate limited');
  const nm=v=>String(v||'').replace(/[^\p{L}\p{M}\p{N} ,'’()&-]/gu,'').replace(/\s+/g,' ').trim(),m=[];
+ const SIGX=await bxSig(env,sub);
  for(const a of(Array.isArray(b.messages)?b.messages:[]).slice(0,100)){const to=nph(a&&a.to),st=String(a&&a.status||'').toLowerCase(),name=nm(a&&a.name).slice(0,60),inst=nm(a&&a.inst).slice(0,80);
-  if(PHONERX.test(to)&&(st==='present'||st==='absent'||st==='late')&&name&&inst)m.push({to,ev:'attendance',msg:`${name} was ${st} today at ${inst}.`})}
+  if(PHONERX.test(to)&&(st==='present'||st==='absent'||st==='late')&&name&&inst)m.push({to,ev:'attendance',msg:`${name} was ${st} today at ${inst}.`+SIGX})}
  if(!m.length)throw new Err(400,'no valid recipients');
  const r=await inApp(env,sub,m,C);
  return J({sent:r.sent,failed:r.failed},r.sent?200:502)}
@@ -2190,6 +2229,38 @@ async function pzDraftRoute(C){const t=await feeWho(C),{env,b}=C,who=t.who==='st
   return J({ok:true})}
  throw new Err(400,'bad request')}
 Object.assign(R,{'/api/receipt/sign':pzRcSign,'/api/receipt/verify':pzRcVerify,'/api/g/draft':pzDraftRoute});
+/* ───────────── Brand Studio: signed document QR + public brand profile ─────────────
+   POST /api/doc/sign   {sub,id,key,ds:[{i,t,n,w,a,d}]}  -> {items:[{j,s}]}   (Institution+; Admin/Teacher/Accountant)
+   GET  /api/doc/verify?j=<b64url json>&s=<sig>          -> public verification page
+   POST /api/inst/brand {sub,id,key,p:{...}}             -> {ok}              (Institution+; Admin)  fields beyond the plan are dropped
+   GET  /api/inst/brand?s=<sub>                          -> public brand profile for the sign-in page, welcome text, app look */
+const bxTier=async(env,sub)=>{try{return planTierOf((await confirmedPlan(env,sub))?.name)}catch{return 0}};
+const bxNeed=async(env,sub,min)=>{if(String(env.PLAN_LOCK||'').toLowerCase()==='off')return 9;const t=await bxTier(env,sub);if(t<min)throw new Err(403,'This branding tool needs the '+TIER_NAME[min]+' plan or higher.',{code:'plan_locked',need:TIER_NAME[min]});return t};
+const bxDec=s=>{s=String(s||'').replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return new TextDecoder().decode(Uint8Array.from(atob(s),c=>c.charCodeAt(0)))};
+async function bxDocSign(C){const{b,env}=C,sub=wsn(b.sub);if(!SUBRX.test(sub))throw new Err(401,'unauthorized');
+ await tenantAuth(C,sub,['Admin','Teacher','Accountant']);if(hitMem('bxs:'+sub,4000,3600000))throw new Err(429,'rate limited');await bxNeed(env,sub,2);
+ const out=[];for(const d of(Array.isArray(b.ds)?b.ds:[]).slice(0,80)){if(!isO(d))continue;const o={s:sub,i:str(d.i,100),t:str(d.t,40),n:str(d.n,40),w:str(d.w,80),a:str(d.a,40),d:str(d.d,20)};if(!o.i||!o.t)continue;const j=JSON.stringify(o);out.push({j,s:(await hmac(env,'doc|'+j)).slice(0,32)})}
+ if(!out.length)throw new Err(400,'nothing to sign');return J({items:out})}
+async function bxDocVerify(C){const{env,u,ip}=C;
+ const hdr={'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-robots-tag':'noindex, nofollow','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"};
+ if(hitMem('dv:'+ip,40,60000))return new Response('Too many requests',{status:429,headers:hdr});
+ let o=null,ok=false;try{const j=bxDec(String(u.searchParams.get('j')||'').slice(0,1500));o=JSON.parse(j);ok=isO(o)&&eq((await hmac(env,'doc|'+j)).slice(0,32),String(u.searchParams.get('s')||''))}catch{}
+ const row=(k,v)=>v?`<tr><td>${k}</td><td><b>${E(v)}</b></td></tr>`:'';
+ const body=ok?`<div class="ic ok">✔</div><h1>Verified document · যাচাইকৃত নথি</h1><p class="sb">This document was issued by <b>${E(o.i)}</b> through ClasSphera. Check that the details below match the paper in your hand.</p><table>${row('Document · নথি',o.t)}${row('No. · নম্বর',o.n)}${row('Name · নাম',o.w)}${row('Amount · পরিমাণ',o.a)}${row('Date · তারিখ',o.d)}</table>`:`<div class="ic no">✖</div><h1>Could not verify · যাচাই হয়নি</h1><p class="sb">This code does not match any document issued through ClasSphera. Do not trust the paper.</p>`;
+ return new Response(`<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Document verification</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b1020;font:16px system-ui,sans-serif;color:#e8ecf8;padding:16px}.c{max-width:440px;width:100%;background:#131a33;border:1px solid #2a3560;border-radius:18px;padding:26px;text-align:center}.ic{width:62px;height:62px;border-radius:50%;margin:0 auto 12px;display:grid;place-items:center;font-size:30px;font-weight:800}.ok{background:#10b98133;color:#34d399}.no{background:#ef444433;color:#f87171}h1{font-size:1.15rem;margin:.2em 0}.sb{color:#9aa6cf;font-size:.9rem}table{width:100%;margin-top:14px;border-collapse:collapse;text-align:left}td{padding:8px 6px;border-top:1px solid #2a3560;font-size:.9rem}td:first-child{color:#9aa6cf}</style></head><body><div class="c">${body}</div></body></html>`,{status:ok?200:404,headers:hdr})}
+async function bxBrandPut(C){const{b,env}=C,sub=wsn(b.sub);if(!SUBRX.test(sub))throw new Err(401,'unauthorized');
+ await tenantAuth(C,sub,['Admin']);if(hitMem('bxp:'+sub,200,3600000))throw new Err(429,'rate limited');const t=await bxNeed(env,sub,2);
+ const p=isO(b.p)?b.p:{},hex=v=>/^#[0-9a-f]{6}$/i.test(v||'')?v:'',url=v=>{v=str(v,220);return /^https:\/\/[^\s"'<>]+$/.test(v)?v:''},pick=(v,a)=>a.includes(v)?v:a[0];
+ const o={c1:hex(p.c1),c2:hex(p.c2),m:str(p.m,120),w:str(p.w,240),sg:str(p.sg,140),bis:p.bis?1:0,hj:p.hj?1:0,dg:pick(p.dg,['bn','en']),lang:pick(p.lang,['','bn','en']),fb:url(p.fb),yt:url(p.yt),wa:str(p.wa,20).replace(/[^\d+]/g,''),map:url(p.map)};
+ if(t>=3){o.tone=pick(p.tone,['formal','friendly','religious']);o.font=pick(p.font,['','aref','amiri','kufi','naskh'])}
+ if(t>=4){const bg=String(p.bg||'');o.bg=/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+\/=]+$/.test(bg)&&bg.length<=80000?bg:'';o.app=p.app?1:0;o.mode=pick(p.mode,['auto','light','dark'])}
+ await env.KV.put('bx:'+sub,JSON.stringify(o));memoDel('bxg:'+sub);return J({ok:true,tier:t})}
+const bxGet=(env,sub)=>memo('bxg:'+sub,60000,async()=>{let o=null;try{o=JSON.parse(await env.KV.get('bx:'+sub)||'null')}catch{}if(!isO(o))return{};if(String(env.PLAN_LOCK||'').toLowerCase()==='off')return o;const t=await bxTier(env,sub);if(t<2)return{};if(t<3){delete o.tone;delete o.font}if(t<4){delete o.bg;delete o.app;delete o.mode}return o});
+async function bxBrandGet(C){const{env,u,ip}=C,sub=wsn(u.searchParams.get('s'));if(!SUBRX.test(sub)||hitMem('bxg:'+ip,120,60000))return J({});
+ const o=await bxGet(env,sub);let n='';try{n=(await instInfo(env,sub)).n||''}catch{}return J(Object.keys(o).length?{...o,n}:{},200,{'cache-control':'public, max-age=120'})}
+const bxSig=async(env,sub)=>{try{const o=await bxGet(env,sub);return o&&o.sg?' — '+o.sg:''}catch{return''}};
+Object.assign(R,{'/api/doc/sign':bxDocSign,'/api/inst/brand':bxBrandPut});
+
 Object.assign(R,{'/api/fee/mine':feeMine,'/api/fee/draft':feeDraft,'/api/fee/submit':feeSubmit,'/api/fee/queue':feeQueue,'/api/fee/decide':feeDecide,'/api/fee/announce':feeAnnounce,'/api/fee/rule':feeRuleRoute,'/api/fee/cfg':feeCfgRoute});
 /* ───────────── Global admission: live web lookup · POST /api/inst/web  {op:'find'|'profile', ...} ─────────────
    SECRETS  (any ONE search provider)  BRAVE_KEY (Brave Search API) · SERPER_KEY (serper.dev) · GOOGLE_CSE_KEY + GOOGLE_CSE_CX (Google Programmable Search)
@@ -2558,6 +2629,8 @@ async function api(req,env,ctx,u,ip,tenant){
    if(p==='/api/oauth/google/callback')return await oauthCallback(env,u);
    if(p==='/api/inst/logo')return await instLogo(C);
    if(p==='/api/fee/verify')return await feeVerify(C);
+   if(p==='/api/doc/verify')return await bxDocVerify(C);
+   if(p==='/api/inst/brand')return await bxBrandGet(C);
    if(p==='/api/donate/receipt')return await donRcptVerify(C);
    if(p==='/api/media/get')return await mediaGet(C);
    return J({error:'not found'},404)}
@@ -2594,7 +2667,7 @@ const HERO='One Platform. Complete Control of Your Institution.';
 const INTRO='One workspace for enrollment, attendance, marks, fees and guardian communication. Every institution gets its own isolated subdomain and starts completely empty.';
 const PAYTXT='Pay with bKash, Nagad, Rocket, SSLCommerz, Visa, Mastercard, Stripe, PayPal, Bitcoin or USDT Vault.';
 const PRODS=[['Enrollment','Admissions, student profiles and guardian records.'],['Attendance Support','ID-card scan logs for students and ustads, with guardian alerts.'],['Learning Management','Routines, homework diaries and teacher feedback.'],['Assessment','Digital marksheets and instant merit lists.'],['Connected Intelligence','AI question papers, syllabus outlines and lesson plans.'],['Analytics and Insights','Progress graphs and class averages.'],['Finance Vault','Encrypted ledger, fee collection and receipts.'],['Secure Messaging','Guardian to teacher conversations.'],['Staff Management','Ustad records, salaries and credentials.'],['Security Center','Role-based access, tamper detection and threat alerts.']];
-const PLANS=[['Free','Up to 100 students',0,['Student and staff registers','Attendance with automatic guardian updates','Marksheets, fee collection and numbered receipts','Online donation page with QR code and live verification','Real-time guardian chat and alerts','Student and guardian portals','Digital ID cards and notices','Homework, timetable, library, MCQ exams and Hifz log','Exams: schedules, halls and invigilators','Online admission page and application inbox','Notes, department filter, module configurator and backup','30 AI generations a month','Isolated workspace, passkeys, MFA and four roles','Your data stays yours: Excel, CSV and PDF export','Community support']],['Starter','Up to 500 students: small schools, madrasas and coaching centres',35,['Everything in Free','Automatic daily overdue-fee reminders in the guardian portal','Donor receipts: numbered and printable for every donation','Staff leave approval and monthly payroll with printable payslips','Admissions: applications, test results, seats and one-tap enrolment','Sadaqah and Zakat vault with donor receipts','Public website builder','Your logo and colours across the workspace','GPA report cards and parent-teacher meeting scheduler','Transport routes, hostel rooms, monthly bills, meals, boarding leave and night roll call','Printable certificates (Bangla or English) and a reports center with CSV','Assessment grading and batch or shift setup','AI report assistant and 300 AI generations a month','Email support, reply within 2 working days']],['Institution','Up to 1,500 students: growing schools, madrasas and colleges',99,['Everything in Starter','Inventory with stock in and out, low-stock warnings and asset value','Alumni directory, donations and reunion events','Credit hours, GPA, transcripts and thesis tracking','Enterprise Suite: version history with rollback and custom field builder','1,500 AI generations a month','Priority email and WhatsApp support, reply within 1 working day','One-time guided import of your Excel records']],['Campus','Up to 4,000 students, multi-campus: large schools, colleges and madrasa networks',179,['Everything in Institution','Multi-campus dashboard and branch analytics','Up to 4,000 students','Branch reports: attendance, results, income and salary cost by campus','Bulk print: certificates, admit cards and payslips for a whole class','Full Enterprise Suite: every module unlocked','3,000 AI generations a month','Priority support, reply within 24 hours','Online staff training session for your team']],['Sovereign','Up to 10,000 students, multi-campus: universities and large networks',329,['Everything in Campus','Up to 10,000 students','Leadership dashboard: 6-month trends, students needing attention and WhatsApp to guardians','6,000 AI generations a month','Live CCTV rooms with your own camera streams','Custom domain, set up by the ClasSphera team','Dedicated account manager','Priority support, reply within 4 working hours']],['Institution Pro','Up to 25,000 students, multi-campus: national-scale institutions',649,['Everything in Sovereign','Up to 25,000 students','Data health audit with a score and fix list','One-tap printable annual report','12,000 AI generations a month','Dedicated onboarding and full data migration from Excel','Staff training for every role','Quarterly review with the ClasSphera team','Highest priority support and feature requests']]]; const SOLS=[['Schools','Class routines, homework diaries, guardian alerts and report cards.'],['Madrassas','Hostel and meal tracking, Quran progress, Sadaqah ledger and ustad records.'],['Coaching centers','Batch attendance, mock tests and recurring fees.'],['Colleges','Departments, semester results, fee collection and staff payroll.'],['Universities','Faculty, department, program and batch hierarchy at large scale.']];
+const PLANS=[['Free','Up to 100 students',0,['Student and staff registers','Attendance with automatic guardian updates','Marksheets, fee collection and numbered receipts','Online donation page with QR code and live verification','Real-time guardian chat and alerts','Student and guardian portals','Digital ID cards and notices','Homework, timetable, library, MCQ exams and Hifz log','Exams: schedules, halls and invigilators','Online admission page and application inbox','Notes, department filter, module configurator and backup','30 AI generations a month','Isolated workspace, passkeys, MFA and four roles','Your data stays yours: Excel, CSV and PDF export','Community support']],['Starter','Up to 500 students: small schools, madrasas and coaching centres',35,['Everything in Free','Automatic daily overdue-fee reminders in the guardian portal','Donor receipts: numbered and printable for every donation','Staff leave approval and monthly payroll with printable payslips','Admissions: applications, test results, seats and one-tap enrolment','Sadaqah and Zakat vault with donor receipts','Public website builder','Your logo and colours across the workspace','GPA report cards and parent-teacher meeting scheduler','Transport routes, hostel rooms, monthly bills, meals, boarding leave and night roll call','Printable certificates (Bangla or English) and a reports center with CSV','Assessment grading and batch or shift setup','AI report assistant and 300 AI generations a month','Email support, reply within 2 working days']],['Institution','Up to 1,500 students: growing schools, madrasas and colleges',99,['Everything in Starter','Inventory with stock in and out, low-stock warnings and asset value','Alumni directory, donations and reunion events','Credit hours, GPA, transcripts and thesis tracking','Enterprise Suite: version history with rollback and custom field builder','1,500 AI generations a month','Brand Studio: your logo, colour band, watermark and footer line (address, EIIN, registration, contact) on every receipt, fee slip, report card, admit card and payslip','Tamper-proof QR on documents: guardians scan to confirm the paper is genuine','Brand kits for madrasa, school, college, Hifz and coaching: colours, motto and wording arrange themselves','Bismillah header, motto line and Hijri date option on all documents','Public links (Facebook, YouTube, WhatsApp, map), welcome message, Bangla or English digits and default language','Institution name signature on every SMS and alert','Brand score with a live preview of your receipt and report card','Priority email and WhatsApp support, reply within 1 working day','One-time guided import of your Excel records']],['Campus','Up to 4,000 students, multi-campus: large schools, colleges and madrasa networks',179,['Everything in Institution','Multi-campus dashboard and branch analytics','Up to 4,000 students','Branch reports: attendance, results, income and salary cost by campus','Bulk print: certificates, admit cards and payslips for a whole class','Full Enterprise Suite: every module unlocked','3,000 AI generations a month','3 ID card designs (Classic, Modern, Madrasa) with one-tap automatic printing for a whole class','Certificate templates: Hifz completion, scholarship and best student, with QR verification','Arabic and Bangla calligraphy fonts for your institution\'s name','Automatic welcome, birthday, Eid and holiday greetings in a formal, friendly or religious tone, signed by your principal','Priority support, reply within 24 hours','Online staff training session for your team']],['Sovereign','Up to 10,000 students, multi-campus: universities and large networks',329,['Everything in Campus','Up to 10,000 students','Leadership dashboard: 6-month trends, students needing attention and WhatsApp to guardians','6,000 AI generations a month','Live CCTV rooms with your own camera streams','Custom domain, set up by the ClasSphera team','Your own sign-in page: background picture, welcome message and motto','Your own app: home-screen icon and splash screen with your logo','Dark and light mode in your institution\'s colours','Dedicated account manager','Priority support, reply within 4 working hours']],['Institution Pro','Up to 25,000 students, multi-campus: national-scale institutions',649,['Everything in Sovereign','Up to 25,000 students','Data health audit with a score and fix list','One-tap printable annual report','12,000 AI generations a month','Dedicated onboarding and full data migration from Excel','Staff training for every role','Quarterly review with the ClasSphera team','Highest priority support and feature requests']]]; const SOLS=[['Schools','Class routines, homework diaries, guardian alerts and report cards.'],['Madrassas','Hostel and meal tracking, Quran progress, Sadaqah ledger and ustad records.'],['Coaching centers','Batch attendance, mock tests and recurring fees.'],['Colleges','Departments, semester results, fee collection and staff payroll.'],['Universities','Faculty, department, program and batch hierarchy at large scale.']];
 const ALLSOL=[['Student records','Profiles, guardians, residence and results.'],['Staff management','Credentials, salaries and joining dates.'],['Financial ledgers','Income, expenses, dues, loans and receipts.'],['Institutional hierarchies','Campus, faculty, department, class and batch.']];
 const OSL=[['Data layer','One isolated workspace per institution, stored under its own subdomain.'],['Identity layer','Four roles with separate permissions and token sessions that end on inactivity.'],['Intelligence layer','AI papers, lesson plans, merit lists and progress analytics.'],['Communication layer','Guardian alerts under your branded sender name and secure messaging.']];
 const HELP=[['Set up your institution','Sign up, choose a subdomain, and save the recovery code shown once at the end.'],['Add team members','Settings and team: add teachers and accountants and choose what each can open.'],['Add students and staff','Lists start empty. Press Add on Students or Staff.'],['Enter marks','Marksheets: type a subject, enter scores, and the merit list updates.'],['Collect fees','Finance vault lists students with a fee set. Press Collect to log it and print a receipt.'],['Locked out?','Contact the QVMPXT founder. A master key regenerates the administrator password.']];
