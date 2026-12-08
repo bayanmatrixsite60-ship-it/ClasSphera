@@ -601,7 +601,7 @@ async function thMerge(env,sub,inc,me,role,note){const st=await getJson(env,sub,
    out[f][k]={...(out[f][k]||{}),[me]:Math.max(0,Math.min(out[k].length,Math.floor(v)))}}}
  {const ty=inc.__ty,now=Date.now();if(isO(ty))for(const k of Object.keys(ty)){if(!THK.test(k)||!Array.isArray(out[k])||!thParty(k,out[k],me))continue;const v=ty[k]&&ty[k][me];if(typeof v!=='number'||!isFinite(v))continue;out.__ty[k]={...(out.__ty[k]||{}),[me]:Math.min(now,Math.max(now-30000,Math.floor(v)))}}
   for(const k of Object.keys(out.__ty)){const o=out.__ty[k];if(!isO(o)){delete out.__ty[k];continue}for(const e of Object.keys(o))if(now-(+o[e]||0)>30000)delete o[e];if(!Object.keys(o).length)delete out.__ty[k]}}
-  const a=inc.__pav&&inc.__pav[me];if(typeof a==='string'&&THPAV.test(a))out.__pav[me]=a;
+  const a=inc.__pav&&inc.__pav[me];if(a==='')delete out.__pav[me];else if(typeof a==='string'&&THPAV.test(a))out.__pav[me]=a;
  for(const k of ok)for(const f of['__rd','__clr','__dl']){const r=out[f][k];if(r&&typeof r==='object')for(const e of Object.keys(r))if(+r[e]>out[k].length)r[e]=out[k].length}
  return out}
 async function conflictResp(env,sub,keys,ph){const rows=await readParts(env,sub,keys),f=[],rv=[];for(const k of keys){const x=rows.get(k);f.push(JSON.stringify(k)+':'+(x&&!x.deleted&&x.raw?(k==='th'?thView(x.raw,ph):x.raw):'null'));rv.push(JSON.stringify(k)+':'+(x?x.rev:0))}return JR('{"error":"conflict","remote":{'+f.join(',')+'},"revs":{'+rv.join(',')+'}}',409)}
@@ -1302,8 +1302,11 @@ async function prefs(C){
  const out={};for(const sc of['user','inst'])out[sc]=await mergePrefs(env,s.sub,sc==='user'?s.ph:'',inc[sc]);
  return J({ok:true,...out,denied})}
 const envelope=C=>isO(C.b.data)?C.b.data:C.b;
+/* an item written for one institution is never stored under another */
+const foreign=(d,s)=>typeof d.tenant==='string'&&d.tenant!==''&&d.tenant!=='demo'&&d.tenant!==s.sub;
 async function schemaFields(C){
  const s=await auth(C),d=envelope(C),t=+C.b.queuedAt||Date.now();
+ if(s&&foreign(d,s))return J({ok:true,dropped:true},202);
  if(!s){if(d.tenant==='demo'||C.b.tenant==='demo')return J({ok:true,dropped:true},202);throw new Err(401,'invalid session')}
  if(!['Admin','Supervisor','Teacher'].includes(s.role))throw new Err(403,'Your role cannot change fields');
  const f=Array.isArray(d.fields)?d.fields.slice(0,200).map(x=>({n:str(x&&x.n,40),t:str(x&&x.t,20),m:str(x&&x.m,30),o:str(x&&x.o,120)})).filter(x=>x.n):null;
@@ -1311,6 +1314,7 @@ async function schemaFields(C){
  await mergePrefs(C.env,s.sub,'',{['cs_cf_'+s.sub]:{v:JSON.stringify(f),t:Math.min(t,Date.now()+60000)}});return J({ok:true})}
 async function clientEvent(C){
  const s=await auth(C),d=envelope(C);
+ if(s&&foreign(d,s))return J({ok:true,dropped:true},202);
  if(!s){if(d.tenant==='demo'||C.b.tenant==='demo')return J({ok:true,dropped:true},202);throw new Err(401,'invalid session')}
  if(hitMem('ev:'+s.sub,600,60000))throw new Err(429,'rate limited');
  const kind=C.path==='/api/audit'?'audit':'sync',txt=JSON.stringify(d).slice(0,4000),env=C.env;
@@ -2823,19 +2827,23 @@ if(/[?&]qvsignup=1/.test(location.search))setTimeout(function(){try{history.repl
 const CLIENT_PATCH=`<script>(function(){
 /* 1) preferences, UI toggles and enterprise custom fields follow the signed-in account across devices */
 if(!window.__csPrefs){window.__csPrefs=1;
-var TRACK=/^(cs_lang|cs_theme|cs_ch|cs_ent_(ver|rbac|fields|notify|sync|health|campus|finance)|cs_cf_[a-z0-9-]{3,30})$/,LS=window.localStorage,sp=Storage.prototype,setI=sp.setItem,META='cs_pmeta',applying=false,timer=null,lastTok='',busy=false;
+var TRACK=/^(cs_lang|cs_theme|cs_ch|cs_ent_(ver|rbac|fields|notify|sync|health|campus|finance)@[a-z0-9-]{1,63}|cs_cf_[a-z0-9-]{3,30})$/,LS=window.localStorage,sp=Storage.prototype,setI=sp.setItem,META='cs_pmeta',applying=false,timer=null,lastTok='',busy=false;
 function gm(){try{return JSON.parse(LS.getItem(META)||'{}')}catch(e){return{}}}
 function sm(m){try{setI.call(LS,META,JSON.stringify(m))}catch(e){}}
 function tok(){try{return S&&S.user&&S.user.token||''}catch(e){return''}}
 sp.setItem=function(k){setI.apply(this,arguments);if(!applying&&this===LS&&TRACK.test(k)){var m=gm();m[k]=Date.now();sm(m);sched()}};
 function sched(){clearTimeout(timer);timer=setTimeout(sync,1500)}
 function post(b,t){return fetch('/api/preferences',{method:'POST',keepalive:true,headers:{'content-type':'application/json',authorization:'Bearer '+t},body:JSON.stringify(b)}).then(function(r){return r.ok?r.json():null})}
-function apply(res){var ch=[];['user','inst'].forEach(function(sc){var o=res&&res[sc]||{};for(var k in o){if(!TRACK.test(k))continue;var e=o[k],m=gm();if(e&&typeof e.v==='string'&&(m[k]||0)<e.t){applying=true;try{setI.call(LS,k,e.v)}finally{applying=false}m[k]=e.t;sm(m);ch.push(k)}}});
+function me(){try{return S&&S.user&&S.user.sub||''}catch(e){return''}}
+/* device key <-> server name, for the institution that is signed in; '' = belongs to someone else, never sent */
+function wire(k,s){if(k.indexOf('cs_ent_')===0){var i=k.indexOf('@');return i>0&&k.slice(i+1)===s?'cs_ent_v2_'+k.slice(7,i):''}if(k.indexOf('cs_cf_')===0&&k!=='cs_cf_'+s)return'';return k}
+function local(n,s){if(n.indexOf('cs_ent_')===0)return n.indexOf('cs_ent_v2_')===0?'cs_ent_'+n.slice(10)+'@'+s:'';return wire(n,s)}
+function apply(res,s){if(me()!==s)return;var ch=[];['user','inst'].forEach(function(sc){var o=res&&res[sc]||{};for(var n in o){var k=local(n,s);if(!k||!TRACK.test(k))continue;var e=o[n],m=gm();if(e&&typeof e.v==='string'&&(m[k]||0)<e.t){applying=true;try{setI.call(LS,k,e.v)}finally{applying=false}m[k]=e.t;sm(m);ch.push(k)}}});
  if(!ch.length)return;
  try{if(ch.indexOf('cs_lang')>-1){var v=JSON.parse(LS.getItem('cs_lang'));if(typeof LNG!=='undefined'&&typeof TX!=='undefined'&&v&&TX[v])LNG=v}}catch(e){}
  try{var ae=document.activeElement,md=document.getElementById('modal');if(typeof render==='function'&&!(md&&md.classList.contains('open'))&&!(ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)))render()}catch(e){}}
-function sync(){var t=tok();if(!t||busy)return;busy=true;var m=gm(),d={};for(var i=0;i<LS.length;i++){var k=LS.key(i);if(TRACK.test(k)){var v=LS.getItem(k);if(v!==null)d[k]={v:v,t:m[k]||0}}}
- post({action:'sync',data:d},t).then(function(r){if(r)apply(r)}).catch(function(){}).then(function(){busy=false})}
+function sync(){var t=tok();if(!t||busy)return;busy=true;var m=gm(),d={},s=me();for(var i=0;i<LS.length;i++){var k=LS.key(i);if(TRACK.test(k)){var v=LS.getItem(k);var n=wire(k,s);if(v!==null&&n)d[n]={v:v,t:m[k]||0}}}
+ post({action:'sync',data:d},t).then(function(r){if(r)apply(r,s)}).catch(function(){}).then(function(){busy=false})}
 setInterval(function(){var t=tok();if(t&&t!==lastTok){lastTok=t;sync()}if(!t)lastTok=''},1500);
 setInterval(sync,90000);document.addEventListener('visibilitychange',function(){if(!document.hidden)sync()});
 var lo=window.logout;if(typeof lo==='function'){window.logout=function(){try{fetch('/api/session/logout',{method:'POST',keepalive:true,headers:{'content-type':'application/json'},body:'{}'})}catch(e){}lastTok='';return lo.apply(this,arguments)}}}

@@ -2383,9 +2383,34 @@ const fresh = (inst, id) => ({ id, created: Date.now(), inst, students: [], staf
 let S = { user: null, ws: null, L: [], DK: null, view: "home", tab: "overview", sid: null, yearly: true, at: "stu", fails: 0, lock: 0, sx: true, threats: ls.get("cs_threats", []), outbox: ls.get("cs_out", []) };
 const P = { w: {}, pay: null, pw: "" };
 const w = () => S.ws;
+function csThSync() {
+  const k = "cs_threats" + (S.user ? "@" + S.user.sub : "");
+  if (S.thk === k) return;
+  S.thk = k;
+  S.threats = ls.get(k, []);
+}
+const csEnt = (k) => "cs_ent_" + k + (S.user ? "@" + S.user.sub : "");
+/* true when a piece of text is exactly a name that someone typed: it must show as typed, in every language */
+let csOwnSet = null, csOwnAt = 0;
+function csOwn(node) {
+  const t = String(node.data || "").trim();
+  if (!t || !S || !S.ws) return false;
+  const p = node.parentElement;
+  if (p && /^(LABEL|TH)$/.test(p.tagName)) return false;
+  if (Date.now() - csOwnAt > 300) {
+    csOwnAt = Date.now();
+    const x = S.ws, a = [S.user && S.user.name, x.inst && x.inst.name];
+    (x.users || []).forEach((u) => a.push(u && u.name));
+    (x.staff || []).forEach((u) => a.push(u && u.name));
+    (x.students || []).forEach((u) => u && a.push(u.name, u.gname));
+    csOwnSet = new Set(a.filter(Boolean).map((v) => String(v).trim()));
+  }
+  return csOwnSet.has(t);
+}
 const save = () => {
   if (S.user && S.ws && window.wsQueue) window.wsQueue();
-  ls.set("cs_threats", S.threats);
+  csThSync();
+  ls.set(S.thk, S.threats);
   ls.set("cs_out", S.outbox);
 };
 function toast(m) {
@@ -3236,7 +3261,7 @@ const liab = () => {
   const e = Object.entries(m).filter((a) => a[1] > 0);
   return e.length ? e.map(([c, a]) => c + " " + a.toLocaleString()).join(" · ") : "0";
 };
-const admAvKey = () => "cs9_av_" + (S.user && S.user.email || "me");
+const admAvKey = () => "cs9_av_" + (S.user && S.user.sub || "-") + "_" + (S.user && S.user.email || "me");
 const admAvGet = () => {
   try {
     const a = localStorage.getItem(admAvKey()) || "";
@@ -3271,6 +3296,7 @@ window.admAvUp = function(inp) {
         const u = c.toDataURL("image/jpeg", 0.86);
         try {
           localStorage.setItem(admAvKey(), u);
+          window.csAvShare && csAvShare(u);
         } catch (e) {
           return toast("Could not save the photo on this device (storage is full)");
         }
@@ -3289,7 +3315,7 @@ window.admAvUp = function(inp) {
   };
   r.readAsDataURL(f);
 };
-const idbar = () => `<div class="glass p-4 mb-4 idb"><div class="idn">${admAvHtml()}<div class="idt"><div class="text-xs mu">Administrator · secure ID</div><div class="font-bold text-lg">${esc(S.user.name || "")}</div></div></div><div class="chips"><span class="chip on">${esc(w().id)}</span><span class="chip">${esc(S.user.sub)}.classphera.com</span></div></div>`;
+const idbar = () => `<div class="glass p-4 mb-4 idb"><div class="idn">${admAvHtml()}<div class="idt"><div class="text-xs mu">Administrator · secure ID</div><div class="font-bold text-lg" data-notr translate="no">${esc(S.user.name || "")}</div></div></div><div class="chips"><span class="chip on">${esc(w().id)}</span><span class="chip">${esc(S.user.sub)}.classphera.com</span></div></div>`;
 const tot = (ty) => {
   const m = {};
   S.L.filter((l) => ty.includes(l.t)).forEach((l) => m[l.cur] = (m[l.cur] || 0) + l.a);
@@ -3588,7 +3614,7 @@ async function setLogin() {
       const ol = String(u.email), nw = ph, add = [];
       for (let n = 0; n < localStorage.length; n++) {
         const k = localStorage.key(n);
-        if (k && k.length > ol.length + 1 && k.endsWith("_" + ol)) add.push(k);
+        if (k && k.endsWith("_" + S.user.sub + "_" + ol)) add.push(k);
       }
       add.forEach((k) => {
         const nk2 = k.slice(0, k.length - ol.length) + nw;
@@ -4396,13 +4422,13 @@ addEventListener("offline", stat);
     const DOTS = '<svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.7" style="fill:currentColor"/><circle cx="12" cy="12" r="1.7" style="fill:currentColor"/><circle cx="12" cy="19" r="1.7" style="fill:currentColor"/></svg>';
     const lg = (k) => {
       try {
-        return JSON.parse(localStorage.getItem(k + "_" + S.user.email) || "{}") || {};
+        return JSON.parse(localStorage.getItem(k + "_" + S.user.sub + "_" + S.user.email) || "{}") || {};
       } catch (e) {
         return {};
       }
     }, ls2 = (k, v) => {
       try {
-        localStorage.setItem(k + "_" + S.user.email, JSON.stringify(v));
+        localStorage.setItem(k + "_" + S.user.sub + "_" + S.user.email, JSON.stringify(v));
       } catch (e) {
       }
     };
@@ -4421,7 +4447,7 @@ addEventListener("offline", stat);
         const th = TH(), rd = th.__rd = th.__rd && typeof th.__rd === "object" ? th.__rd : {}, pv = th.__pav = th.__pav && typeof th.__pav === "object" ? th.__pav : {}, r = rd[k] = rd[k] || {};
         let av = "";
         try {
-          av = localStorage.getItem("cs9_av_" + me) || "";
+          av = localStorage.getItem("cs9_av_" + S.user.sub + "_" + me) || "";
         } catch (e) {
         }
         if (av.length > 8e4 || !IMGU.test(av)) av = "";
@@ -13041,17 +13067,17 @@ var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
     };
     async function audit(a, d) {
       try {
-        const l = J(AK, []), p = l.length ? l[l.length - 1].h : "0", e = { t: (/* @__PURE__ */ new Date()).toISOString(), u: S.user && S.user.name || "visitor", r: S.user && S.user.role || "Guest", a, d: d || "", dv: (await (window.csFp ? window.csFp() : Promise.resolve(""))).slice(0, 10), p: p.slice(0, 12) };
+        const l = J(AK + "@" + tn(), []), p = l.length ? l[l.length - 1].h : "0", e = { t: (/* @__PURE__ */ new Date()).toISOString(), u: S.user && S.user.name || "visitor", r: S.user && S.user.role || "Guest", a, d: d || "", dv: (await (window.csFp ? window.csFp() : Promise.resolve(""))).slice(0, 10), p: p.slice(0, 12) };
         e.h = (await sha(p + JSON.stringify(e))).slice(0, 12);
         l.push(e);
-        ls.set(AK, l.slice(-200));
+        ls.set(AK + "@" + tn(), l.slice(-200));
         Q.add("/api/audit", __spreadValues({ tenant: tn() }, e));
         return e;
       } catch (e) {
       }
     }
     const chainOk = () => {
-      const l = J(AK, []);
+      const l = J(AK + "@" + tn(), []);
       return l.every((e, i) => i === 0 || e.p === l[i - 1].h);
     };
     const Q = {
@@ -13071,7 +13097,9 @@ var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
         try {
           for (const it of await Q.list()) {
             try {
-              const r = await fetch(it.url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ queuedAt: it.at, tenant: tn(), data: await open(it.b) }) });
+              const d = await open(it.b);
+              if (d && d.tenant && d.tenant !== "demo" && d.tenant !== tn()) continue;
+              const r = await fetch(it.url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ queuedAt: it.at, tenant: tn(), data: d }) });
               if (r.ok) {
                 await del("queue", it.id);
                 n++;
@@ -13391,7 +13419,7 @@ var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
       campus: { i: "🏫", c: "#fbbf24", t: ["Multi-Campus & Branch Analytics", "মাল্টি-ক্যাম্পাস ও ব্রাঞ্চ অ্যানালিটিক্স"], d: ["Compare attendance, results and income across every campus, from your own records.", "আপনার নিজের রেকর্ড থেকে সব ক্যাম্পাসের উপস্থিতি, ফলাফল ও আয় তুলনা করুন।"], sub: ["One board view for institutions with several campuses. Roll up the numbers, spot the branches that need attention and open any of them for detail.", "একাধিক ক্যাম্পাসের প্রতিষ্ঠানের জন্য এক বোর্ড-ভিউ। সংখ্যা একত্রে দেখুন, মনোযোগ দরকার এমন ব্রাঞ্চ চিনুন এবং বিস্তারিত খুলুন।"], tags: ["Branch roll-up", "Live records"], kpi: [["3", "periods"], ["CSV", "export"]], msg: () => ["info", "ℹ", X("Figures are calculated from your own records.", "হিসাবগুলো আপনার নিজের রেকর্ড থেকে তৈরি।")], info: [["📊", "Branch roll-up", "Attendance, results and student income of every campus side by side."], ["🔍", "Drill-down", "Open any branch to focus on its numbers."], ["📤", "Export", "Take the figures to your board as a CSV file."]], tg: [["cmp", "Show branch comparison", "List every branch side by side", 1], ["tgt", "Highlight branches below target", "Attendance 95%", 1]], ch: ["rng", "Period", ["Week", "Month", "Term"], "Month"] },
       finance: { i: "💰", c: "#f59e0b", t: ["Financial & Sadaqah/Fee Reconciliation", "আর্থিক ও সদকা/ফি রিকনসিলিয়েশন"], d: ["Match your ledger against bKash, Nagad or bank statements, with Zakat, Fitra, Lillah and Sadaqah shown separately.", "বিকাশ, নগদ বা ব্যাংক স্টেটমেন্টের সাথে খাতা মেলান; যাকাত, ফিতরা, লিল্লাহ ও সদকা আলাদা দেখুন।"], sub: ["Paste the statement and match it with the non-cash income in your ledger by transaction ID and amount. Whatever does not match is listed first.", "স্টেটমেন্ট বসিয়ে ট্রানজ্যাকশন আইডি ও টাকার অঙ্ক দিয়ে খাতার নগদ-বহির্ভূত আয়ের সাথে মেলান। যা মেলে না তা তালিকার শুরুতে আসে।"], tags: ["Statement matching", "Live ledger"], kpi: [["4", "donation funds"], ["CSV", "export"]], msg: () => ["info", "ℹ", X("Works on your own encrypted ledger.", "আপনার নিজের এনক্রিপ্টেড খাতার ওপর কাজ করে।")], info: [["🧮", "Statement matching", "Paste bKash, Nagad or bank lines and match them in one tap."], ["🕌", "Donation funds", "Zakat, Fitra, Lillah and Sadaqah totals shown separately."], ["📮", "Mismatches first", "See at once which money has not been found."]], tg: [["rst", "Show donation funds separately", "Zakat, Fitra, Lillah and Sadaqah", 1]], ch: ["tol", "Match tolerance", ["Exact", "±৳10", "±৳50"], "Exact"] },
     };
-    const EP = (k) => J("cs_ent_" + k, {}), epv = (k, id, d) => {
+    const EP = (k) => J(csEnt(k), {}), epv = (k, id, d) => {
       const o = EP(k);
       return o[id] === void 0 ? d : o[id];
     };
@@ -13430,7 +13458,7 @@ var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
     window.epTg = (k, id, el) => {
       const o = EP(k), v = !el.classList.contains("on");
       o[id] = v ? 1 : 0;
-      ls.set("cs_ent_" + k, o);
+      ls.set(csEnt(k), o);
       el.classList.toggle("on", v);
       el.setAttribute("aria-checked", v ? "true" : "false");
       audit("setting", k + "." + id + " " + (v ? "on" : "off"));
@@ -13440,7 +13468,7 @@ var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
     window.epSet = (k, id, v, el) => {
       const o = EP(k);
       o[id] = v;
-      ls.set("cs_ent_" + k, o);
+      ls.set(csEnt(k), o);
       el.parentNode.querySelectorAll(".chip").forEach((c) => c.classList.toggle("on", c === el));
       audit("setting", k + "." + id + " = " + v);
       window.csEpRun && csEpRun(k);
@@ -14369,7 +14397,7 @@ Donations and gifts|দান ও উপহার`.split("\n").map((r) => r.spli
   const M = /* @__PURE__ */ new WeakMap(), MA = /* @__PURE__ */ new WeakMap();
   function pText(n, L) {
     const par = n.parentElement;
-    if (!par || par.closest(SKS) || par.tagName === "OPTION") return;
+    if (!par || par.closest(SKS) || par.tagName === "OPTION" || csOwn(n)) return;
     const mm = M.get(n);
     if (mm && n.data === mm.out && mm.L === L && mm.P === P) return;
     const src = mm && n.data === mm.out ? mm.src : n.data;
@@ -14557,7 +14585,7 @@ div.cs9-pb{cursor:default}
     } catch (e) {
     }
   };
-  const key = (n) => "cs9_" + n + "_" + (typeof S !== "undefined" && S.user && S.user.email || "me");
+  const key = (n) => "cs9_" + n + "_" + (typeof S !== "undefined" && S.user && S.user.sub || "-") + "_" + (typeof S !== "undefined" && S.user && S.user.email || "me");
   const lget = (k) => {
     try {
       return localStorage.getItem(k) || "";
@@ -14723,6 +14751,7 @@ div.cs9-pb{cursor:default}
       } catch (e) {
       }
       lset(key("av"), pend);
+      window.csAvShare && csAvShare(pend);
       lset(key("ab"), ab);
       if (nm !== u.name) {
         try {
@@ -15999,7 +16028,7 @@ body.cs9-home #app .td-w .td-k button i{width:20px;height:20px;border-color:#818
           const p = n.parentElement;
           if (!p) continue;
           const tg = p.tagName;
-          if (tg === "SCRIPT" || tg === "STYLE") continue;
+          if (tg === "SCRIPT" || tg === "STYLE" || csOwn(n)) continue;
           if (tg === "OPTION") {
             if (!p.hasAttribute("value")) p.setAttribute("value", s);
             const x2 = tr(s);
@@ -18072,7 +18101,7 @@ function tr1(s,depth){if(!LAT.test(s))return s;var lead=s.match(/^\s*/)[0],trail
   var r=tr(core,depth);return r==null?s:lead+r+trail}
 var TN=new Map(),AN=new Map(),AT=['placeholder','title','aria-label','alt'];
 function okEl(el){return el&&!(el.closest&&el.closest(SKIP))}
-function doText(n){var p=n.parentElement;if(!p||!okEl(p))return;
+function doText(n){var p=n.parentElement;if(!p||!okEl(p)||csOwn(n))return;
   var rec=TN.get(n);if(rec&&n.data===rec.out)return;
   var src=n.data;if(!LAT.test(src))return;
   var out=tr1(src,0);if(out!==src){TN.set(n,{src:src,out:out});n.data=out}}
@@ -22580,11 +22609,11 @@ html body .cn-role{white-space:normal!important;overflow-wrap:anywhere}
   const L = (en, bn) => LNG === "bn" ? bn : en;
   const N = (n) => Number(n || 0).toLocaleString(LNG === "bn" ? "bn-BD" : "en-US", { maximumFractionDigits: 1 });
   const E = (s) => esc(String(s == null ? "" : s));
-  const opt = (k) => ls.get("cs_ent_" + k, {}) || {};
+  const opt = (k) => ls.get(csEnt(k), {}) || {};
   const setOpt = (k, f, v) => {
     const o = opt(k);
     o[f] = v;
-    ls.set("cs_ent_" + k, o);
+    ls.set(csEnt(k), o);
   };
   const day = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
   const month = () => day(new Date()).slice(0, 7);
@@ -24129,8 +24158,8 @@ html.bx-lt img,html.bx-lt video,html.bx-lt canvas,html.bx-lt #mbox,html.bx-lt #b
 <script id="cs-bx-js">
 /* student photo from the institution in every avatar, threat log dismiss, repeat-fee toggle */
 window.stInit = (s) => { const u = s && s.photo, ok = /^(data:image\/(png|jpeg|webp);base64,|https:\/\/)/.test(u || ""); return ok ? `<img src="${String(u).replace(/"/g, "&quot;")}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:inherit">` : String((s && s.name || "?").trim()[0] || "?").toUpperCase().replace(/[&<>]/g, ""); };
-window.csThDel = (i) => { S.threats.splice(i, 1); ls.set("cs_threats", S.threats); render(); };
-window.csThClear = () => { if (!confirm(LNG === "bn" ? "সব হুমকির লগ মুছবেন?" : "Clear the whole threat log?")) return; S.threats = []; ls.set("cs_threats", S.threats); render(); };
+window.csThDel = (i) => { S.threats.splice(i, 1); ls.set(S.thk || "cs_threats", S.threats); render(); };
+window.csThClear = () => { if (!confirm(LNG === "bn" ? "সব হুমকির লগ মুছবেন?" : "Clear the whole threat log?")) return; S.threats = []; ls.set(S.thk || "cs_threats", S.threats); render(); };
 document.addEventListener("change", (e) => { if (e.target && e.target.id === "fcr") { const x = document.getElementById("fcrx"); if (x) x.hidden = e.target.value !== "Custom"; } });
 (() => {
   "use strict";
@@ -24691,7 +24720,7 @@ ${!S.DK ? row(T("Ledger is locked. Open Finance to unlock it.", "হিসাব
 ${leave.length ? leave.map((l) => row(U((l.fr || "") + " → " + (l.to || "")), U([l.ty, l.st].filter(Boolean).join(" · ")))).join("") : row(T("No leave recorded", "কোনো ছুটির রেকর্ড নেই"), "")}</section>`;
   };
   const page = (s) => {
-    const editing = draft && draft.id === s.id;
+    const editing = draft && draft.id === s.id && draft.sub === S.user.sub;
     const head = `<button type="button" class="btn mb-3" onclick="csStf.back()">← ${T("Back to list", "তালিকায় ফিরুন")}</button><h2>${U(s.name)}</h2><p class="mu">${U(s.id)}</p>`;
     if (editing) return `<div class="stp">${head}${GROUPS().map((g) => `<h3>${T(g[0], g[1])}</h3><div class="stp-cols">${g[2].map((f) => `<div>${input(f)}</div>`).join("")}</div>`).join("")}<div class="stp-act"><button type="button" class="btn pri" onclick="csStf.save()">${T("Save changes", "সংরক্ষণ করুন")}</button><button type="button" class="btn" onclick="csStf.cancel()">${T("Cancel", "বাতিল")}</button></div></div>`;
     const tel = String(s.phone || "").replace(/[^\d+]/g, "");
@@ -24721,7 +24750,7 @@ ${leave.length ? leave.map((l) => row(U((l.fr || "") + " → " + (l.to || "")), 
       scrollTo(0, 0);
     },
     back() { draft = null; history.back(); },
-    edit() { const s = find(openId()); if (!s) return; draft = { id: s.id, v: Object.assign({}, s) }; render(); scrollTo(0, 0); },
+    edit() { const s = find(openId()); if (!s) return; draft = { id: s.id, sub: S.user.sub, v: Object.assign({}, s) }; render(); scrollTo(0, 0); },
     set(k, v) { if (draft) draft.v[k] = v; },
     cancel() { draft = null; render(); scrollTo(0, 0); },
     save() {
@@ -24967,4 +24996,47 @@ ${keyHolders().length ? `<button type="button" class="btn pri w-full mt-2" oncli
   };
 })();
 </script>
+<script id="cs-tenant-js">
+(() => {
+  /* publish my photo to THIS institution only; "" removes it */
+  window.csAvShare = (v) => {
+    if (!S.user || !S.ws) return;
+    const th = S.ws.th = S.ws.th || {};
+    th.__pav = th.__pav || {};
+    th.__pav[S.user.email] = v || "";
+    save();
+  };
+  /* take back a photo that the old shared storage had copied into this institution */
+  let done = "";
+  const clean = () => {
+    if (!S.user || !S.ws || !S.ws.th) return;
+    const id = S.user.sub + "|" + S.user.email;
+    if (done === id) return;
+    done = id;
+    try {
+      const shared = localStorage.getItem("cs9_av_" + S.user.email), mine = localStorage.getItem("cs9_av_" + S.user.sub + "_" + S.user.email);
+      if (shared && !mine && (S.ws.th.__pav || {})[S.user.email] === shared) csAvShare("");
+    } catch (e) { }
+  };
+  setInterval(() => { if (!S.user) done = ""; else clean(); if (S.user) csThSync(); }, 800);
+  /* leaving an institution clears everything held in memory before another one can be opened */
+  const out = window.logout;
+  window.logout = function() {
+    const had = !!S.user, r = out.apply(this, arguments);
+    if (had) setTimeout(() => location.reload(), 900);
+    return r;
+  };
+})();
+</script>
+<style id="cs-ring-css">
+/* every person photo: one thin orange-to-purple ring */
+:root{--cs-ring:linear-gradient(135deg,#fb923c,#a855f7)}
+html body .adav,html body.cs9-home #app .idb .adav,html body #wsbar .wsl,html body .av:not(.qvav):not(:empty){padding:1.5px!important;border:0!important;background:var(--cs-ring)!important}
+html body .adav,html body.cs9-home #app .idb .adav{box-shadow:0 8px 24px rgba(168,85,247,.28)!important}
+/* circles whose photo is a background: the ring is drawn on top */
+html body .cav,html body .stav:not(img),html body #cs9-prof .pav,html body .fx-av{position:relative;border:0!important;box-shadow:none!important}
+html body .cav::after,html body .stav:not(img)::after,html body #cs9-prof .pav::after,html body .fx-av::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1.5px;background:var(--cs-ring);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-image:linear-gradient(#000 0 0),linear-gradient(#000 0 0)!important;mask-image:linear-gradient(#000 0 0),linear-gradient(#000 0 0)!important;-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none}
+html body img.stav,html body img.gv-img,html body img.gv-pimg{padding:1.5px!important;border:0!important;background:var(--cs-ring)!important;box-shadow:none!important}
+html body div.gv-img,html body div.gv-pimg{border:1.5px solid transparent!important;background:linear-gradient(#14173a,#14173a) padding-box,var(--cs-ring) border-box!important;box-shadow:none!important}
+</style>
 </body></html>
