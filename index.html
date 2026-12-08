@@ -7,6 +7,17 @@ function csVal(s){var e=null;try{e=document.querySelector(s)}catch(x){}return e&
 function csSet(s,v){var e=null;try{e=document.querySelector(s)}catch(x){}if(e)e.value=v}
 function csValId(i){var e=document.getElementById(i);return e&&e.value!=null?e.value:""}
 function csSetId(i,v){var e=document.getElementById(i);if(e)e.value=v}
+/* money typed by people: "১০,০০০/=", "10.000", "10000 টাকা", "১০ হাজার" all read as 10000 */
+function csAmt(v){
+  var s=String(v==null?"":v).replace(/[০-৯]/g,function(c){return "০১২৩৪৫৬৭৮৯".indexOf(c)}).replace(/[٠-٩]/g,function(c){return "٠١٢٣٤٥٦٧٨٩".indexOf(c)}).toLowerCase();
+  s=s.replace(/\/\s*[-=]+/g," ").replace(/৳|tk\.?|bdt|টাকা/g," ");
+  var u=/(\d+(?:\.\d+)?)\s*(লাখ|লক্ষ|lakh|lac|হাজার|thousand|k(?![a-z]))/g,t=0,m,words=false;
+  while((m=u.exec(s))){words=true;t+=parseFloat(m[1])*(/লাখ|লক্ষ|lakh|lac/.test(m[2])?100000:1000)}
+  if(words)s=s.replace(u," ");
+  var n=(s.match(/\d(?:[\d.,]|\s(?=\d{2,3}(?!\d)))*/)||[""])[0].replace(/\s/g,"").replace(/[.,]+$/,"");
+  n=/^\d{1,3}(?:[.,]\d{2,3})*[.,]\d{3}$/.test(n)?n.replace(/[.,]/g,""):n.replace(/,/g,"");
+  return t+(parseFloat(n)||0);
+}
 /* ClasSphera compatibility guard (plain ES5, runs before the app).
    Old browsers and WebViews (common on Huawei phones without Google services) cannot run the app code.
    Instead of a blank screen the person sees what to do. */
@@ -2151,6 +2162,68 @@ const csVar = (src, px, keep) => {
   return p;
 };
 window.csLogoCanvas = (src, px, keep) => csVar(src, px || 1024, !!keep);
+/* QR centre plate, one shape for every QR (admission QR, donation poster, PNG downloads and print):
+   the top-right corner is square, the other three corners are rounded, and the plate hugs the logo so there is
+   no empty strip on its left and right. The logo's own blank margin is trimmed first, then the logo is drawn as large as the plate allows.
+   csQrPlate(ctx, cx, cy, b, logo) draws the plate centred on (cx, cy); b is the largest side (about 30% of the QR, safe at level H). Returns {x, y, w, h}. */
+window.csQrPlate = (g, cx, cy, b, logo) => {
+  let sx = 0, sy = 0, sw = 0, sh = 0;
+  if (logo && logo.width && logo.height) {
+    sw = logo.width;
+    sh = logo.height;
+    try {
+      const k = Math.min(1, 512 / Math.max(sw, sh)), tw = Math.max(1, Math.round(sw * k)), th = Math.max(1, Math.round(sh * k)), tc = csMk2(tw, th), tg = tc.getContext("2d", { willReadFrequently: true });
+      tg.drawImage(logo, 0, 0, tw, th);
+      const d = tg.getImageData(0, 0, tw, th).data;
+      let x0 = tw, y0 = th, x1 = -1, y1 = -1;
+      for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) {
+        const i = (y * tw + x) * 4;
+        if (d[i + 3] > 24 && (d[i] < 244 || d[i + 1] < 244 || d[i + 2] < 244)) {
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+          if (y < y0) y0 = y;
+          if (y > y1) y1 = y;
+        }
+      }
+      if (x1 >= x0 && y1 >= y0 && (x1 - x0 + 1) * (y1 - y0 + 1) > tw * th * 0.02) {
+        sx = x0 / k;
+        sy = y0 / k;
+        sw = (x1 - x0 + 1) / k;
+        sh = (y1 - y0 + 1) / k;
+      }
+    } catch (e) {
+    }
+  }
+  const pad = Math.round(b * 0.05), lo = Math.round(b * 0.8);
+  let w = b, h = b;
+  if (sw && sh) {
+    const s0 = Math.min((b - 2 * pad) / sw, (b - 2 * pad) / sh);
+    w = Math.min(b, Math.max(lo, Math.round(sw * s0 + 2 * pad)));
+    h = Math.min(b, Math.max(lo, Math.round(sh * s0 + 2 * pad)));
+  }
+  const x = Math.round(cx - w / 2), y = Math.round(cy - h / 2), r = Math.round(Math.min(w, h) * 0.17);
+  g.save();
+  g.fillStyle = "#ffffff";
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.lineTo(x + w, y);
+  g.lineTo(x + w, y + h - r);
+  g.arcTo(x + w, y + h, x + w - r, y + h, r);
+  g.lineTo(x + r, y + h);
+  g.arcTo(x, y + h, x, y + h - r, r);
+  g.lineTo(x, y + r);
+  g.arcTo(x, y, x + r, y, r);
+  g.closePath();
+  g.fill();
+  if (sw && sh) {
+    const s1 = Math.min((w - 2 * pad) / sw, (h - 2 * pad) / sh), dw = sw * s1, dh = sh * s1;
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = "high";
+    g.drawImage(logo, sx, sy, sw, sh, cx - dw / 2, cy - dh / 2, dw, dh);
+  }
+  g.restore();
+  return { x, y, w, h };
+};
 let csBlobOk = null;
 const csBlobProbe = () => csBlobOk || (csBlobOk = new Promise((ok) => {
   try {
@@ -3557,9 +3630,18 @@ function addLed() {
   mkLed({ t: csVal("#lt"), c, a, cur: csVal("#lu"), m: csVal("#lm") });
 }
 async function mkLed(o) {
-  const l = __spreadProps(__spreadValues({}, o), { d: today(), rc: "R-" + String(S.L.length + 1001) });
+  const used = new Set(S.L.map((a) => a.rc)), now = new Date(), day = new Date(now.getTime() - now.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+  let no = S.L.length + 1000;
+  do { no++; } while (used.has("R-" + no));
+  const l = __spreadProps(__spreadValues({}, o), { a: +o.a || 0, d: day, rc: "R-" + no });
   S.L.unshift(l);
-  await saveLed();
+  try {
+    await saveLed();
+  } catch (e) {
+    const i = S.L.indexOf(l);
+    if (i >= 0) S.L.splice(i, 1);
+    return toast(LNG === "bn" ? "সংরক্ষণ করা যায়নি। কিছু রেকর্ড হয়নি।" : "Could not save. Nothing was recorded.");
+  }
   render();
   receipt(l.rc);
 }
@@ -6420,7 +6502,7 @@ addEventListener("offline", stat);
       const e = x.attx[k][s.id];
       if (e) att[k] = e;
     });
-    const L = S.DK ? S.L.filter((l) => l.t === "Income" && String(l.c).startsWith("Fee · " + s.name) && String(l.d).slice(0, 7) === mon()) : null, items = String(s.fitems || "").split(",").map((a) => a.split(":")).filter((a) => a[0].trim() && +a[1] > 0).map((a) => ({ n: a[0].trim(), a: +a[1] }));
+    const F = S.DK && window.csFee ? csFee.month(s, mon()) : null, items = String(s.fitems || "").split(",").map((a) => a.split(":")).filter((a) => a[0].trim() && +a[1] > 0).map((a) => ({ n: a[0].trim(), a: +a[1] }));
     return {
       v: 1,
       at: Date.now(),
@@ -6432,7 +6514,7 @@ addEventListener("offline", stat);
       quran: s.quran || "",
       rate: s.rate || 0,
       rem: (s.rem || []).slice(0, 20),
-      fees: { items, paid: L ? L.reduce((a, l) => a + l.a, 0) : null, cur: x.cur || "BDT", chg: pzChg(s), rcp: pzRc(s), pm: pzPm(), rc: L ? L.map((l) => l.rc) : [], hist: S.DK ? S.L.filter((l) => l.t === "Income" && String(l.c).startsWith("Fee · " + s.name)).slice(0, 24).map((l) => ({ rc: l.rc, a: l.a, d: l.d })) : [] },
+      fees: { items, paid: F ? F.cash + F.off : null, cur: x.cur || "BDT", chg: pzChg(s), rcp: pzRc(s), pm: pzPm(), rc: F ? F.entries.map((l) => l.rc) : [], hist: F ? F.entries.slice(0, 24).map((l) => ({ rc: l.rc, a: l.a, d: l.d })) : [] },
       board: (x.board || []).slice(0, 20),
       exams: (Array.isArray(x.exams) ? x.exams : []).concat(((x.xm || {}).m_exam || []).concat(x.m_exam || []).map((e) => {
         const q = String(e.b || ""), i = q.match(/\d{4}-\d{2}-\d{2}/), d = q.match(/(\d{1,2})[\/.](\d{1,2})[\/.](\d{4})/);
@@ -7462,11 +7544,11 @@ Message: ${v(8) || "-"}`, ap = { name: v(1), dob: v(2), cls: v(3), guardian: v(1
       el.style.position = "relative";
       const d = document.createElement("div");
       d.setAttribute("data-aoqr-logo", "1");
-      d.style.cssText = "position:absolute;left:50%;top:50%;width:" + b + "px;height:" + b + "px;transform:translate(-50%,-50%);background:#fff;border-radius:" + Math.round(b * 0.16) + "px;display:grid;place-items:center";
+      d.style.cssText = "position:absolute;left:50%;top:50%;width:" + b + "px;height:" + b + "px;transform:translate(-50%,-50%);background:#fff;border-radius:" + Math.round(b * 0.16) + "px 0 " + Math.round(b * 0.16) + "px " + Math.round(b * 0.16) + "px;display:grid;place-items:center";
       const i = document.createElement("img");
       i.src = im.src;
       i.alt = "";
-      i.style.cssText = "width:92%;height:92%;object-fit:contain";
+      i.style.cssText = "width:94%;height:94%;object-fit:contain";
       d.appendChild(i);
       el.appendChild(d);
     };
@@ -7489,23 +7571,12 @@ Message: ${v(8) || "-"}`, ap = { name: v(1), dob: v(2), cls: v(3), guardian: v(1
     const aoQrMark = (el, lg, ch) => {
       const cv = el.querySelector("canvas");
       if (!cv || !(lg || ch)) return;
-      const g = cv.getContext("2d"), b = Math.round(cv.width * 0.30), x = Math.round((cv.width - b) / 2), y = Math.round((cv.height - b) / 2), r = Math.round(b * 0.16), q = b - 2 * Math.round(b * 0.04), cx2 = cv.width / 2, cy = cv.height / 2;
+      const g = cv.getContext("2d"), b = Math.round(cv.width * 0.30), q = b - 2 * Math.round(b * 0.04), cx2 = cv.width / 2, cy = cv.height / 2;
       g.imageSmoothingEnabled = true;
       g.imageSmoothingQuality = "high";
       g.save();
-      g.fillStyle = "#ffffff";
-      g.beginPath();
-      g.moveTo(x + r, y);
-      g.arcTo(x + b, y, x + b, y + b, r);
-      g.arcTo(x + b, y + b, x, y + b, r);
-      g.arcTo(x, y + b, x, y, r);
-      g.arcTo(x, y, x + b, y, r);
-      g.closePath();
-      g.fill();
-      if (lg) {
-        const s = Math.min(q / lg.width, q / lg.height), dw = lg.width * s, dh = lg.height * s;
-        g.drawImage(lg, cx2 - dw / 2, cy - dh / 2, dw, dh);
-      } else {
+      window.csQrPlate(g, cx2, cy, b, lg || null);
+      if (!lg) {
         g.fillStyle = "#0b0f2b";
         g.textAlign = "left";
         g.textBaseline = "alphabetic";
@@ -7737,7 +7808,7 @@ Message: ${v(8) || "-"}`, ap = { name: v(1), dob: v(2), cls: v(3), guardian: v(1
       ar: { ti: "تم تأكيد القبول", cf: "تم تأكيد القبول", st: "الطالب", id: "الرقم", cl: "الصف", gd: "ولي الأمر", du: "المستحقات", af: "رسوم القبول", mf: "رسوم هذا الشهر", pay: "يرجى السداد", tot: "إجمالي المستحق", nod: "لا توجد مستحقات", pm: "طرق السداد", on: "عبر الإنترنت (بطاقة / PayPal / SSLCommerz): من صفحة الرسوم في بوابة ولي الأمر", ca: "نقداً: في مكتب المؤسسة", si: "تسجيل الدخول: رقم الطالب + الرمز السري (يُستلم من المؤسسة)", ct: "للتواصل", wl: "أهلاً بكم في أسرتنا!", lc: "ar", sh: "تم تأكيد القبول", dt: "تاريخ القبول", hl: "تم تأكيد القبول بنجاح" }
     };
     const aoMsg = (a, s, fa, fm) => {
-      const x = w(), L = aoLang(a), T = AOT[L], cur = x.cur || "BDT", sy = { BDT: "৳", USD: "$", EUR: "€", GBP: "£", INR: "₹", SAR: "﷼" }[cur] || cur + " ", m = (n) => sy + Number(n).toLocaleString(T.lc), mo = (/* @__PURE__ */ new Date()).toLocaleString(T.lc, { month: "long", year: "numeric" }), pm = window.pzPm ? window.pzPm() : {}, p = x.pub || {}, ln2 = "━━━━━━━━━━━━━━━", o = [];
+      const x = w(), L = aoLang(a), T = AOT[L], cur = x.cur || "BDT", sy = { BDT: "৳", USD: "$", EUR: "€", GBP: "£", INR: "₹", SAR: "﷼" }[cur] || cur + " ", m = (n) => sy + Number(n).toLocaleString(T.lc) + (cur === "BDT" ? "/=" : ""), mo = (/* @__PURE__ */ new Date()).toLocaleString(T.lc, { month: "long", year: "numeric" }), pm = window.pzPm ? window.pzPm() : {}, p = x.pub || {}, ln2 = "━━━━━━━━━━━━━━━", o = [];
       const pms = ["bKash", "Nagad", "Rocket"].filter((k) => pm[k]).map((k) => "• " + k + ": " + pm[k]);
       if (pm.Bank) pms.push("• " + (L === "bn" ? "ব্যাংক" : L === "ar" ? "البنك" : "Bank") + ": " + [pm.Bank.bank, pm.Bank.branch, pm.Bank.name, pm.Bank.no].filter(Boolean).join(", "));
       if (["Stripe", "PayPal", "SSLCommerz"].some((k) => pm[k])) pms.push("• " + T.on);
@@ -9700,8 +9771,8 @@ for (let i = 1; i <= 3; i++) console.log(i * i);</textarea><span id="gsls" class
     const x = pzX(), cur = x.cur || "BDT", R = x.rcp || [], got = (id, sk) => Math.round(R.filter((r) => r.c === id && (!r.u || r.u === cur) && !(sk && sk.has(r.n))).reduce((a, r) => a + (+r.a || 0), 0) * 100) / 100;
     let m = /^FI@(\d{4}-\d{2})$/.exec(String(cid));
     if (m) {
-      const it = String(s.fitems || "").split(",").map((a) => a.split(":")).filter((a) => a[0].trim() && +a[1] > 0), tot2 = it.reduce((a, b) => a + +b[1], 0), Ld = S.DK ? S.L.filter((l) => l.t === "Income" && String(l.c).startsWith("Fee · " + s.name) && String(l.d).slice(0, 7) === m[1]) : [], pd = Ld.reduce((a, l) => a + (+l.a || 0), 0);
-      return tot2 > 0 ? { t: pzCat.m[0], cur, rem: Math.round((tot2 - pd - got(cid, new Set(Ld.map((l) => l.rc)))) * 100) / 100 } : null;
+      const it = String(s.fitems || "").split(",").map((a) => a.split(":")).filter((a) => a[0].trim() && +a[1] > 0), tot2 = it.reduce((a, b) => a + +b[1], 0), f = S.DK && window.csFee ? csFee.month(s, m[1]) : { cash: 0, off: 0, entries: [] };
+      return tot2 > 0 ? { t: pzCat.m[0], cur, rem: Math.round((tot2 - f.cash - f.off - got(cid, new Set(f.entries.map((l) => l.rc)))) * 100) / 100 } : null;
     }
     m = /^(.+?)(?:@\d{4}-\d{2}(?:-\d{2})?)?$/.exec(String(cid));
     const c = m && (x.fch || []).find((q) => q.id === m[1]);
@@ -9925,6 +9996,10 @@ for (let i = 1; i <= 3; i++) console.log(i * i);</textarea><span id="gsls" class
       p.busy = 0;
       return toast(fl);
     }
+    if (!S.DK) {
+      p.busy = 0;
+      return toast(LNG === "bn" ? "আগে ফাইন্যান্স ভল্ট আনলক করুন, তারপর অনুমোদন দিন।" : "Unlock the finance vault first, then approve.");
+    }
     const s = sT(p.sid) || { name: p.sn, id: p.sid }, rn = "RC-" + (/* @__PURE__ */ new Date()).toISOString().slice(2, 7).replace("-", "") + "-" + rh(3).toUpperCase(), r = { n: rn, i: String(x.inst.name || "").slice(0, 60), s: String(s.name || "").slice(0, 40), d: s.id, k: String(pzExpect(s, p.cid).t || p.cat).slice(0, 40), a: p.a, u: p.cur, m: p.m, f: p.n, r: p.m === "Bank" ? ((b) => b ? b.no + " " + b.bank.slice(0, 24) : "")(csBank(x.pm)) : ["bKash", "Nagad", "Rocket"].includes(p.m) ? String((x.pm || {})[p.m] || "") : "", t: p.t, at: Date.now(), c: p.cid, b: Math.max(0, Math.round((pzExpect(s, p.cid).rem - p.a) * 100) / 100) };
     try {
       const l = await pzLink(r, p.id);
@@ -9947,6 +10022,8 @@ Verify receipt: ${l}` : mg;
     if (S.DK) {
       try {
         S.L.unshift({ t: "Income", c: String(p.cid).startsWith("FI@") ? `Fee · ${s.name} (online)` : `Online fee · ${r.k} · ${s.name}`, a: p.a, cur: p.cur, m: p.m === "Bank" ? "Bank transfer" : p.m, d: today(), rc: rn });
+        const fm = /^FI@(\d{4}-\d{2})$/.exec(String(p.cid)), e = S.L[0];
+        Object.assign(e, { v: 2, a: +p.a || 0, sid: s.id, sn: s.name, ck: "Fees", pm: fm ? fm[1] : e.d.slice(0, 7), fp: fm ? { [fm[1]]: +p.a || 0 } : {}, it: [{ n: fm ? "Monthly fee" : String(r.k), a: +p.a || 0, d: 0, pp: 0, p: +p.a || 0 }] });
         await saveLed();
       } catch (e) {
       }
@@ -10256,7 +10333,7 @@ try {
     Object.keys(XT).forEach((k) => D[k] = xTab(k));
     /* ---- Pro tools: real registers with totals, printing and CSV for the paid modules ---- */
     (() => {
-      const money = (n) => cur() + " " + fm(n), mon = () => today().slice(0, 7), uniq = (a) => [...new Set(a)];
+      const money = (n) => cur() + " " + fm(n) + (cur() === "BDT" ? "/=" : ""), mon = () => today().slice(0, 7), uniq = (a) => [...new Set(a)];
       const get = (k, id) => R(k).find((r) => r.id === id) || {};
       const opt = (k, text) => () => [["", "—"], ...R(k).map((r) => [r.id, text(r)])];
       const ref = (key, label, k, text) => [key, label, "O", "", opt(k, text), (v) => v && get(k, v).id ? text(get(k, v)) : "—"];
@@ -10340,8 +10417,8 @@ try {
         const m = mon();
         let n = 0;
         w().staff.forEach((s) => {
-          if (!num(s.sal) || R("pt_pay").some((p) => p.tid === s.id && p.mo === m)) return;
-          R("pt_pay").unshift({ id: rid(), tid: s.id, mo: m, ba: num(s.sal), al: 0, de: 0, av: 0, at: today(), s: 0 });
+          if (!csAmt(s.sal) || R("pt_pay").some((p) => p.tid === s.id && p.mo === m)) return;
+          R("pt_pay").unshift({ id: rid(), tid: s.id, mo: m, ba: csAmt(s.sal), al: 0, de: 0, av: 0, at: today(), s: 0 });
           n++;
         });
         if (!n) return toast("Nothing to create. Add staff with a salary first.");
@@ -10922,8 +10999,8 @@ ${ca.length ? `<h4 class="font-bold mt-4">Continuous assessment (30% class + 70%
       return x.students.map((s) => {
         const m = String(s.fitems || "").split(",").reduce((t2, a) => t2 + (+a.split(":")[1] || 0), 0);
         if (!m) return null;
-        const p = S.L.filter((l) => l.t === "Income" && String(l.c).indexOf("Fee · " + s.name) === 0 && String(l.d).slice(0, 7) === mo).reduce((t2, l) => t2 + l.a, 0);
-        return p < m ? { s, due: m - p } : null;
+        const due = window.csFee ? csFee.month(s, mo).due : 0;
+        return due > 0 ? { s, due } : null;
       }).filter(Boolean);
     }, ovMsg = (s, due) => `Dear guardian, this is a reminder that the fee for ${s.name} (${cur()} ${fm(due)}) for ${today().slice(0, 7)} is overdue. Please pay as soon as you can. If you have already paid, kindly ignore this message. ${w().inst.name}`, ovLog = (sid, am, ch) => {
       R("ovl").unshift({ id: rid(), sid, d: today(), am, ch });
@@ -17194,14 +17271,8 @@ body.csb .chip.on{border-color:var(--cbl)!important;color:var(--cbl)!important;b
             return t + (+a.split(":")[1] || 0);
           }, 0);
           if (!m) return false;
-          return S.L.filter(function(l) {
-            return l.t === "Income" && String(l.c).indexOf("Fee · " + s.name) === 0 && String(l.d).slice(0, 7) === (function() {
-              var d = /* @__PURE__ */ new Date();
-              return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
-            })();
-          }).reduce(function(t, l) {
-            return t + l.a;
-          }, 0) < m;
+          var d0 = /* @__PURE__ */ new Date();
+          return !!window.csFee && csFee.month(s, d0.getFullYear() + "-" + String(d0.getMonth() + 1).padStart(2, "0")).due > 0;
         }).length;
       } catch (e) {
       }
@@ -18513,7 +18584,7 @@ html body .csb2 .xt:not(.tk){display:none!important}
     var c = CFG.CUR[cur] || { sym: cur + ' ', loc: 'en-US' }, x = Number(n) || 0, s;
     try { s = new Intl.NumberFormat(lang() === 'bn' ? 'bn-BD' : c.loc, { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(x); }
     catch (e) { s = x.toLocaleString(); }
-    return c.sym + s;
+    return c.sym + s + (c.sym === '৳' ? '/=' : '');
   };
   var fmtDate = function (iso) {
     try { return new Date(iso).toLocaleString(lang() === 'bn' ? 'bn-BD' : undefined, { dateStyle: 'medium', timeStyle: 'short' }); } catch (e) { return String(iso || ''); }
@@ -19832,11 +19903,8 @@ module.exports = QRCode;
     for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) if (m.dark(r, c)) x.fillRect(qx + (quiet + c) * cell, top + (quiet + r) * cell, cell, cell);
     // institution logo (already cleaned: enlarged, sharpened, background removed) on a white plate in the middle; level H keeps the code scannable
     if (o.logo && o.logo.width && o.logo.height) {
-      var pb = Math.round(cell * n * 0.30), pr = Math.round(pb * 0.16), px = Math.round(qx + size / 2 - pb / 2), py = Math.round(top + size / 2 - pb / 2), inner = pb - 2 * Math.round(pb * 0.04);
-      x.fillStyle = '#ffffff'; x.beginPath(); x.moveTo(px + pr, py); x.arcTo(px + pb, py, px + pb, py + pb, pr); x.arcTo(px + pb, py + pb, px, py + pb, pr); x.arcTo(px, py + pb, px, py, pr); x.arcTo(px, py, px + pb, py, pr); x.closePath(); x.fill();
-      var ks = Math.min(inner / o.logo.width, inner / o.logo.height), lw = o.logo.width * ks, lh = o.logo.height * ks;
       x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
-      x.drawImage(o.logo, px + pb / 2 - lw / 2, py + pb / 2 - lh / 2, lw, lh);
+      window.csQrPlate(x, qx + size / 2, top + size / 2, Math.round(cell * n * 0.30), o.logo);
     }
     var y = top + size + 66;
     x.fillStyle = '#0b0f2b'; var t3 = fitText(x, o.cta || 'Scan to donate', W - 120, 56, '700'); x.fillText(t3, W / 2, y);
@@ -21262,15 +21330,17 @@ module.exports = QRCode;
   if (window.__fxv) return;
   window.__fxv = 1;
   const bn = () => LNG === "bn", T = (e, b) => bn() ? b : e;
+  /* the vault uses the local calendar date (the UTC date is still "yesterday" until 6 am in Bangladesh) */
+  const today = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
   const nf = (n, d) => { try { return new Intl.NumberFormat(bn() ? "bn-BD" : "en-US", { minimumFractionDigits: d || 0, maximumFractionDigits: 2 }).format(+n || 0); } catch (e) { return String(+n || 0); } };
   const cur = () => (w() && w().cur) || "BDT";
-  const money = (a, c) => { c = c || cur(); return (c === "BDT" ? "৳" : c + " ") + nf(a); };
+  const money = (a, c) => { c = c || cur(); return (c === "BDT" ? "৳" : c + " ") + nf(a) + (c === "BDT" ? "/=" : ""); };
   const loc = () => bn() ? "bn-BD" : "en-GB";
   const dfmt = (iso) => { try { return new Date(String(iso).slice(0, 10) + "T00:00:00").toLocaleDateString(loc(), { day: "numeric", month: "short", year: "numeric" }); } catch (e) { return String(iso || ""); } };
   const mlab = (k, long) => { try { return new Date(+k.slice(0, 4), +k.slice(5, 7) - 1, 1).toLocaleDateString(loc(), { month: long ? "long" : "short", year: long ? "numeric" : undefined }); } catch (e) { return k; } };
   const mnow = () => today().slice(0, 7);
   const mback = (n) => { const o = [], d = new Date(); for (let i = 0; i < n; i++) { const t = new Date(d.getFullYear(), d.getMonth() - i, 1); o.push(t.getFullYear() + "-" + String(t.getMonth() + 1).padStart(2, "0")); } return o; };
-  const LD = () => Array.isArray(S.L) ? S.L : [];
+  const LD = () => { const a = Array.isArray(S.L) ? S.L : []; for (const l of a) if (typeof l.a !== "number") l.a = +l.a || 0; return a; };
   const live = (l) => !l.vd, base = (l) => (l.cur || cur()) === cur(), dk = (l) => String(l.d || "").slice(0, 7);
   const INC = ["Income", "Donation", "Sadaqah"], OUT = ["Expense", "Repayment"];
   const age = (l) => Math.floor((Date.now() - Date.parse(String(l.d || today()).slice(0, 10) + "T00:00:00")) / 864e5);
@@ -21333,16 +21403,52 @@ module.exports = QRCode;
     return it.length ? it : +s.feeAmt > 0 ? [{ n: T("Monthly fee", "মাসিক বেতন"), a: +s.feeAmt }] : [];
   };
   const feeTotal = (s) => feeItems(s).reduce((t, i) => t + i.a, 0);
-  const paidMap = (mo) => {
-    const b = {}, n = {};
+  const MSYN = /বেতন|মাসিক ফি|monthly|tuition/i;
+  const headKey = (n) => { const t = String(n || "").trim(), p = INC_C.find((c) => c[0] === t || c[1] === t); return p ? p[0] : t; };
+  const ONCE = ["Admission fee", "Exam fee", "Session fee", "Book and kitab", "Uniform", "Late fine", "Other income"];
+  const isOnce = (n) => ONCE.includes(headKey(n)) || /পরীক্ষা|ভর্তি|সেশন|জরিমানা|exam|admission/i.test(String(n));
+  const inFee = (s, n) => !!s && feeItems(s).some((i) => headKey(i.n) === headKey(n));
+  /* does this head settle the student's monthly fee? */
+  const covers = (s, n) => !!s && (inFee(s, n) || MSYN.test(String(n)));
+  /* { c: cash per month, w: discount per month } for one ledger entry */
+  const alloc = (l, s) => {
+    if (l.v === 2) return { c: l.fp || {}, w: l.fw || {} };
+    const ms = l.fm && l.fm.length ? l.fm : [l.pm || dk(l)];
+    if (!l.it || !l.it.length) return { c: l.fp || { [ms[0]]: l.a }, w: {} };
+    let rows = l.it.filter((r) => covers(s, r.n));
+    if (!rows.length) rows = l.it.filter((r) => !isOnce(r.n));
+    let cash = rows.reduce((t, r) => t + (+(r.p != null ? r.p : r.a) || 0), 0);
+    const off = rows.reduce((t, r) => t + (+r.d || 0), 0) / ms.length, per = r2(rows.reduce((t, r) => t + (+r.a || 0) - (+r.d || 0), 0) / ms.length), c = {}, wv = {};
+    ms.forEach((m, i) => { const v = i === ms.length - 1 ? cash : Math.min(cash, per, l.fp ? +l.fp[m] || 0 : cash); c[m] = r2(v); cash = r2(cash - v); if (off) wv[m] = r2(off); });
+    return { c, w: wv };
+  };
+  /* whose payment is this? by student ID; very old entries by name, only when that name is unique */
+  const owner = () => {
+    const id = {}, nm = {};
+    (w().students || []).forEach((s) => { id[s.id] = s; nm[s.name] = s.name in nm ? null : s; });
+    return (l) => {
+      if (l.sid) return id[l.sid] || null;
+      const c = String(l.c || "");
+      return !l.it && c.indexOf("Fee · ") === 0 ? nm[c.slice(6).split(" (")[0]] || null : null;
+    };
+  };
+  const books = () => {
+    const cash = {}, off = {}, first = {}, mine = {}, who = owner();
     LD().forEach((l) => {
       if (!live(l) || l.t !== "Income" || !base(l)) return;
-      if (l.sid) { if (l.fp) { if (l.fp[mo]) b[l.sid] = (b[l.sid] || 0) + l.fp[mo]; } else if ((l.pm || dk(l)) === mo) b[l.sid] = (b[l.sid] || 0) + l.a; return; }
-      const c = String(l.c || "");
-      if (c.indexOf("Fee · ") === 0 && dk(l) === mo) { const nm = c.slice(6).split(" (")[0]; n[nm] = (n[nm] || 0) + l.a; }
+      const s = who(l); if (!s) return;
+      (mine[s.id] = mine[s.id] || []).push(l);
+      const a = alloc(l, s);
+      [[a.c, cash], [a.w, off]].forEach(([src, to]) => Object.keys(src).forEach((m) => {
+        if (!(src[m] > 0)) return;
+        const o = to[s.id] || (to[s.id] = {});
+        o[m] = r2((o[m] || 0) + (+src[m]));
+        if (!first[s.id] || m < first[s.id]) first[s.id] = m;
+      }));
     });
-    return (s) => (b[s.id] || 0) + (n[s.name] || 0);
+    return { cash: (s, m) => (cash[s.id] || {})[m] || 0, off: (s, m) => (off[s.id] || {})[m] || 0, first: (s) => first[s.id], mine: (s) => mine[s.id] || [] };
   };
+  const paidMap = (mo) => { const b = books(); return (s) => b.cash(s, mo); };
   const stOf = (paid, tot) => !tot ? "none" : paid >= tot ? "paid" : paid > 0 ? "part" : "due";
   const studs = () => (w().students || []);
   const sums = (f) => LD().filter((l) => live(l) && base(l) && f(l)).reduce((t, l) => t + l.a, 0);
@@ -21351,29 +21457,62 @@ module.exports = QRCode;
     const inc = sums((l) => INC.includes(l.t) && dk(l) === mo), exp = sums((l) => l.t === "Expense" && dk(l) === mo);
     return { inc, exp, net: inc - exp };
   };
+  /* a monthly fee is charged only from its start month (s.ffrom), never for the months before it */
+  const okM = (m) => /^\d{4}-\d{2}$/.test(m || "");
+  const fromFn = () => { let b; return (s) => okM(s.ffrom) ? s.ffrom : (b = b || books(), [b.first(s), mnow()].filter(Boolean).sort()[0]); };
+  const feeAt = (s, m, paid, from, off) => m >= from(s) || paid > 0 || off > 0 ? Math.max(0, r2(feeTotal(s) - (off || 0))) : 0;
+  let stampT = 0;
+  const stamp = () => {
+    if (stampT) return;
+    stampT = setTimeout(async () => {
+      stampT = 0;
+      try {
+        if (!S.DK || !adm()) return;
+        /* two entries must never share a receipt number: the oldest keeps it */
+        const used = new Set(); let dup = 0;
+        for (let i = LD().length - 1; i >= 0; i--) {
+          const l = S.L[i]; let rc = l.rc, n = 1;
+          while (used.has(rc)) rc = l.rc + "-" + (++n);
+          if (rc !== l.rc) { l.orc = l.rc; l.rc = rc; dup++; }
+          used.add(rc);
+        }
+        if (dup) await saveLed();
+        const a = studs().filter((s) => feeTotal(s) && !okM(s.ffrom));
+        if (!a.length) return;
+        const from = fromFn();
+        a.forEach((s) => { s.ffrom = from(s); });
+        save();
+      } catch (e) {}
+    }, 1500);
+  };
+  /* shared with the guardian portal, online payments and reminders so every screen agrees */
+  window.csFee = {
+    month: (s, m) => { const b = books(), cash = b.cash(s, m), off = b.off(s, m), net = feeAt(s, m, cash, fromFn(), off); return { cash, off, due: Math.max(0, r2(net - cash)), entries: b.mine(s) }; }
+  };
   const collection = (mo) => {
-    const pm = paidMap(mo);
+    stamp();
+    const b = books(), from = fromFn();
     let exp = 0, got = 0, due = 0, n = 0, nd = 0;
-    studs().forEach((s) => { const t = feeTotal(s); if (!t) return; n++; const p = pm(s); exp += t; got += Math.min(p, t); if (p < t) { due += t - p; nd++; } });
+    studs().forEach((s) => { const p = b.cash(s, mo), t = feeAt(s, mo, p, from, b.off(s, mo)); if (!t) return; n++; exp += t; got += Math.min(p, t); if (p < t) { due += t - p; nd++; } });
     return { exp, got, due, n, nd, rate: exp ? Math.round(got / exp * 100) : 0 };
   };
   /* ---------- multi-month dues, reminders and dues print (added) ---------- */
   const mshort = (k) => mlab(k) + " " + nf(+String(k).slice(2, 4));
   const spanMonths = (upTo, n) => Array.from({ length: n }, (_, i) => prevM(upTo, i - (n - 1)));
   const spanDues = (upTo, n) => {
-    const ms = spanMonths(upTo, n), fns = ms.map((m) => paidMap(m)), out = [];
+    const ms = spanMonths(upTo, n), b = books(), from = fromFn(), out = [];
     studs().forEach((s) => {
       const t = feeTotal(s); if (!t) return;
-      const mm = []; let sum = 0, paid = 0;
-      ms.forEach((m, i) => { const p = fns[i](s); paid += Math.min(p, t); if (p < t) { mm.push([m, r2(t - p)]); sum += t - p; } });
-      out.push({ s, t, ms: mm, sum: r2(sum), paid: r2(paid), exp: t * ms.length });
+      const mm = []; let sum = 0, paid = 0, exp = 0;
+      ms.forEach((m) => { const p = b.cash(s, m), c = feeAt(s, m, p, from, b.off(s, m)); exp += c; paid += Math.min(p, c); if (p < c) { mm.push([m, r2(c - p)]); sum += c - p; } });
+      out.push({ s, t, ms: mm, sum: r2(sum), paid: r2(paid), exp, wv: ms.some((m) => b.off(s, m) > 0) });
     });
     return out;
   };
   const collSpan = (upTo, n) => {
     let exp = 0, got = 0, due = 0, nd = 0; const a = spanDues(upTo, n);
     a.forEach((r) => { exp += r.exp; got += r.paid; due += r.sum; if (r.sum > 0) nd++; });
-    return { exp, got, due, n: a.length, nd, rate: exp ? Math.round(got / exp * 100) : 0 };
+    return { exp, got, due, n: a.filter((r) => r.exp > 0).length, nd, rate: exp ? Math.round(got / exp * 100) : 0 };
   };
   const owing = () => spanDues(FX.mo || mnow(), FX.fspan).filter((r) => r.sum > 0 && (!FX.cls || String(r.s.cls) === FX.cls)).sort((x, y) => y.sum - x.sum);
   const mmChips = (ms) => `<div class="fx-mm">${ms.slice(0, 3).map((x) => `<i>${esc(mshort(x[0]))}</i>`).join("")}${ms.length > 3 ? `<i>+${nf(ms.length - 3)}</i>` : ""}</div>`;
@@ -21433,7 +21572,7 @@ module.exports = QRCode;
 .fx-bars{display:grid;gap:.6rem}.fx-bar{display:grid;gap:.25rem}.fx-bar .t{display:flex;justify-content:space-between;gap:.5rem;font-size:.8rem}.fx-bar .k{height:9px;border-radius:9px;background:#ffffff14;overflow:hidden}.fx-bar .k i{display:block;height:100%;border-radius:9px;background:linear-gradient(90deg,#818cf8,#34d399)}.fx-bar.o .k i{background:linear-gradient(90deg,#fb923c,#f87171)}.fx-bar.w .k i{background:linear-gradient(90deg,#fbbf24,#f87171)}
 .fx-g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:1rem}.fx-sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:.6rem}.fx-sum div{padding:.8rem;border-radius:16px;background:#ffffff0d;border:1px solid #ffffff1f}.fx-sum small{display:block;color:#aab2d5;font-size:.72rem}.fx-sum b{font-size:1.05rem;overflow-wrap:anywhere}
 .fx-tbl{width:100%;border-collapse:collapse;font-size:.82rem}.fx-tbl th,.fx-tbl td{padding:.5rem .4rem;border-bottom:1px solid #ffffff1c;text-align:end}.fx-tbl th:first-child,.fx-tbl td:first-child{text-align:start}.fx-tbl th{color:#aab2d5;font-weight:600}.fx-tbl tr.t td{font-weight:800;border-bottom:0}
-.fx-f label{display:block;font-size:.76rem;color:#aab2d5;margin:.7rem 0 .25rem;font-weight:600}.fx-f .two{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}.fx-it{display:grid;grid-template-columns:1.6fr 1fr 1fr auto;gap:.4rem;margin-bottom:.4rem;align-items:center}.fx-it input,.fx-it select{width:100%;padding:.55rem .6rem;border-radius:10px;background:#0b1030;border:1px solid #ffffff2e;color:#fff;font-family:inherit;font-size:.85rem}.fx-it button{width:34px;height:34px;border-radius:10px;background:#f871711f;border:1px solid #f8717155;color:#fca5a5;cursor:pointer}
+.fx-f label{display:block;font-size:.76rem;color:#aab2d5;margin:.7rem 0 .25rem;font-weight:600}.fx-rep{display:block;width:100%;text-align:start;margin:-.1rem 0 .8rem;padding:.35rem .7rem;border-radius:9px;border:1px dashed #fbbf2466;background:#fbbf2414;color:#fcd34d;font:inherit;font-size:.74rem;font-weight:700;cursor:pointer}.fx-rep.on{border-color:#22d3ee66;background:#22d3ee14;color:#67e8f9}.fx-f .two{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}.fx-f .two>div{display:flex;flex-direction:column;min-width:0}.fx-f .two>div>label+*{margin-top:auto!important;margin-bottom:0!important}.fx-it{display:grid;grid-template-columns:1.6fr 1fr 1fr auto;gap:.4rem;margin-bottom:.4rem;align-items:center}.fx-it input,.fx-it select{width:100%;padding:.55rem .6rem;border-radius:10px;background:#0b1030;border:1px solid #ffffff2e;color:#fff;font-family:inherit;font-size:.85rem}.fx-it button{width:34px;height:34px;border-radius:10px;background:#f871711f;border:1px solid #f8717155;color:#fca5a5;cursor:pointer}
 .fx-tot{margin-top:.8rem;padding:.8rem;border-radius:16px;background:#34d3991a;border:1px solid #34d39944;display:grid;gap:.3rem;font-size:.86rem}.fx-tot div{display:flex;justify-content:space-between;gap:.6rem}.fx-tot .g{font-size:1.05rem;font-weight:800;color:#4ade80}
 .fx-note{font-size:.74rem;color:#9aa4d0;margin-top:.5rem;line-height:1.5}
 .fxv svg.fx-chart,.fx-chart{width:100%;height:auto;display:block}#mbox .fx-go svg,#mbox .fx-bt svg,.fx-f svg,.fxr-bar svg,.fxr-wrap svg.ic{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}.fx-go svg{stroke:#04141c}.fx-chart text{fill:#aab2d5;font-size:9px;font-weight:500;stroke:none;stroke-width:0;paint-order:normal;font-family:"Noto Sans Bengali","Hind Siliguri",Inter,system-ui,sans-serif;text-rendering:geometricPrecision}.fx-chart rect{stroke:none}.fx-chart line{stroke-width:1}/* guard: icon-style stroke rules must never smear SVG labels */svg text,svg tspan{stroke:none;stroke-width:0}
@@ -21546,6 +21685,12 @@ module.exports = QRCode;
     const title = l.sn ? l.sn : catLabel(catOf(l)) || l.c, sub = [l.sn ? (l.it ? l.it.map((i) => i.n).join(", ") : "") : String(l.c || "").replace(/^[^·]*·\s*/, ""), l.fm && l.fm.length > 1 ? l.fm.map(mshort).join(", ") : "", l.m].filter(Boolean).join(" · ");
     return `<div class="fx-row ${l.vd ? "vd" : ""}"><div class="fx-ic ${out ? "o" : l.t === "Donation" || l.t === "Sadaqah" ? "d" : ""}">${sv(out ? "minus" : l.t === "Donation" || l.t === "Sadaqah" ? "heart" : "plus")}</div><div class="b"><b class="n">${esc(title)}</b><small>${esc(l.rc || "")} · ${o.nd ? "" : esc(dfmt(l.d)) + " · "}${esc(tl(l.t))}${sub ? " · " + esc(sub) : ""}</small>${l.vd ? `<small><span class="fx-bd vd">${T("VOID", "বাতিল")}</span> ${esc(l.vd.why || "")}</small>` : ""}</div><div class="a"><strong class="${out ? "fx-out" : "fx-in"}">${out ? "−" : "+"}${money(l.a, l.cur)}</strong><div class="fx-acts"><button type="button" class="fx-bt" onclick="receipt('${esc(l.rc)}')">${sv("receipt")}${o.void ? "" : T("Receipt", "রশীদ")}</button>${o.void && adm() && !l.vd ? `<button type="button" class="fx-bt" onclick="FX.voidAsk('${esc(l.rc)}')">${sv("ban")}${T("Void", "বাতিল")}</button>` : ""}</div></div></div>`;
   };
+  const checkCard = () => {
+    const badRc = LD().filter((l) => live(l) && l.v !== 2 && l.fm && l.fm.length > 1 && (l.it || []).some((r) => isOnce(r.n)));
+    const badSt = studs().filter((s) => feeItems(s).some((i) => isOnce(i.n)));
+    if (!badRc.length && !badSt.length) return "";
+    return `<section class="fx-card" style="border-color:#fbbf2488"><div class="fx-h"><h3>⚠️ ${T("Please check these", "এগুলো যাচাই করুন")}</h3></div>${badRc.length ? `<p class="fx-note">${T("These old receipts may have counted a one-time fee once per month. If the amount is wrong, void it and collect again.", "এই পুরোনো রশীদগুলোতে একবারের ফি মাস গুণে ধরা হয়ে থাকতে পারে। অঙ্ক ভুল হলে বাতিল করে আবার জমা নিন।")}</p><div class="fx-list">${badRc.slice(0, 10).map((l) => entryRow(l, { void: 1 })).join("")}</div>` : ""}${badSt.length ? `<p class="fx-note">${T("A one-time fee is set as a monthly fee for these students. Tap to correct.", "এই ছাত্রদের মাসিক ফির মধ্যে একবারের ফি রাখা আছে। ঠিক করতে নামে চাপ দিন।")}</p><div class="fx-pills">${badSt.slice(0, 20).map((s) => `<button type="button" onclick="FX.setFee('${esc(s.id)}')">${esc(s.name)} · ${money(feeTotal(s))}</button>`).join("")}</div>` : ""}</section>`;
+  };
   const ov = () => {
     const rec = LD().filter((l) => live(l) && vis(l)).slice(0, 6), tdy = sums((l) => INC.includes(l.t) && l.d === today()), tn = LD().filter((l) => live(l) && INC.includes(l.t) && l.d === today()).length;
     const mo = mnow(), ms = monthStats(mo), co = collection(mo), pc = Math.max(0, Math.min(100, co.rate)), other = LD().filter((l) => live(l) && !base(l)).length;
@@ -21554,7 +21699,7 @@ module.exports = QRCode;
     const split = [[T("Student fees", "ছাত্রের ফি"), fees, "#22d3ee"], [T("Other income", "অন্যান্য আয়"), oth, "#34d399"], [T("Donations", "দান ও সদকা"), dons, "#fbbf24"], [T("Expenses", "ব্যয়"), ms.exp, "#fb7185"]];
     const stot = split.reduce((t, x) => t + x[1], 0), smx = Math.max(1, ...split.map((x) => x[1]));
     const pill = (c, ic, t, v) => `<span class="fx-pill ${c}">${sv(ic)}${t} <b>${money(v)}</b></span>`;
-    return `<section class="fx-hero">${balHtml()}<div class="fx-pillrow">${pill("in", "plus", T("Income", "আয়"), ms.inc)}${pill("out", "minus", T("Expense", "ব্যয়"), ms.exp)}${pill("warn", "alert", T("Fees due", "ফি বকেয়া"), co.due)}</div></section>
+    return `${checkCard()}<section class="fx-hero">${balHtml()}<div class="fx-pillrow">${pill("in", "plus", T("Income", "আয়"), ms.inc)}${pill("out", "minus", T("Expense", "ব্যয়"), ms.exp)}${pill("warn", "alert", T("Fees due", "ফি বকেয়া"), co.due)}</div></section>
 ${other ? `<p class="fx-note">${T(other + " entries in other currencies are not included in these totals.", "অন্য মুদ্রার " + nf(other) + "টি এন্ট্রি এই মোটে ধরা হয়নি।")}</p>` : ""}
 <nav class="fx-qa" aria-label="${T("Quick actions", "দ্রুত কাজ")}">${qa("wallet", "#22d3ee", "#22d3ee", T("Collect fee", "ফি নিন"), "FX.collect()")}${qa("plus", "#34d399", "#34d399", T("Add income", "আয় যোগ"), "FX.add('Income')")}${qa("minus", "#fb7185", "#fb7185", T("Add expense", "ব্যয় যোগ"), "FX.add('Expense')")}${qa("receipt", "#60a5fa", "#60a5fa", T("Receipts", "রশীদ"), "FX.go('rcp')")}${qa("alert", "#fbbf24", "#fbbf24", T("Dues", "বকেয়া"), "FX.go('due')")}${qa("chart", "#a78bfa", "#a78bfa", T("Reports", "রিপোর্ট"), "FX.go('rep')")}</nav>
 ${kpis()}
@@ -21566,14 +21711,14 @@ ${kpis()}
   };
   const clsList = () => [...new Set(studs().map((s) => String(s.cls || "").trim()).filter(Boolean))].sort();
   const feeList = () => {
-    const mo = FX.mo || mnow(), pm = paidMap(mo), q = FX.q.trim().toLowerCase(), sp = FX.fspan, dm = sp > 1 ? new Map(spanDues(mo, sp).map((r) => [r.s.id, r])) : null;
-    const stx = (s) => { const t = feeTotal(s); if (!dm) return stOf(pm(s), t); const r = dm.get(s.id); return !t ? "none" : r && r.sum > 0 ? (r.paid > 0 ? "part" : "due") : "paid"; };
+    const mo = FX.mo || mnow(), pm = paidMap(mo), q = FX.q.trim().toLowerCase(), sp = FX.fspan, dm = sp > 1 ? new Map(spanDues(mo, sp).map((r) => [r.s.id, r])) : null, from = fromFn(), bk = books();
+    const stx = (s) => { const t = feeTotal(s); if (!dm) { const off = bk.off(s, mo), net = feeAt(s, mo, pm(s), from, off); return !t ? "none" : !net ? (off > 0 ? "paid" : "na") : stOf(pm(s), net); } const r = dm.get(s.id); return !t ? "none" : r && !r.exp ? (r.wv ? "paid" : "na") : r && r.sum > 0 ? (r.paid > 0 ? "part" : "due") : "paid"; };
     let a = studs().filter((s) => (!FX.st || stx(s) === FX.st) && (!FX.cls || String(s.cls) === FX.cls) && (!q || (s.name + " " + s.id + " " + (s.gname || "") + " " + (s.gphone || "")).toLowerCase().includes(q)));
     const n = a.length;
     a = a.slice(0, FX.fn);
     if (!a.length) return `<div class="fx-empty">${sv("users")}${studs().length ? T("No student matches.", "কোনো ছাত্র মেলেনি।") : T("Add students first, then collect their fees here.", "আগে ছাত্র যোগ করুন, তারপর এখানে ফি নিন।")}</div>`;
     return `<div class="fx-list">${a.map((s) => {
-      const t = feeTotal(s), p = pm(s), st = stx(s), rd = dm && dm.get(s.id), stl = { paid: T("Paid", "পরিশোধিত"), part: T("Partial", "আংশিক"), due: T("Due", "বকেয়া"), none: T("No fee set", "ফি নির্ধারণ হয়নি") }[st];
+      const t = feeTotal(s), p = pm(s), st = stx(s), rd = dm && dm.get(s.id), stl = { paid: T("Paid", "পরিশোধিত"), part: T("Partial", "আংশিক"), due: T("Due", "বকেয়া"), none: T("No fee set", "ফি নির্ধারণ হয়নি"), na: T("Not charged yet", "এ মাসে ফি ধরা নেই") }[st];
       return `<div class="fx-row"><div class="fx-av h${[...String(s.id || "")].reduce((t, c) => t + c.charCodeAt(0), 0) % 5}">${stInit(s)}</div><div class="b"><b>${esc(s.name)}</b><small>${esc(s.id)}${s.cls ? " · " + esc(s.cls) : ""}${s.gname ? " · " + esc(s.gname) : ""}</small>${rd && rd.sum > 0 ? mmChips(rd.ms) : t ? `<small>${T("Fee", "ফি")} ${money(t)}${p ? " · " + T("Paid", "জমা") + " " + money(p) : ""}</small>` : ""}</div><div class="a">${rd && rd.sum > 0 ? `<strong class="fx-out">${money(rd.sum)}</strong>` : ""}<span class="fx-bd ${st}">${stl}</span><div class="fx-acts">${t ? `<button type="button" class="fx-bt ic" onclick="FX.setFee('${esc(s.id)}')" aria-label="${T("Set fee", "ফি ঠিক করুন")}">${sv("gear")}</button><button type="button" class="fx-go sm" onclick="FX.collect('${esc(s.id)}'${rd && rd.sum > 0 ? ",'" + rd.ms.map((x) => x[0]).join(",") + "'" : ""})">${st === "paid" ? T("Add payment", "আরও নিন") : T("Collect", "আদায়")}</button>` : `<button type="button" class="fx-go sm" onclick="FX.setFee('${esc(s.id)}')">${T("Set fee", "ফি ঠিক করুন")}</button>`}</div></div></div>`;
     }).join("")}</div>${n > a.length ? `<button class="fx-bt" style="margin:.8rem auto 0;display:flex" onclick="FX.fn+=40;render()">${T("Show more", "আরও দেখান")} (${nf(n - a.length)})</button>` : ""}`;
   };
@@ -21685,7 +21830,7 @@ ${av.length ? `<section class="fx-card"><div class="fx-h"><h3>${T("Audit trail",
     const ms = rgMonths(), set = new Set(ms), rows = ms.slice().reverse().map((k) => Object.assign({ k }, monthStats(k)));
     const L = LD().filter((l) => live(l) && base(l) && set.has(dk(l)));
     const ic = {}, ec = {}, me = {};
-    L.forEach((l) => { if (INC.includes(l.t)) { const k = catOf(l); ic[k] = (ic[k] || 0) + l.a; } else if (l.t === "Expense") { const k = catOf(l); ec[k] = (ec[k] || 0) + l.a; } if (INC.includes(l.t)) me[l.m || "-"] = (me[l.m || "-"] || 0) + l.a; });
+    L.forEach((l) => { if (INC.includes(l.t)) { let left = l.a; (l.t === "Income" && l.it || []).forEach((r) => { const v = Math.min(left, +(r.p != null ? r.p : r.a) || 0); if (v > 0) { const h = headKey(r.n); ic[h] = r2((ic[h] || 0) + v); left = r2(left - v); } }); if (left > 0) { const k = catOf(l); ic[k] = r2((ic[k] || 0) + left); } } else if (l.t === "Expense") { const k = catOf(l); ec[k] = (ec[k] || 0) + l.a; } if (INC.includes(l.t)) me[l.m || "-"] = (me[l.m || "-"] || 0) + l.a; });
     const inc = rows.reduce((t, r) => t + r.inc, 0), exp = rows.reduce((t, r) => t + r.exp, 0);
     return { ms, rows, ic, ec, me, inc, exp, n: L.length };
   };
@@ -21736,14 +21881,30 @@ ${av.length ? `<section class="fx-card"><div class="fx-h"><h3>${T("Audit trail",
   FX.rgo = (g) => { const x = RG().find((a) => a[0] === g); if (!pro() && !x[3]) return toast(T("Starter plan or above is needed for this range.", "এই সময়সীমার জন্য স্টার্টার বা তার ওপরের প্ল্যান লাগবে।")); FX.rg = g; render(); };
   FX.wa = (ph, text) => { const d = csIntl(ph); window.open("https://wa.me/" + d + "?text=" + encodeURIComponent(text), "_blank", "noopener"); };
   const headOpts = () => INC_C.slice(0, 10).map((c) => cl(c));
-  const rowsHtml = (st) => st.rows.map((r, i) => `<div class="fx-it"><input class="nm" list="fxh" value="${esc(r.n)}" placeholder="${T("Fee head", "ফির নাম")}" oninput="FX.cs.rows[${i}].n=this.value"><input type="number" min="0" inputmode="decimal" value="${r.a || ""}" placeholder="${T("Amount", "পরিমাণ")}" oninput="FX.cs.rows[${i}].a=+this.value||0;FX.calc()"><input type="number" min="0" inputmode="decimal" value="${r.d || ""}" placeholder="${T("Discount", "ছাড়")}" oninput="FX.cs.rows[${i}].d=+this.value||0;FX.calc()"><button type="button" aria-label="${T("Remove", "বাদ দিন")}" onclick="FX.rowDel(${i})">✕</button></div>`).join("");
+  const autoRep = (s, n) => inFee(s, n) || (!isOnce(n) && (MSYN.test(n) || ["Meal fee", "Hostel fee", "Transport fee"].includes(headKey(n))));
+  const mkRow = (s, n, a) => ({ n, a, d: 0, r: autoRep(s, n) });
+  const rowHint = (c, r) => { const k = r.r ? c.ms.length : 1, v = money(Math.max(0, (+r.a || 0) - Math.min(+r.d || 0, +r.a || 0)) * k); return (r.r ? T("Every month · " + c.ms.length + " × = ", "প্রতি মাসে · " + nf(c.ms.length) + " মাসে ") : T("One time only · ", "শুধু একবার · ")) + v; };
+  const rowsHtml = (st) => st.rows.map((r, i) => `<div class="fx-it"><input class="nm" list="fxh" value="${esc(r.n)}" placeholder="${T("Fee head", "ফির নাম")}" oninput="FX.rowName(${i},this.value)"><input type="number" min="0" inputmode="decimal" value="${r.a || ""}" placeholder="${T("Amount", "পরিমাণ")}" oninput="FX.cs.rows[${i}].a=+this.value||0;FX.calc()"><input type="number" min="0" inputmode="decimal" value="${r.d || ""}" placeholder="${T("Discount", "ছাড়")}" oninput="FX.cs.rows[${i}].d=+this.value||0;FX.calc()"><button type="button" aria-label="${T("Remove", "বাদ দিন")}" onclick="FX.rowDel(${i})">✕</button></div><button type="button" class="fx-rep ${r.r ? "on" : ""}" id="fxk${i}" onclick="FX.rowRep(${i})">${rowHint(st, r)}</button>`).join("");
+  FX.rowName = (i, v) => { const c = FX.cs, r = c.rows[i]; r.n = v; if (!r.tg) r.r = autoRep(sOf(c.sid), v); FX.calc(); };
+  FX.rowRep = (i) => { const r = FX.cs.rows[i]; r.r = !r.r; r.tg = 1; FX.cs.touched = 0; FX.calc(); };
   const sOf = (id) => studs().find((s) => s.id === id);
-  const csPaid = (c, m) => { c.pc = c.pc || {}; if (c.pc[m] == null) { const s = sOf(c.sid); c.pc[m] = s ? paidMap(m)(s) : 0; } return c.pc[m]; };
-  const csTot = (c) => {
-    const sub1 = c.rows.reduce((t, r) => t + (+r.a || 0), 0), ds1 = c.rows.reduce((t, r) => t + Math.min(+r.d || 0, +r.a || 0), 0), net1 = sub1 - ds1, s = sOf(c.sid);
-    let pr = 0, need = 0;
-    c.ms.forEach((m) => { const p = s ? Math.min(csPaid(c, m), net1) : 0; pr += p; need += net1 - p; });
-    return { sub1, ds1, net1, K: c.ms.length, pr: r2(pr), need: r2(need) };
+  const csPaid = (c, m) => { const s = sOf(c.sid); if (!s) return 0; c.bk = c.bk || books(); return c.bk.cash(s, m); };
+  const csOff = (c, m) => { const s = sOf(c.sid); if (!s) return 0; c.bk = c.bk || books(); return c.bk.off(s, m); };
+  /* totals for the rows given: sub, discount, what was settled before, and what is still payable */
+  const csTot = (c, list) => {
+    const s = sOf(c.sid), K = c.ms.length, rows = list || c.rows;
+    const cov = rows.filter((r) => r.r && covers(s, r.n)), rest = rows.filter((r) => !cov.includes(r));
+    const a = (r) => +r.a || 0, d = (r) => Math.min(+r.d || 0, a(r)), k = (r) => (r.r ? K : 1);
+    const M = r2(cov.reduce((t, r) => t + a(r), 0)), MD = r2(cov.reduce((t, r) => t + d(r), 0));
+    const needM = [], offM = []; let pr = 0;
+    c.ms.forEach((m) => {
+      /* collecting only some of the monthly heads must not be cancelled by money paid for the others */
+      const before = r2(csPaid(c, m) + csOff(c, m)), full = Math.max(M, s ? feeTotal(s) : 0), off = Math.min(MD, Math.max(0, r2(full - before))), need = Math.max(0, Math.min(r2(M - off), r2(full - off - before)));
+      needM.push(need); offM.push(off); pr = r2(pr + Math.max(0, M - off - need));
+    });
+    const sub = r2(M * K + rest.reduce((t, r) => t + a(r) * k(r), 0)), ds = r2(offM.reduce((t, v) => t + v, 0) + rest.reduce((t, r) => t + d(r) * k(r), 0));
+    const need = r2(needM.reduce((t, v) => t + v, 0) + rest.reduce((t, r) => t + (a(r) - d(r)) * k(r), 0));
+    return { s, K, cov, rest, needM, offM, sub, ds, net: r2(sub - ds), pr, need };
   };
   const chipMonths = (c) => {
     const now = mnow(); let lo = prevM(now, -11), hi = prevM(now, 4);
@@ -21755,24 +21916,25 @@ ${av.length ? `<section class="fx-card"><div class="fx-h"><h3>${T("Audit trail",
     const c = FX.cs; if (!c) return;
     const t = csTot(c);
     if (!c.touched) { const e = document.getElementById("fxrec"); if (e) e.value = t.need || ""; c.rec = t.need; }
-    const rec = +c.rec || 0, due = Math.max(0, t.need - rec);
+    const rec = +c.rec || 0, due = Math.max(0, r2(t.need - rec));
+    c.rows.forEach((r, i) => { const e = document.getElementById("fxk" + i); if (e) { e.textContent = rowHint(c, r); e.classList.toggle("on", !!r.r); } });
     const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
-    set("fxsub", money(t.sub1 * t.K)); set("fxds", "−" + money(t.ds1 * t.K)); set("fxnet", money(t.net1 * t.K)); set("fxpr", "−" + money(t.pr)); set("fxdue", money(due));
+    set("fxsub", money(t.sub)); set("fxds", "−" + money(t.ds)); set("fxnet", money(t.net)); set("fxpr", "−" + money(t.pr)); set("fxdue", money(due));
     set("fxms", t.K ? c.ms.map(mshort).join(", ") + (t.K > 1 ? " · " + nf(t.K) + " " + T("months", "মাস") : "") : "—");
     const pe = document.getElementById("fxprw"); if (pe) pe.style.display = t.pr ? "flex" : "none";
   };
   FX.collect = (sid, mlist) => {
     const mo = FX.mo || mnow(), s = sid ? sOf(sid) : null;
     const pre = (Array.isArray(mlist) ? mlist : String(mlist || "").split(",")).filter((k) => /^\d{4}-\d{2}$/.test(k)).sort();
-    FX.cs = { sid: s ? s.id : "", mo: pre.length ? pre[pre.length - 1] : mo, ms: pre.length ? pre : [mo], rows: s ? feeItems(s).map((i) => ({ n: i.n, a: i.a, d: 0 })) : [], pc: {}, touched: 0, rec: 0 };
-    if (!FX.cs.rows.length) FX.cs.rows = [{ n: T("Monthly fee", "মাসিক বেতন"), a: 0, d: 0 }];
+    FX.cs = { sid: s ? s.id : "", mo: pre.length ? pre[pre.length - 1] : mo, ms: pre.length ? pre : [mo], rows: s ? feeItems(s).map((i) => mkRow(s, i.n, i.a)) : [], touched: 0, rec: 0 };
+    if (!FX.cs.rows.length) FX.cs.rows = [mkRow(s, T("Monthly fee", "মাসিক বেতন"), 0)];
     const o = studs().map((x) => `<option value="${esc(x.id + " · " + x.name + (x.cls ? " (" + x.cls + ")" : ""))}">`).join("");
     modal(`<h3 class="text-lg font-bold">${T("Collect fee", "ফি আদায়")}</h3><div class="fx-f"><datalist id="fxh">${headOpts().map((h) => `<option value="${esc(h)}">`).join("")}</datalist><datalist id="fxdl">${o}</datalist>
 <label>${T("Student", "ছাত্র")}</label><input id="fxsp" list="fxdl" value="${s ? esc(s.id + " · " + s.name + (s.cls ? " (" + s.cls + ")" : "")) : ""}" placeholder="${T("Type name or ID", "নাম বা আইডি লিখুন")}" onchange="FX.pick(this.value)"><div id="fxsc"></div>
 <div id="fxpe" style="${s ? "display:none" : ""}"><label>${T("Payer name (if not a listed student)", "প্রদানকারীর নাম (তালিকাভুক্ত ছাত্র না হলে)")}</label><input id="fxpn" type="text" placeholder="${T("Name", "নাম")}"></div>
 <div class="fx-mh"><div><b>${T("Which months?", "কোন কোন মাসের জন্য?")}</b><small>${T("Tap to select more than one", "একাধিক বাছতে পারেন")}</small></div><button type="button" class="fx-bt" onclick="FX.mdue()">${T("All due months", "সব বকেয়া মাস")}</button></div><div id="fxmg" class="fx-mg"></div>
 <div class="two"><div><label>${T("Add another month", "আরেকটি মাস যোগ করুন")}</label><input id="fxmo" type="month" value="${FX.cs.mo}" onchange="FX.mchg(this.value)"></div><div><label>${T("Method", "পদ্ধতি")}</label><select id="fxm">${["Cash"].concat(ALLG.filter((g) => g !== "Cash")).map((g) => `<option>${esc(g)}</option>`).join("")}</select></div></div>
-<label>${T("Fee heads (per month)", "ফির খাত (প্রতি মাসের)")}</label><div class="fx-pills fx-hq">${headOpts().map((h, i) => `<button type="button" onclick="FX.head(${i})">${esc(h)}</button>`).join("")}</div><div id="fxrows">${rowsHtml(FX.cs)}</div><button type="button" class="fx-bt" onclick="FX.rowAdd()">${sv("plus")}${T("Add fee head", "আরেকটি খাত")}</button>
+<label>${T("Fee heads (tap the line under a head to switch: every month / one time)", "ফির খাত (খাতের নিচের লেখায় চাপ দিলে বদলাবে: প্রতি মাসে / একবার)")}</label><div class="fx-pills fx-hq">${headOpts().map((h, i) => `<button type="button" onclick="FX.head(${i})">${esc(h)}</button>`).join("")}</div><div id="fxrows">${rowsHtml(FX.cs)}</div><button type="button" class="fx-bt" onclick="FX.rowAdd()">${sv("plus")}${T("Add fee head", "আরেকটি খাত")}</button>
 <div class="fx-tot"><div><span>${T("Months", "মাস")}</span><b id="fxms" class="fx-ms">—</b></div><div><span>${T("Subtotal", "মোট ফি")}</span><b id="fxsub">—</b></div><div><span>${T("Discount", "ছাড়")}</span><b id="fxds">—</b></div><div><span>${T("Payable", "পরিশোধযোগ্য")}</span><b id="fxnet">—</b></div><div id="fxprw"><span>${T("Already paid for these months", "এই মাসগুলোর জন্য আগে জমা")}</span><b id="fxpr">—</b></div></div>
 <label>${T("Amount received now", "এখন প্রাপ্ত টাকা")}</label><input id="fxrec" type="number" min="0" inputmode="decimal" oninput="FX.cs.rec=+this.value||0;FX.cs.touched=1;FX.calc()">
 <div class="fx-tot" style="background:#f871711a;border-color:#f8717144"><div><span>${T("Balance still due", "এরপরও বকেয়া")}</span><b id="fxdue" class="fx-out">—</b></div></div>
@@ -21783,11 +21945,11 @@ ${av.length ? `<section class="fx-card"><div class="fx-h"><h3>${T("Audit trail",
   };
   FX.decor = () => {
     const c = FX.cs, g = document.getElementById("fxmg"), box = document.getElementById("fxsc"); if (!c || !g || !box) return;
-    const s = sOf(c.sid), tot = s ? feeTotal(s) : 0;
+    const s = sOf(c.sid), tot = s ? feeTotal(s) : 0, from = fromFn();
     box.innerHTML = s ? `<div class="fx-who"><i>${esc((s.name || "?")[0].toUpperCase())}</i><div><b>${esc(s.name)}</b><small>${esc([s.id, s.cls, tot ? money(tot) : ""].filter(Boolean).join(" · "))}</small></div></div>` : "";
     g.innerHTML = chipMonths(c).map((k) => {
-      const p = s ? csPaid(c, k) : 0, paid = tot && p >= tot, part = tot && p > 0 && p < tot, on = c.ms.includes(k);
-      return `<button type="button" class="${on ? "on" : ""} ${paid ? "pd" : ""} ${part ? "pt" : ""}" onclick="FX.mtog('${k}')"><b>${esc(mlab(k))} ${esc(nf(+k.slice(2, 4)))}</b><small>${paid ? T("Paid", "পরিশোধিত") : part ? T("Due ", "বাকি ") + money(tot - p) : tot ? money(tot) : "—"}</small></button>`;
+      const p = s ? csPaid(c, k) : 0, off = s ? csOff(c, k) : 0, charged = s && (feeAt(s, k, p, from, off) > 0), paid = tot && p + off >= tot, part = tot && p + off > 0 && p + off < tot, on = c.ms.includes(k);
+      return `<button type="button" class="${on ? "on" : ""} ${paid ? "pd" : ""} ${part ? "pt" : ""}" onclick="FX.mtog('${k}')"><b>${esc(mlab(k))} ${esc(nf(+k.slice(2, 4)))}</b><small>${paid ? T("Paid", "পরিশোধিত") : part ? T("Due ", "বাকি ") + money(tot - p - off) : charged ? money(tot) : "—"}</small></button>`;
     }).join("");
   };
   FX.mtog = (k) => {
@@ -21801,7 +21963,7 @@ ${av.length ? `<section class="fx-card"><div class="fx-h"><h3>${T("Audit trail",
   };
   FX.mdue = () => {
     const c = FX.cs, s = c && sOf(c.sid); if (!s) return toast(T("Choose a student first.", "আগে ছাত্র বেছে নিন।"));
-    const t = feeTotal(s), now = mnow(), a = chipMonths(c).filter((k) => k <= now && csPaid(c, k) < t);
+    const t = feeTotal(s), now = mnow(), from = fromFn(), a = chipMonths(c).filter((k) => k <= now && csPaid(c, k) < feeAt(s, k, csPaid(c, k), from, csOff(c, k)));
     if (!t) return toast(T("No fee is set for this student.", "এই ছাত্রের ফি ঠিক করা নেই।"));
     if (!a.length) return toast(T("No due months in this range.", "এই সময়ে কোনো বকেয়া মাস নেই।"));
     c.ms = a; c.mo = a[a.length - 1]; c.touched = 0;
@@ -21811,15 +21973,15 @@ ${av.length ? `<section class="fx-card"><div class="fx-h"><h3>${T("Audit trail",
   FX.head = (i) => {
     const c = FX.cs, n = headOpts()[i]; if (!c || !n || c.rows.some((r) => r.n === n)) return;
     const blank = c.rows.find((r) => !(+r.a > 0));
-    if (blank) blank.n = n; else c.rows.push({ n, a: 0, d: 0 });
+    if (blank) { blank.n = n; blank.r = autoRep(sOf(c.sid), n); blank.tg = 0; } else c.rows.push(mkRow(sOf(c.sid), n, 0));
     document.getElementById("fxrows").innerHTML = rowsHtml(c); FX.calc();
   };
   FX.pick = (v) => {
     const id = String(v).split(" · ")[0].trim(), s = sOf(id);
-    FX.cs.pc = {};
+    FX.cs.bk = null;
     if (!s) { const e = document.getElementById("fxpe"); if (e) e.style.display = ""; FX.cs.sid = ""; FX.calc(); FX.decor(); return; }
     FX.cs.sid = s.id; FX.cs.touched = 0;
-    FX.cs.rows = feeItems(s).map((i) => ({ n: i.n, a: i.a, d: 0 })); if (!FX.cs.rows.length) FX.cs.rows = [{ n: T("Monthly fee", "মাসিক বেতন"), a: 0, d: 0 }];
+    FX.cs.rows = feeItems(s).map((i) => mkRow(s, i.n, i.a)); if (!FX.cs.rows.length) FX.cs.rows = [mkRow(s, T("Monthly fee", "মাসিক বেতন"), 0)];
     document.getElementById("fxrows").innerHTML = rowsHtml(FX.cs); document.getElementById("fxpe").style.display = "none"; FX.calc(); FX.decor();
   };
   FX.mchg = (v) => {
@@ -21828,29 +21990,37 @@ ${av.length ? `<section class="fx-card"><div class="fx-h"><h3>${T("Audit trail",
     if (!c.ms.includes(v)) { c.ms.push(v); c.ms.sort(); }
     c.mo = c.ms[c.ms.length - 1]; c.touched = 0; FX.calc(); FX.decor();
   };
-  FX.rowAdd = () => { FX.cs.rows.push({ n: "", a: 0, d: 0 }); document.getElementById("fxrows").innerHTML = rowsHtml(FX.cs); };
+  FX.rowAdd = () => { FX.cs.rows.push({ n: "", a: 0, d: 0, r: false }); document.getElementById("fxrows").innerHTML = rowsHtml(FX.cs); };
   FX.rowDel = (i) => { if (FX.cs.rows.length < 2) return; FX.cs.rows.splice(i, 1); document.getElementById("fxrows").innerHTML = rowsHtml(FX.cs); FX.calc(); };
   FX.save = async () => {
-    const c = FX.cs, s = sOf(c.sid), rows = c.rows.filter((r) => String(r.n).trim() && +r.a > 0);
+    const c = FX.cs; if (!c) return;
+    const s = sOf(c.sid), rows = c.rows.filter((r) => String(r.n).trim() && +r.a > 0);
     if (!rows.length) return toast(T("Add at least one fee head with an amount.", "অন্তত একটি খাত ও পরিমাণ দিন।"));
     if (!s && !(csValId("fxpn") || "").trim()) return toast(T("Choose a student or type the payer name.", "ছাত্র বেছে নিন বা প্রদানকারীর নাম লিখুন।"));
     if (!c.ms.length) return toast(T("Select at least one month.", "কমপক্ষে একটি মাস বেছে নিন।"));
-    const ms = c.ms.slice().sort(), K = ms.length;
-    const sub1 = rows.reduce((t, r) => t + r.a, 0), ds1 = rows.reduce((t, r) => t + Math.min(+r.d || 0, r.a), 0), net1 = sub1 - ds1;
-    const pd = ms.map((m) => (s ? Math.min(csPaid(c, m), net1) : 0)), needM = pd.map((p) => Math.max(0, r2(net1 - p)));
-    const pr = r2(pd.reduce((t, p) => t + p, 0)), need = r2(needM.reduce((t, n) => t + n, 0)), rec = +c.rec || 0;
-    if (!(rec > 0)) return toast(T("Enter the amount received.", "প্রাপ্ত টাকার পরিমাণ দিন।"));
-    if (need > 0 && rec > need) return toast(T("Amount is more than what is payable.", "পরিমাণ পরিশোধযোগ্যের চেয়ে বেশি।"));
-    let pool = rec; const fp = {};
-    ms.forEach((m, i) => { const t = Math.min(pool, needM[i]); fp[m] = r2(t); pool = r2(pool - t); });
-    if (pool > 0) fp[ms[K - 1]] = r2((fp[ms[K - 1]] || 0) + pool);
-    let rp = pr, rr = rec;
-    const it = rows.map((r) => { const a = r.a * K, d = Math.min(+r.d || 0, r.a) * K, n = a - d, cv = Math.min(n, rp); rp -= cv; const p = Math.min(n - cv, rr); rr -= p; return { n: String(r.n).trim().slice(0, 60), a, d, pp: cv, p }; });
+    c.ms.sort(); c.bk = books();
+    const t = csTot(c, rows), ms = c.ms.slice(), K = t.K, rec = r2(+c.rec || 0);
+    if (rec > t.need) return toast(t.need ? T("Amount is more than what is payable.", "পরিমাণ পরিশোধযোগ্যের চেয়ে বেশি।") : T("These months are already paid. Nothing more to collect.", "এই মাসগুলোর টাকা আগেই জমা আছে। নতুন করে নেওয়ার কিছু নেই।"));
+    if (!(rec > 0) && !(t.need === 0 && t.ds > 0)) return toast(T("Enter the amount received.", "প্রাপ্ত টাকার পরিমাণ দিন।"));
+    let pool = rec; const fp = {}, fw = {};
+    const take = (n) => { const v = Math.max(0, Math.min(pool, r2(n))); pool = r2(pool - v); return v; };
+    if (t.cov.length) ms.forEach((m, i) => { fp[m] = take(t.needM[i]); if (t.offM[i]) fw[m] = t.offM[i]; });
+    let mc = r2(rec - pool), mp = t.pr, covOff = r2(t.offM.reduce((x, v) => x + v, 0));
+    const it = rows.map((r) => {
+      const isC = t.cov.includes(r), k = r.r ? K : 1, a = r2(r.a * k);
+      let d, pp = 0, p;
+      if (isC) {
+        d = Math.min(covOff, r2(Math.min(+r.d || 0, r.a) * K)); covOff = r2(covOff - d);
+        pp = Math.min(r2(a - d), mp); mp = r2(mp - pp);
+        p = Math.max(0, Math.min(r2(a - d - pp), mc)); mc = r2(mc - p);
+      } else { d = r2(Math.min(+r.d || 0, r.a) * k); p = take(a - d); }
+      return { n: String(r.n).trim().slice(0, 60), a, d, pp, p, k };
+    });
     const name = s ? s.name : csValId("fxpn").trim().slice(0, 80), heads = rows.map((r) => String(r.n).trim().slice(0, 60)).join(", ");
     if (typeof bad === "function" && (bad(name) || bad(heads))) return;
     const mtxt = K > 3 ? ms[0] + " … " + ms[K - 1] : ms.join(", ");
-    const o = { t: "Income", c: `Fee · ${name} (${heads} · ${mtxt})`, ck: "Fees", a: rec, cur: cur(), m: csValId("fxm"), sid: s ? s.id : "", sn: name, pm: ms[0], it, ds: ds1 * K, nt: net1 * K, pr, du: Math.max(0, r2(need - rec)), rf: (csValId("fxrf") || "").trim().slice(0, 60), nb: (csValId("fxnb") || "").trim().slice(0, 120), tm: Date.now(), by: by() };
-    if (K > 1) { o.fm = ms; o.fp = fp; }
+    const o = { v: 2, t: "Income", c: `Fee · ${name} (${heads} · ${mtxt})`, ck: "Fees", a: rec, cur: cur(), m: csValId("fxm"), sid: s ? s.id : "", sn: name, pm: ms[0], fp, fw, it, ds: t.ds, nt: t.net, pr: t.pr, du: Math.max(0, r2(t.need - rec)), rf: (csValId("fxrf") || "").trim().slice(0, 60), nb: (csValId("fxnb") || "").trim().slice(0, 120), tm: Date.now(), by: by() };
+    if (K > 1 && rows.some((r) => r.r)) o.fm = ms;
     FX.cs = null;
     await window.mkLed(o);
   };
@@ -21859,13 +22029,14 @@ ${av.length ? `<section class="fx-card"><div class="fx-h"><h3>${T("Audit trail",
     FX.sf = { id, rows: feeItems(s).map((i) => ({ n: i.n, a: i.a, d: 0 })) }; if (!FX.sf.rows.length) FX.sf.rows = [{ n: T("Monthly fee", "মাসিক বেতন"), a: 0, d: 0 }];
     const draw = () => FX.sf.rows.map((r, i) => `<div class="fx-it" style="grid-template-columns:1.6fr 1fr auto"><input value="${esc(r.n)}" list="fxh" placeholder="${T("Fee head", "ফির নাম")}" oninput="FX.sf.rows[${i}].n=this.value"><input type="number" min="0" value="${r.a || ""}" placeholder="${T("Amount", "পরিমাণ")}" oninput="FX.sf.rows[${i}].a=+this.value||0"><button type="button" onclick="FX.sf.rows.splice(${i},1);if(!FX.sf.rows.length)FX.sf.rows.push({n:'',a:0});document.getElementById('fxsr').innerHTML=FX.sfDraw()">✕</button></div>`).join("");
     FX.sfDraw = draw;
-    modal(`<h3 class="text-lg font-bold">${T("Monthly fee", "মাসিক ফি")} · ${esc(s.name)}</h3><div class="fx-f"><datalist id="fxh">${headOpts().map((h) => `<option value="${esc(h)}">`).join("")}</datalist><p class="fx-note">${T("These heads and amounts are used every month for this student, on the guardian portal and on receipts.", "এই খাত ও পরিমাণ প্রতি মাসে এই ছাত্রের জন্য ধরা হবে, অভিভাবক পোর্টাল ও রশীদেও।")}</p><div id="fxsr" style="margin-top:.6rem">${draw()}</div><button type="button" class="fx-bt" onclick="FX.sf.rows.push({n:'',a:0});document.getElementById('fxsr').innerHTML=FX.sfDraw()">${sv("plus")}${T("Add fee head", "আরেকটি খাত")}</button></div><button class="fx-go w" style="margin-top:1rem" onclick="FX.sfSave()">${T("Save fee", "ফি সংরক্ষণ")}</button><button class="btn w-full mt-2" onclick="closeM()">${T("Cancel", "বাতিল")}</button>`);
+    modal(`<h3 class="text-lg font-bold">${T("Monthly fee", "মাসিক ফি")} · ${esc(s.name)}</h3><div class="fx-f"><datalist id="fxh">${headOpts().map((h) => `<option value="${esc(h)}">`).join("")}</datalist><p class="fx-note">${T("These heads and amounts are used every month for this student, on the guardian portal and on receipts.", "এই খাত ও পরিমাণ প্রতি মাসে এই ছাত্রের জন্য ধরা হবে, অভিভাবক পোর্টাল ও রশীদেও।")} <b>${T("Do not add exam, admission or other one-time fees here.", "পরীক্ষা, ভর্তি বা অন্য একবারের ফি এখানে দেবেন না, আদায়ের সময় যোগ করুন।")}</b></p><label>${T("Charge this fee from which month?", "কোন মাস থেকে ফি ধরা হবে?")}</label><input id="fxff" type="month" value="${fromFn()(s)}"><div id="fxsr" style="margin-top:.6rem">${draw()}</div><button type="button" class="fx-bt" onclick="FX.sf.rows.push({n:'',a:0});document.getElementById('fxsr').innerHTML=FX.sfDraw()">${sv("plus")}${T("Add fee head", "আরেকটি খাত")}</button></div><button class="fx-go w" style="margin-top:1rem" onclick="FX.sfSave()">${T("Save fee", "ফি সংরক্ষণ")}</button><button class="btn w-full mt-2" onclick="closeM()">${T("Cancel", "বাতিল")}</button>`);
   };
   FX.sfSave = () => {
     const s = sOf(FX.sf.id), rows = FX.sf.rows.filter((r) => String(r.n).trim() && +r.a > 0);
     if (typeof bad === "function" && rows.some((r) => bad(r.n))) return;
     s.fitems = rows.map((r) => String(r.n).replace(/[,:]/g, " ").trim() + ":" + r.a).join(",");
     s.feeAmt = rows.reduce((t, r) => t + r.a, 0) || "";
+    if (okM(csValId("fxff"))) s.ffrom = csValId("fxff");
     save(); closeM(); render(); toast(T("Fee saved", "ফি সংরক্ষিত হয়েছে"));
   };
   FX.add = (type) => {
@@ -22032,7 +22203,7 @@ ${l.nb && kind !== "v" ? `<p class="fx-note" style="color:#64748b!important">${T
 
   /* salary */
   const staff = () => w().staff || [];
-  const salOf = (s) => +String(s.sal == null ? "" : s.sal).replace(/[০-৯]/g, (c) => "০১২৩৪৫৬৭৮৯".indexOf(c)).replace(/[^\d.]/g, "") || 0;
+  const salOf = (s) => csAmt(s.sal);
   const salMonth = () => FX.sm || mnow();
   const salPaid = (m) => { const o = {}; LD().forEach((l) => { if (live(l) && l.t === "Expense" && l.stf && l.sm === m) o[l.stf] = l; }); return o; };
   const salEntry = (s, a, m, extra) => Object.assign({ t: "Expense", c: "Staff salary · " + s.name, ck: "Staff salary", a, cur: cur(), m: "Cash", stf: s.id, sm: m, pe: s.name, nb: T("Salary for ", "বেতন: ") + mlab(m, 1) }, extra || {});
@@ -22044,7 +22215,7 @@ ${l.nb && kind !== "v" ? `<p class="fx-note" style="color:#64748b!important">${T
     const rows = st.map((s) => {
       const a = salOf(s), p = paid[s.id];
       const right = p ? `<strong class="fx-in">${money(p.a, p.cur)}</strong><span class="fx-bd paid">${T("Paid", "পরিশোধিত")}</span><button type="button" class="fx-bt" onclick="receipt('${esc(p.rc)}')">${sv("receipt")}${T("Payslip", "পে-স্লিপ")}</button>` : a ? `<strong>${money(a)}</strong><span class="fx-bd due">${T("Pending", "বাকি")}</span><button type="button" class="fx-go sm" onclick="FX.salPay('${esc(s.id)}')">${T("Pay", "বেতন দিন")}</button>` : `<span class="fx-bd none">${T("No salary set", "বেতন নির্ধারিত নয়")}</span>`;
-      return `<div class="fx-row"><div class="fx-av">${esc((s.name || "?")[0].toUpperCase())}</div><div class="b"><b>${esc(s.name)}</b><small>${esc([s.subj, s.id].filter(Boolean).join(" · "))}</small></div><div class="a">${right}</div></div>`;
+      return `<div class="fx-row"><div class="fx-av">${stInit(s)}</div><div class="b"><b>${esc(s.name)}</b><small>${esc([s.subj, s.id].filter(Boolean).join(" · "))}</small></div><div class="a">${right}</div></div>`;
     }).join("");
     return `<section class="fx-card"><div class="fx-h"><h3>${T("Salary payment", "বেতন প্রদান")}</h3><button type="button" class="fx-go sm" onclick="FX.salAll()">${sv("wallet")}${T("Pay all pending", "বাকি সবাইকে দিন")}</button></div>
 <div class="fxn-month"><button type="button" class="fx-bt" onclick="FX.salGo(-1)" aria-label="${T("Previous month", "আগের মাস")}">‹</button><b>${esc(mlab(m, 1))}</b><button type="button" class="fx-bt" onclick="FX.salGo(1)" aria-label="${T("Next month", "পরের মাস")}">›</button></div>
@@ -22618,7 +22789,7 @@ html body .cn-role{white-space:normal!important;overflow-wrap:anywhere}
   const day = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
   const month = () => day(new Date()).slice(0, 7);
   const cur = () => w().cur || "BDT";
-  const money = (n) => (cur() === "BDT" ? "৳" : cur() + " ") + N(n);
+  const money = (n) => (cur() === "BDT" ? "৳" : cur() + " ") + N(n) + (cur() === "BDT" ? "/=" : "");
   const base = (l) => (l.cur || cur()) === cur();
   const INC = ["Income", "Donation", "Sadaqah"];
   const sum = (a) => a.reduce((n, l) => n + (+l.a || 0), 0);
@@ -24661,6 +24832,8 @@ ${sec("bx-app", "📱", T("Your own app and sign-in page", "নিজস্ব �
 .stf-list table{width:100%;table-layout:auto}.stf-list th,.stf-list td{white-space:normal!important;padding:.7rem .35rem!important;font-size:.88rem;vertical-align:middle;overflow-wrap:break-word}
 .stf-list th:first-child,.stf-list td:first-child{padding-left:.75rem!important}.stf-list td.nw{white-space:nowrap!important;font-size:.8rem}
 .stf-name{background:none;border:0;padding:0;font:inherit;font-weight:700;color:inherit;text-align:start;text-decoration:underline;text-underline-offset:4px;text-decoration-color:#38bdf8;cursor:pointer}
+.stf-nm{display:flex;align-items:center;gap:.5rem}.stf-av{width:34px;height:34px;flex:none;border-radius:50%;overflow:hidden;display:grid;place-items:center;font-style:normal;font-weight:800;background:linear-gradient(135deg,#4f46e5,#0e7490);color:#fff}
+.stf-ph{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:.8rem;margin-top:.4rem;text-align:center}.stf-ph b{display:block;font-size:.85rem;overflow-wrap:anywhere}
 .stp h2{font-size:1.5rem;font-weight:800;line-height:1.35;overflow-wrap:anywhere}
 .stp h3{font-size:1.05rem;font-weight:800;margin:1.8rem 0 .2rem;padding-bottom:.4rem;border-bottom:2px solid var(--line)}
 .stp-row{display:flex;justify-content:space-between;gap:1rem;padding:.65rem 0;border-bottom:1px solid var(--line)}
@@ -24678,6 +24851,8 @@ ${sec("bx-app", "📱", T("Your own app and sign-in page", "নিজস্ব �
   const find = (id) => (w().staff || []).find((s) => s.id === id);
   const openId = () => (history.state && history.state.stf) || null;
   let draft = null;
+  const tk = (v) => { const n = csAmt(v); return !n ? v : (w().cur || "BDT") === "BDT" ? "৳" + n.toLocaleString(LNG === "bn" ? "bn-BD" : "en-IN") + "/=" : v; };
+  const picker = (s) => { const ph = window.stPhoto(s.photo), id = E(s.id); return `<div class="cs9-ph0"><button type="button" class="cs9-pb sm${ph ? "" : " nop"}" onclick="document.getElementById('sfp-${id}').click()" aria-label="${T("Change photo", "ছবি বদলান")}">${ph ? `<img class="pi" src="${ph}" alt="">` : `<span class="pi">${window.stCamIcon}</span>`}${ph ? `<span class="cs9-pc">${window.stCamIcon}</span>` : ""}</button><input id="sfp-${id}" type="file" accept="image/*" hidden onchange="csStf.photo('${id}',this)">${ph ? `<button type="button" class="btn" onclick="csStf.photoDel('${id}')">${T("Remove photo", "ছবি মুছুন")}</button>` : `<div class="text-xs mu">${T("Add photo", "ছবি যোগ করুন")}</div>`}</div>`; };
   /* [key, English, Bangla, input type or option list] */
   const GROUPS = () => [
     ["Job information", "চাকরির তথ্য", [["name", "Full name", "পূর্ণ নাম"], ["subj", "Subject or role", "বিষয় বা পদ"], ["join", "Joining date", "যোগদানের তারিখ", "date"], ["sal", "Monthly salary", "মাসিক বেতন"], ["jtype", "Job type", "চাকরির ধরন", [["", ""], ["Full time", "পূর্ণকালীন"], ["Part time", "খণ্ডকালীন"], ["Contract", "চুক্তিভিত্তিক"], ["Volunteer", "স্বেচ্ছাসেবী"]]], ["classes", "Classes taught", "যেসব শ্রেণিতে পড়ান"], ["duty", "Other duties", "অন্যান্য দায়িত্ব", "area"]]],
@@ -24687,7 +24862,7 @@ ${sec("bx-app", "📱", T("Your own app and sign-in page", "নিজস্ব �
     ["Emergency, payment and notes", "জরুরি যোগাযোগ, বেতন গ্রহণ ও মন্তব্য", [["emn", "Emergency contact name", "জরুরি যোগাযোগকারীর নাম"], ["emp", "Emergency contact phone", "জরুরি ফোন নম্বর", "tel"], ["pay", "Salary received through (bank / bKash / Nagad)", "বেতন গ্রহণের মাধ্যম (ব্যাংক / বিকাশ / নগদ)"], ["note", "Notes", "মন্তব্য", "area"]]]
   ];
   const show = (s, f) => {
-    const v = s[f[0]];
+    const v = f[0] === "sal" ? tk(s.sal) : s[f[0]];
     if (!v) return "—";
     if (Array.isArray(f[3])) { const o = f[3].find((a) => a[0] === v); return o ? E(T(o[0], o[1])) : U(v); }
     return U(v);
@@ -24714,27 +24889,27 @@ ${row(T("This month", "এই মাস"), T(`${p} present, ${a} absent`, `উ�
 ${row(T("All time", "সর্বমোট"), T(`${tp} present, ${ta} absent`, `উপস্থিত ${tp}, অনুপস্থিত ${ta}`))}
 <div class="stp-act"><button type="button" class="btn" onclick="csStf.mark('Present')">${T("Mark present today", "আজ উপস্থিত")}</button><button type="button" class="btn" onclick="csStf.mark('Absent')">${T("Mark absent today", "আজ অনুপস্থিত")}</button></div></section>
 <section><h3>${T("Salary payments", "বেতন প্রদানের হিসাব")}</h3>
-${!S.DK ? row(T("Ledger is locked. Open Finance to unlock it.", "হিসাব খাতা লক করা। অর্থ বিভাগে গিয়ে খুলুন।"), "") : paid.length ? paid.map((l) => row(U(l.sm || String(l.d || "").slice(0, 10)), U((l.cur || "") + " " + l.a))).join("") : row(T("No payment recorded yet", "এখনো কোনো বেতন প্রদান লেখা হয়নি"), "")}
+${!S.DK ? row(T("Ledger is locked. Open Finance to unlock it.", "হিসাব খাতা লক করা। অর্থ বিভাগে গিয়ে খুলুন।"), "") : paid.length ? paid.map((l) => row(U(l.sm || String(l.d || "").slice(0, 10)), U(l.cur === "BDT" || !l.cur ? tk(l.a) : l.cur + " " + l.a))).join("") : row(T("No payment recorded yet", "এখনো কোনো বেতন প্রদান লেখা হয়নি"), "")}
 <div class="stp-act"><button type="button" class="btn" onclick="nav('dash:finance')">${T("Open finance", "অর্থ বিভাগে যান")}</button></div></section>
 <section><h3>${T("Leave", "ছুটি")}</h3>
 ${leave.length ? leave.map((l) => row(U((l.fr || "") + " → " + (l.to || "")), U([l.ty, l.st].filter(Boolean).join(" · ")))).join("") : row(T("No leave recorded", "কোনো ছুটির রেকর্ড নেই"), "")}</section>`;
   };
   const page = (s) => {
     const editing = draft && draft.id === s.id && draft.sub === S.user.sub;
-    const head = `<button type="button" class="btn mb-3" onclick="csStf.back()">← ${T("Back to list", "তালিকায় ফিরুন")}</button><h2>${U(s.name)}</h2><p class="mu">${U(s.id)}</p>`;
+    const head = `<button type="button" class="btn mb-3" onclick="csStf.back()">← ${T("Back to list", "তালিকায় ফিরুন")}</button><h2>${U(s.name)}</h2><p class="mu">${U(s.id)}</p>${picker(s)}`;
     if (editing) return `<div class="stp">${head}${GROUPS().map((g) => `<h3>${T(g[0], g[1])}</h3><div class="stp-cols">${g[2].map((f) => `<div>${input(f)}</div>`).join("")}</div>`).join("")}<div class="stp-act"><button type="button" class="btn pri" onclick="csStf.save()">${T("Save changes", "সংরক্ষণ করুন")}</button><button type="button" class="btn" onclick="csStf.cancel()">${T("Cancel", "বাতিল")}</button></div></div>`;
     const tel = String(s.phone || "").replace(/[^\d+]/g, "");
     let wa = String(s.wa || s.phone || "").replace(/\D/g, "");
     if (/^01\d{9}$/.test(wa)) wa = "88" + wa;
     return `<div class="stp">${head}
-<div class="stp-top">${[[T("Subject or role", "বিষয় বা পদ"), s.subj], [T("Joined", "যোগ দিয়েছেন"), s.join], [T("Salary", "বেতন"), s.sal], [T("Phone", "ফোন"), s.phone]].map((a) => `<div><small>${a[0]}</small><b>${a[1] ? U(a[1]) : "—"}</b></div>`).join("")}</div>
+<div class="stp-top">${[[T("Subject or role", "বিষয় বা পদ"), s.subj], [T("Joined", "যোগ দিয়েছেন"), s.join], [T("Salary", "বেতন"), tk(s.sal)], [T("Phone", "ফোন"), s.phone]].map((a) => `<div><small>${a[0]}</small><b>${a[1] ? U(a[1]) : "—"}</b></div>`).join("")}</div>
 <div class="stp-act"><button type="button" class="btn pri" onclick="csStf.edit()">${T("Edit information", "তথ্য সম্পাদনা")}</button>${tel ? `<a class="btn" href="tel:${E(tel)}">${T("Call", "কল করুন")}</a><a class="btn" href="sms:${E(tel)}">${T("SMS", "এসএমএস")}</a>` : ""}${wa ? `<a class="btn" target="_blank" rel="noopener" href="https://wa.me/${E(wa)}">${T("WhatsApp", "হোয়াটসঅ্যাপ")}</a>` : ""}${window.xCard ? `<button type="button" class="btn" onclick="xCard('${E(s.id)}')">${T("ID card", "আইডি কার্ড")}</button>` : ""}</div>
 <div class="stp-cols">${GROUPS().map((g) => `<section><h3>${T(g[0], g[1])}</h3>${g[2].filter((f) => f[0] !== "name").map((f) => row(T(f[1], f[2]), show(s, f))).join("")}</section>`).join("")}${records(s)}</div>
 <div class="stp-act" style="margin-top:2rem"><button type="button" class="btn" style="color:#f87171" onclick="csStf.remove()">${T("Remove this staff member", "এই স্টাফকে বাদ দিন")}</button></div></div>`;
   };
   const list = () => {
     const x = w();
-    return H(T("Ustads and teachers", "উস্তাদ ও শিক্ষক"), `<button class="btn pri" onclick="staffForm()">${T("Add staff", "স্টাফ যোগ করুন")}</button>`) + (x.staff.length ? `<div class="glass scroll stf-list"><table><tr><th>${T("Name", "নাম")}</th><th>${T("Subject", "বিষয়")}</th><th>${T("Joined", "যোগ দিয়েছেন")}</th><th>${T("Salary", "বেতন")}</th></tr>${x.staff.map((r) => `<tr class="row" style="cursor:pointer" onclick="csStf.open('${E(r.id)}')"><td><button type="button" class="stf-name">${U(r.name)}</button></td><td>${U(r.subj)}</td><td class="nw">${U(r.join)}</td><td class="nw">${U(r.sal)}</td></tr>`).join("")}</table></div>` : empty(T("0 staff. Add your first ustad or teacher.", "কোনো স্টাফ নেই। প্রথম উস্তাদ বা শিক্ষক যোগ করুন।"))) + illRow(TABART.staff);
+    return H(T("Ustads and teachers", "উস্তাদ ও শিক্ষক"), `<button class="btn pri" onclick="staffForm()">${T("Add staff", "স্টাফ যোগ করুন")}</button>`) + (x.staff.length ? `<div class="glass scroll stf-list"><table><tr><th>${T("Name", "নাম")}</th><th>${T("Subject", "বিষয়")}</th><th>${T("Joined", "যোগ দিয়েছেন")}</th><th>${T("Salary", "বেতন")}</th></tr>${x.staff.map((r) => `<tr class="row" style="cursor:pointer" onclick="csStf.open('${E(r.id)}')"><td><span class="stf-nm"><i class="stf-av">${stInit(r)}</i><button type="button" class="stf-name">${U(r.name)}</button></span></td><td>${U(r.subj)}</td><td class="nw">${U(r.join)}</td><td class="nw">${U(tk(r.sal))}</td></tr>`).join("")}</table></div>` : empty(T("0 staff. Add your first ustad or teacher.", "কোনো স্টাফ নেই। প্রথম উস্তাদ বা শিক্ষক যোগ করুন।"))) + illRow(TABART.staff);
   };
   D.staff = () => {
     const s = adm() && openId() && find(openId());
@@ -24742,6 +24917,34 @@ ${leave.length ? leave.map((l) => row(U((l.fr || "") + " → " + (l.to || "")), 
     return page(s);
   };
   window.csStf = {
+    async photo(id, inp) {
+      const f = inp.files && inp.files[0];
+      inp.value = "";
+      if (!f || !adm() || !find(id)) return;
+      let u;
+      try {
+        if (!/^image\//.test(f.type) || f.size > 20e6) throw 0;
+        u = await window.stuPhotoRead(f);
+      } catch (e) { return toast(T("Photo could not be read", "ছবিটি পড়া যায়নি")); }
+      u = await window.stuPhotoUp(u);
+      const s = find(id);
+      if (!s) return;
+      const old = s.photo;
+      s.photo = u;
+      try { save(); } catch (e) { s.photo = old; return toast(T("Could not save the photo", "ছবি সংরক্ষণ করা যায়নি")); }
+      if (old && old !== u) window.stuPhotoDrop(old);
+      render();
+      toast(T("Photo saved", "ছবি সংরক্ষিত হয়েছে"));
+    },
+    photoDel(id) {
+      const s = find(id);
+      if (!s || !adm() || !confirm(T("Remove this photo?", "এই ছবিটি মুছে ফেলবেন?"))) return;
+      const gone = s.photo;
+      s.photo = "";
+      save();
+      window.stuPhotoDrop(gone);
+      render();
+    },
     open(id) {
       if (!adm() || !find(id)) return;
       draft = null;
@@ -24761,6 +24964,7 @@ ${leave.length ? leave.map((l) => row(U((l.fr || "") + " → " + (l.to || "")), 
       if (out.name.length < 2) return toast(T("Enter the full name", "পূর্ণ নাম লিখুন"));
       if (out.subj.length < 2) return toast(T("Enter the subject or role", "বিষয় বা পদ লিখুন"));
       if (Object.values(out).some(bad)) return;
+      if (csAmt(out.sal)) out.sal = String(csAmt(out.sal));
       Object.assign(s, out);
       draft = null;
       save();
@@ -24785,16 +24989,27 @@ ${leave.length ? leave.map((l) => row(U((l.fr || "") + " → " + (l.to || "")), 
       if (!find(id)) history.back();
     }
   };
+  /* staff photos inside Settings */
+  const settingsBefore = D.settings;
+  D.settings = function () {
+    const html = settingsBefore.apply(this, arguments), a = w().staff || [];
+    if (!adm()) return html;
+    return html + `<div class="glass p-5 mt-4"><h3 class="font-bold">${T("Staff photos", "স্টাফের ছবি")}</h3><p class="text-xs mu">${T("Tap a circle to add or change a photo.", "ছবি দিতে বা বদলাতে গোল ঘরে চাপ দিন।")}</p>${a.length ? `<div class="stf-ph">${a.map((s) => `<div>${picker(s)}<b>${U(s.name)}</b></div>`).join("")}</div>` : `<p class="mu mt-3">${T("Add staff first.", "আগে স্টাফ যোগ করুন।")}</p>`}</div>`;
+  };
   /* Add staff form: address field, clearer name for "Credentials" */
-  window.staffForm = () => modal(`<h3 class="text-lg font-bold">${T("Add staff", "স্টাফ যোগ করুন")}</h3>${fld("f1", T("Full name", "পূর্ণ নাম"))}${fld("f2", T("Subject or role", "বিষয় বা পদ"))}${fld("f3", T("Joining date", "যোগদানের তারিখ"), "", "date")}${fld("f4", T("Monthly salary", "মাসিক বেতন"))}${fld("f5", T("Qualifications and certificates", "যোগ্যতা ও সনদ"))}${fld("f6", T("Phone", "ফোন"), "", "tel")}${fld("f7", T("Address", "ঠিকানা"))}<button class="btn pri w-full mt-4" onclick="saveStaff()">${T("Save staff", "স্টাফ সংরক্ষণ করুন")}</button>`);
+  window.staffForm = () => (window.__stuNewPh = "", modal(`<h3 class="text-lg font-bold">${T("Add staff", "স্টাফ যোগ করুন")}</h3>${stPickHtml()}${fld("f1", T("Full name", "পূর্ণ নাম"))}${fld("f2", T("Subject or role", "বিষয় বা পদ"))}${fld("f3", T("Joining date", "যোগদানের তারিখ"), "", "date")}${fld("f4", T("Monthly salary", "মাসিক বেতন"))}${fld("f5", T("Qualifications and certificates", "যোগ্যতা ও সনদ"))}${fld("f6", T("Phone", "ফোন"), "", "tel")}${fld("f7", T("Address", "ঠিকানা"))}<button class="btn pri w-full mt-4" onclick="saveStaff()">${T("Save staff", "স্টাফ সংরক্ষণ করুন")}</button>`));
   const saveBefore = window.saveStaff;
   window.saveStaff = function() {
-    const addr = csVal("#f7").trim();
+    const addr = csVal("#f7").trim(), pic = window.__stuNewPh || "";
     if (addr && bad(addr)) return;
     const n = (w().staff || []).length, r = saveBefore.apply(this, arguments);
-    if (addr && w().staff.length > n) {
-      w().staff[w().staff.length - 1].addr = addr;
+    if (w().staff.length > n) {
+      const s = w().staff[w().staff.length - 1];
+      if (addr) s.addr = addr;
+      if (csAmt(s.sal)) s.sal = String(csAmt(s.sal));
+      if (pic) { s.photo = pic; window.__stuNewPh = ""; window.stuPhotoUp(pic).then((u) => { if (u !== pic && s.photo === pic) { s.photo = u; save(); render(); } }); }
       save();
+      render();
     }
     return r;
   };
@@ -25039,4 +25254,28 @@ html body .cav::after,html body .stav:not(img)::after,html body #cs9-prof .pav::
 html body img.stav,html body img.gv-img,html body img.gv-pimg{padding:1.5px!important;border:0!important;background:var(--cs-ring)!important;box-shadow:none!important}
 html body div.gv-img,html body div.gv-pimg{border:1.5px solid transparent!important;background:linear-gradient(#14173a,#14173a) padding-box,var(--cs-ring) border-box!important;box-shadow:none!important}
 </style>
+<script id="cs-taka-js">
+/* every taka amount shown on screen ends with "/=" */
+(() => {
+  const N = "[\\d০-৯](?:[\\d০-৯,]*[\\d০-৯])?(?:\\.[\\d০-৯]+)?";
+  const re = new RegExp("((?:৳|\\bBDT)\\s?[-−]?" + N + ")(?![\\d০-৯A-Za-z]|[.,][\\d০-৯]|\\s?/=|\\s?(?:লাখ|হাজার|কোটি))", "g");
+  const skip = /^(SCRIPT|STYLE|TEXTAREA|OPTION|INPUT|CODE|PRE)$/;
+  const fix = (n) => {
+    const p = n.parentNode;
+    if (!p || skip.test(p.nodeName) || p.isContentEditable) return;
+    const v = n.nodeValue;
+    if (v.indexOf("৳") < 0 && v.indexOf("BDT") < 0) return;
+    const out = v.replace(re, "$1/=");
+    if (out !== v) n.nodeValue = out;
+  };
+  const walk = (el) => {
+    if (el.nodeType === 3) return fix(el);
+    if (el.nodeType !== 1 || skip.test(el.nodeName)) return;
+    const t = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n; (n = t.nextNode());) fix(n);
+  };
+  walk(document.body);
+  new MutationObserver((a) => a.forEach((m) => m.type === "characterData" ? fix(m.target) : m.addedNodes.forEach(walk))).observe(document.body, { childList: true, subtree: true, characterData: true });
+})();
+</script>
 </body></html>
