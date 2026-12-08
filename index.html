@@ -24790,14 +24790,118 @@ ${leave.length ? leave.map((l) => row(U((l.fr || "") + " → " + (l.to || "")), 
   const box = (label, v) => `<label>${label}</label>${v ? `<div class="glass p-3 text-center my-2 text-lg font-bold" style="letter-spacing:.08em;overflow-wrap:anywhere" data-notr translate="no">${esc(v)}</div>` : `<p class="text-sm mu mb-3">${T("Not saved yet", "এখনো সংরক্ষণ করা হয়নি")}</p>`}`;
   const boxes = (c) => box("Sovereign ID", c.id) + box(T("Recovery code", "রিকভারি কোড"), c.rec) + box(T("Master Recovery PIN", "মাস্টার রিকভারি PIN"), c.pin);
   const close = () => `<button type="button" class="btn w-full mt-2" onclick="closeM()">${T("Close", "বন্ধ করুন")}</button>`;
-  const view = async (done) => {
-    if (!S.DK) {
-      modal(`${head()}<p class="text-sm mt-3">${T("The ledger is locked on this device, so the codes cannot be opened or created. Unlock it once with your old recovery code.", "এই ডিভাইসে হিসাব খাতা লক করা আছে, তাই কোড খোলা বা তৈরি করা যাচ্ছে না। আপনার পুরনো রিকভারি কোড দিয়ে একবার আনলক করুন।")}</p><button type="button" class="btn pri w-full mt-4" onclick="recoverModal()">${T("Unlock with recovery code", "রিকভারি কোড দিয়ে আনলক করুন")}</button>${close()}`);
-      return;
+  /* locked ledger: the ways back, safest first */
+  const keyHolders = () => (w().users || []).filter((u) => u.email !== S.user.email && u.wk);
+  const ledgerEmpty = () => !w().led || !w().led.ct || w().led.ct.length <= 24; /* a sealed "[]" is exactly 24 characters */
+  const locked = () => {
+    modal(`${head()}<p class="text-sm mt-3">${T("The ledger is locked: your password does not open it. This can happen after a password reset.", "হিসাব খাতা লক হয়ে আছে: আপনার পাসওয়ার্ড দিয়ে খুলছে না। পাসওয়ার্ড রিসেট করার পর এমন হতে পারে।")}</p>
+<button type="button" class="btn pri w-full mt-4" onclick="recoverModal()">${T("I have the old recovery code", "আমার কাছে পুরনো রিকভারি কোড আছে")}</button>
+${keyHolders().length ? `<button type="button" class="btn pri w-full mt-2" onclick="csHolderAsk()">${T("Open with the accountant's password", "হিসাবরক্ষকের পাসওয়ার্ড দিয়ে খুলুন")}</button>` : ""}
+<button type="button" class="btn w-full mt-2" onclick="csResetAsk()">${T("I have neither: create a new key", "কোনোটিই নেই: নতুন চাবি তৈরি করুন")}</button>${close()}`);
+  };
+  const myself = () => (w().users || []).find((x) => x.email === S.user.email);
+  window.csHolderAsk = () => {
+    if (!adm()) return;
+    modal(`<h3 class="text-lg font-bold">${T("Accountant's password", "হিসাবরক্ষকের পাসওয়ার্ড")}</h3><p class="text-sm mu mt-2">${T("Nothing is lost this way. All accounts stay.", "এভাবে কিছুই হারাবে না। সব হিসাব থাকবে।")}</p><input id="hpw" type="password" autocomplete="off"><div id="csm"></div><button type="button" class="btn pri w-full mt-4" onclick="csHolderGo()">${T("Open", "খুলুন")}</button>${close()}`);
+  };
+  window.csHolderGo = async () => {
+    if (!adm()) return;
+    const pw = csVal("#hpw"), u = myself();
+    if (!P.pw) return window.csCodesShow();
+    for (const h of keyHolders()) {
+      try {
+        const dk = await impDK(await unseal(await kek(pw, h.salt), h.wk));
+        await unseal(dk, w().led);
+        S.DK = dk;
+        await loadLed();
+        u.wk = await wrapFor(P.pw, u.salt);
+        P.pw = "";
+        save();
+        return view();
+      } catch (e) { }
     }
+    say(T("That password does not open the ledger", "এই পাসওয়ার্ড দিয়ে হিসাব খাতা খোলে না"));
+  };
+  window.csResetAsk = () => {
+    if (!adm()) return;
+    const empty = ledgerEmpty();
+    modal(`<h3 class="text-lg font-bold">${T("Create a new key", "নতুন চাবি তৈরি")}</h3><p class="text-sm mt-3">${empty ? T("Your ledger has no entries, so nothing will be lost.", "আপনার হিসাব খাতায় কোনো লেনদেন নেই, তাই কিছুই হারাবে না।") : T("Your ledger HAS earlier entries. A new, empty ledger will start. The old entries will not show and cannot be read without the old recovery code. They are kept, not deleted.", "আপনার হিসাব খাতায় আগের লেনদেন আছে। নতুন খালি খাতা শুরু হবে। পুরনো হিসাব দেখা যাবে না, আর পুরনো রিকভারি কোড ছাড়া পড়া যাবে না। তবে মুছে ফেলা হবে না, জমা থাকবে।")}</p><p class="text-xs mu mt-2">${T("Students, staff and attendance are not affected.", "শিক্ষার্থী, স্টাফ ও হাজিরার তথ্যে কোনো পরিবর্তন হবে না।")}${keyHolders().length ? " " + T("Afterwards remove your accountant and add them again.", "পরে হিসাবরক্ষককে বাদ দিয়ে আবার যোগ করতে হবে।") : ""}</p>${empty ? "" : `<label class="flex items-center gap-2 mt-3"><input type="checkbox" id="rsok" style="width:auto"> <span>${T("I understand", "আমি বুঝেছি")}</span></label>`}<div id="csm"></div><button type="button" class="btn pri w-full mt-4" id="rsgo" onclick="csResetGo()">${T("Create new key and codes", "নতুন চাবি ও কোড তৈরি করুন")}</button>${close()}`);
+  };
+  window.csResetGo = async () => {
+    if (!adm() || S.DK || busy) return;
+    const ok = $("#rsok");
+    if (ok && !ok.checked) return say(T("Tick the box first", "আগে টিক চিহ্ন দিন"));
+    if (!P.pw) return window.csCodesShow();
+    busy = true;
+    const btn = $("#rsgo");
+    if (btn) btn.disabled = true;
+    const offline = T("Could not reach the server, so nothing was changed. Check the internet and try again.", "সার্ভারে সংরক্ষণ করা যায়নি, তাই কিছুই বদলায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।");
+    let made = false;
+    try {
+      if (!navigator.onLine || !await synced()) return say(offline);
+      const before = JSON.stringify({ rk: w().rk, led: w().led, users: w().users });
+      try {
+        const oldRk = w().rk || {}, kept = (oldRk.old || []).slice();
+        if (!ledgerEmpty()) kept.push({ at: Date.now(), salt: oldRk.salt, wk: oldRk.wk, led: w().led });
+        S.DK = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
+        S.L = [];
+        w().led = await seal(S.DK, new TextEncoder().encode("[]"));
+        w().rk = { old: kept, salt: "", wk: null };
+        (w().users || []).forEach((u) => { delete u.wk; });
+        const u = myself();
+        u.wk = await wrapFor(P.pw, u.salt);
+        const rec = [...crypto.getRandomValues(new Uint8Array(20))].map((x) => AL[x % 32]).join(""), rs = rid() + rid();
+        w().rk = { old: kept, salt: rs, wk: await seal(await kek(rec, rs), await crypto.subtle.exportKey("raw", S.DK)), rv: await csRv(rec) };
+        const pin = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1e6).padStart(6, "0"), ps = rid() + rid(), oldMp = w().mp;
+        w().mp = { salt: ps, it: 15e4, f: 0, until: 0, h: await window.csPinHash(pin, ps) };
+        if (!await window.csCodesKeep({ id: S.ws.id, rec, pin })) { w().mp = oldMp; throw new Error("vault"); }
+        save();
+        if (!await synced()) { w().mp = oldMp; throw new Error("sync"); }
+        P.pw = "";
+        made = true;
+      } catch (e) {
+        Object.assign(w(), JSON.parse(before));
+        S.DK = null;
+        S.L = [];
+        save();
+        return say(offline);
+      }
+      await view(true);
+    } finally {
+      busy = false;
+      const b = $("#rsgo");
+      if (b && !made) b.disabled = false;
+    }
+  };
+  window.csOldAsk = () => {
+    if (!adm()) return;
+    modal(`<h3 class="text-lg font-bold">${T("Bring back the old accounts", "পুরনো হিসাব ফিরিয়ে আনুন")}</h3><label>${T("Old recovery code", "পুরনো রিকভারি কোড")}</label><input id="orc" type="text" autocomplete="off"><div id="csm"></div><button type="button" class="btn pri w-full mt-4" onclick="csOldGo()">${T("Bring back", "ফিরিয়ে আনুন")}</button>${close()}`);
+  };
+  window.csOldGo = async () => {
+    if (!adm() || !S.DK || busy) return;
+    busy = true;
+    try {
+      const code = csVal("#orc").trim(), left = [];
+      let back = [];
+      for (const o of (w().rk.old || [])) {
+        try {
+          const dk = await impDK(await unseal(await kek(code, o.salt), o.wk));
+          back = back.concat(JSON.parse(new TextDecoder().decode(await unseal(dk, o.led))));
+        } catch (e) { left.push(o); }
+      }
+      if (left.length === (w().rk.old || []).length) return say(T("This code does not open the old accounts", "এই কোড দিয়ে পুরনো হিসাব খোলে না"));
+      S.L = (S.L || []).concat(back);
+      w().rk = Object.assign({}, w().rk, { old: left });
+      await saveLed();
+      toast(T("Old accounts are back", "পুরনো হিসাব ফিরে এসেছে"));
+      await view();
+    } finally { busy = false; }
+  };
+  const view = async (done) => {
+    if (!S.DK) return locked();
     const c = await current(), missing = !c.id || !c.rec || !c.pin;
     const warn = [!c.rec ? T("recovery code", "রিকভারি কোড") : "", !c.pin ? "PIN" : ""].filter(Boolean).join(T(" and ", " ও "));
-    modal(`${head()}${done ? `<p class="text-sm ok mt-3">✓ ${T("Created and saved. Write them down now.", "তৈরি ও সংরক্ষণ হয়েছে। এখনই লিখে রাখুন।")}</p>` : ""}${boxes(c)}<div id="csm"></div>${missing ? `${warn ? `<p class="text-xs mu mt-2">${T(`A new ${warn} will be created. The old one will stop working. Your records and accounts stay as they are. The Sovereign ID does not change.`, `নতুন ${warn} তৈরি হবে এবং পুরনোটি আর কাজ করবে না। আপনার তথ্য ও হিসাব আগের মতোই থাকবে। Sovereign ID বদলাবে না।`)}</p>` : ""}<button type="button" class="btn pri w-full mt-3" id="csmake" onclick="csCodesMake()">${T("Create and save codes", "কোড তৈরি ও সংরক্ষণ করুন")}</button>` : ""}${close()}`);
+    modal(`${head()}${done ? `<p class="text-sm ok mt-3">✓ ${T("Created and saved. Write them down now.", "তৈরি ও সংরক্ষণ হয়েছে। এখনই লিখে রাখুন।")}</p>` : ""}${boxes(c)}<div id="csm"></div>${missing ? `${warn ? `<p class="text-xs mu mt-2">${T(`A new ${warn} will be created. The old one will stop working. Your records and accounts stay as they are. The Sovereign ID does not change.`, `নতুন ${warn} তৈরি হবে এবং পুরনোটি আর কাজ করবে না। আপনার তথ্য ও হিসাব আগের মতোই থাকবে। Sovereign ID বদলাবে না।`)}</p>` : ""}<button type="button" class="btn pri w-full mt-3" id="csmake" onclick="csCodesMake()">${T("Create and save codes", "কোড তৈরি ও সংরক্ষণ করুন")}</button>` : ""}${(w().rk || {}).old && w().rk.old.length ? `<button type="button" class="btn w-full mt-2" onclick="csOldAsk()">${T("Bring back the old accounts", "পুরনো হিসাব ফিরিয়ে আনুন")}</button>` : ""}${close()}`);
   };
   const say = (t) => { const e = $("#csm"); if (e) e.innerHTML = `<div class="cs-msg">⚠ ${esc(t)}</div>`; };
   const synced = async () => {
