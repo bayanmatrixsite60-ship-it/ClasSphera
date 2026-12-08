@@ -24771,4 +24771,96 @@ ${leave.length ? leave.map((l) => row(U((l.fr || "") + " → " + (l.to || "")), 
   };
 })();
 </script>
+<script id="cs-codes-js">
+(() => {
+  const T = (en, bn) => LNG === "bn" ? bn : en;
+  const read = async () => {
+    const rk = w().rk;
+    if (!S.DK || !rk || !rk.cv || !rk.cv.ct) return {};
+    try { return JSON.parse(new TextDecoder().decode(await unseal(S.DK, rk.cv))); } catch (e) { return {}; }
+  };
+  /* a saved copy counts only while it is still the code that really works */
+  const current = async () => {
+    const c = await read(), rk = w().rk || {}, m = w().mp;
+    if (c.rec && rk.rv && await csRv(c.rec) !== rk.rv) delete c.rec;
+    if (c.pin && m && m.h && (m.it ? await window.csPinHash(c.pin, m.salt, m.it) : await hash(m.salt + c.pin)) !== m.h) delete c.pin;
+    return c;
+  };
+  const head = () => `<h3 class="text-lg font-bold">🔐 ${T("Security codes", "নিরাপত্তা কোড")}</h3><p class="text-xs mu">${T("Keep these private. Never share them with anyone.", "এগুলো গোপন রাখুন। কারও সাথে শেয়ার করবেন না।")}</p>`;
+  const box = (label, v) => `<label>${label}</label>${v ? `<div class="glass p-3 text-center my-2 text-lg font-bold" style="letter-spacing:.08em;overflow-wrap:anywhere" data-notr translate="no">${esc(v)}</div>` : `<p class="text-sm mu mb-3">${T("Not saved yet", "এখনো সংরক্ষণ করা হয়নি")}</p>`}`;
+  const boxes = (c) => box("Sovereign ID", c.id) + box(T("Recovery code", "রিকভারি কোড"), c.rec) + box(T("Master Recovery PIN", "মাস্টার রিকভারি PIN"), c.pin);
+  const close = () => `<button type="button" class="btn w-full mt-2" onclick="closeM()">${T("Close", "বন্ধ করুন")}</button>`;
+  const view = async (done) => {
+    if (!S.DK) {
+      modal(`${head()}<p class="text-sm mt-3">${T("The ledger is locked on this device, so the codes cannot be opened or created. Unlock it once with your old recovery code.", "এই ডিভাইসে হিসাব খাতা লক করা আছে, তাই কোড খোলা বা তৈরি করা যাচ্ছে না। আপনার পুরনো রিকভারি কোড দিয়ে একবার আনলক করুন।")}</p><button type="button" class="btn pri w-full mt-4" onclick="recoverModal()">${T("Unlock with recovery code", "রিকভারি কোড দিয়ে আনলক করুন")}</button>${close()}`);
+      return;
+    }
+    const c = await current(), missing = !c.id || !c.rec || !c.pin;
+    const warn = [!c.rec ? T("recovery code", "রিকভারি কোড") : "", !c.pin ? "PIN" : ""].filter(Boolean).join(T(" and ", " ও "));
+    modal(`${head()}${done ? `<p class="text-sm ok mt-3">✓ ${T("Created and saved. Write them down now.", "তৈরি ও সংরক্ষণ হয়েছে। এখনই লিখে রাখুন।")}</p>` : ""}${boxes(c)}<div id="csm"></div>${missing ? `${warn ? `<p class="text-xs mu mt-2">${T(`A new ${warn} will be created. The old one will stop working. Your records and accounts stay as they are. The Sovereign ID does not change.`, `নতুন ${warn} তৈরি হবে এবং পুরনোটি আর কাজ করবে না। আপনার তথ্য ও হিসাব আগের মতোই থাকবে। Sovereign ID বদলাবে না।`)}</p>` : ""}<button type="button" class="btn pri w-full mt-3" id="csmake" onclick="csCodesMake()">${T("Create and save codes", "কোড তৈরি ও সংরক্ষণ করুন")}</button>` : ""}${close()}`);
+  };
+  const say = (t) => { const e = $("#csm"); if (e) e.innerHTML = `<div class="cs-msg">⚠ ${esc(t)}</div>`; };
+  const synced = async () => {
+    for (let i = 0; i < 5; i++) {
+      if (window.wsFlush) await window.wsFlush();
+      if (!window.wsDirty || !window.wsDirty()) return true;
+      await new Promise((r) => setTimeout(r, 1200));
+    }
+    return false;
+  };
+  let busy = false;
+  window.csCodesMake = async () => {
+    if (!adm() || !S.DK || busy) return;
+    busy = true;
+    const btn = $("#csmake");
+    if (btn) btn.disabled = true;
+    const offline = T("Could not reach the server, so nothing was changed. Check the internet and try again.", "সার্ভারে সংরক্ষণ করা যায়নি, তাই কিছুই বদলায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।");
+    try {
+      if (!navigator.onLine || !await synced()) return say(offline);
+      const c = await current(), oldRk = w().rk, oldMp = w().mp, patch = { id: S.ws.id };
+      try {
+        if (!c.rec) {
+          const rec = [...crypto.getRandomValues(new Uint8Array(20))].map((x) => AL[x % 32]).join(""), rs = rid() + rid(), raw = await crypto.subtle.exportKey("raw", S.DK);
+          w().rk = Object.assign({}, oldRk || {}, { salt: rs, wk: await seal(await kek(rec, rs), raw), rv: await csRv(rec) });
+          patch.rec = rec;
+        }
+        if (!c.pin) {
+          const pin = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1e6).padStart(6, "0"), ps = rid() + rid();
+          w().mp = { salt: ps, it: 15e4, f: 0, until: 0, h: await window.csPinHash(pin, ps) };
+          patch.pin = pin;
+        }
+        if (!await window.csCodesKeep(patch)) throw new Error("vault");
+        save();
+        if (!await synced()) throw new Error("sync");
+      } catch (e) {
+        w().rk = oldRk;
+        w().mp = oldMp;
+        save();
+        return say(offline);
+      }
+      await view(true);
+    } finally {
+      busy = false;
+      const b = $("#csmake");
+      if (b) b.disabled = false;
+    }
+  };
+  window.csCodesShow = () => {
+    if (!adm()) return;
+    modal(`<h3 class="text-lg font-bold">${T("Confirm your password", "পাসওয়ার্ড নিশ্চিত করুন")}</h3><label>${T("Administrator password", "অ্যাডমিন পাসওয়ার্ড")}</label><input id="apw" type="password" autocomplete="current-password"><div id="csm"></div><button type="button" class="btn pri w-full mt-4" id="apgo">${T("Continue", "এগিয়ে যান")}</button>`);
+    $("#apgo").onclick = async () => {
+      const pw = csVal("#apw"), u = (w().users || []).find((x) => x.email === S.user.email);
+      if (!u || u.p !== await hash(u.salt + pw)) return say(T("Wrong password", "পাসওয়ার্ড ভুল"));
+      if (!S.DK && u.wk) {
+        try {
+          S.DK = await impDK(await unseal(await kek(pw, u.salt), u.wk));
+          await loadLed();
+        } catch (e) { }
+      }
+      if (!S.DK) P.pw = pw; /* the unlock screen re-protects the ledger key with this password */
+      await view();
+    };
+  };
+})();
+</script>
 </body></html>
