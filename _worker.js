@@ -953,11 +953,15 @@ async function otpVerify(C){
  await env.KV.delete(k);await env.KV.delete('pend:'+sub+':'+fp+':'+phone);await trustDevice(env,sub,phone,fp,ip,netOf(C.req));
  await r2log(env,'OTP verified',`${sub} · device ${fp.slice(0,12)}`,ip);
  return sessResp(await issue(C,{sub,ph:phone,role:rec.role},fp),{ok:true})}
+/* private staff details (NID, family, address, payment...) go only to the Admin or a person whose Staff switch is ON; attendance, timetable and salary screens keep name, subject, phone and salary.
+   Only those people may save the staff section (see aclWrite), so a trimmed copy can never overwrite the stored one. */
+const STAFF_PRIVATE=['addr','paddr','wa','email','fname','mname','dob','gender','marital','blood','nid','emn','emp','pay','note'];
+const staffView=raw=>{try{const a=JSON.parse(raw);if(!Array.isArray(a))return'[]';for(const x of a)if(isO(x))for(const f of STAFF_PRIVATE)delete x[f];return JSON.stringify(a)}catch{return'[]'}};
 async function wsLoad(C){
  const{b,env}=C,s=await need(C);await ensureData(C,s.sub);await qvSyncPlan(env,s.sub);
  if(s.role==='Admin'&&!hitMem('prl:'+s.sub,1,3600000))bg(C,planRemind(env,s.sub));
  const cr=isO(b.revs)?b.revs:null,la=await finOk(env,s),acl=await aclOfSess(env,s),hide=k=>hiddenFor(s.role,k)||(!la&&FIN_PARTS.includes(k))||!partRead(s.role,k,acl,s.ph,la);
- const pack=(rows,gone)=>{const f=[],rv={};for(const[k,x]of rows){if(x.deleted||!x.raw||hide(k))continue;f.push(JSON.stringify(k)+':'+(k==='users'&&s.role!=='Admin'?redactUsers(x.raw,s.ph,!la):k==='xm'&&s.role!=='Admin'?xmView(x.raw,s,acl,la):k==='xc'&&s.role!=='Admin'?xcView(x.raw,s):k==='th'?thView(x.raw,s.ph):x.raw));rv[k]=x.rev}return{f,rv,gone}};
+ const pack=(rows,gone)=>{const f=[],rv={};for(const[k,x]of rows){if(x.deleted||!x.raw||hide(k))continue;f.push(JSON.stringify(k)+':'+(k==='users'&&s.role!=='Admin'?redactUsers(x.raw,s.ph,!la):k==='xm'&&s.role!=='Admin'?xmView(x.raw,s,acl,la):k==='xc'&&s.role!=='Admin'?xcView(x.raw,s):k==='th'?thView(x.raw,s.ph):k==='staff'&&s.role!=='Admin'&&aclOf(acl,s.role,s.ph).staff!==true?staffView(x.raw):x.raw));rv[k]=x.rev}return{f,rv,gone}};
  if(!cr){const rows=await readParts(env,s.sub,null);if(!rows.size)throw new Err(404,'workspace not found');const p=pack(rows,[]);return JR('{"ws":{'+p.f.join(',')+'},"revs":'+JSON.stringify(p.rv)+'}')}
  const wt=Math.min(20000,Math.max(0,+b.wait||0)),w0=Date.now();let live=[],gone=[];
  for(;;){const meta=(await sq(env,'SELECT k,rev,deleted FROM ws_parts WHERE sub=?',s.sub).all()).results||[];live=[];gone=[];for(const r of meta){if(hide(r.k))continue;const c=cr[r.k];if(r.deleted){if(c!==undefined&&+c!==r.rev)gone.push(r.k)}else if(+c!==r.rev)live.push(r.k)}
@@ -1093,6 +1097,26 @@ async function wsAccount(C){
  await env.DB.batch(st);
  if(phone!==old){await env.KV.put('sxu:'+s.sub+':'+old,String(nowS()),{expirationTtl:90000});memoDel('rv:'+s.sub+':'+old)}
  await dbAudit(env,'Sign-in details changed',`${s.sub} ${old} -> ${phone}`,ip);
+ return J({ok:true,relogin:true})}
+/* Admin changes their own password. Needs the signed-in Admin AND the current password (proof). The browser sends the new salt, the new hash and, when the ledger is unlocked, the data key re-wrapped under the new password. Older sessions of this administrator end. */
+async function wsPassword(C){
+ const{b,env,ip}=C,s=await need(C,['Admin']);
+ if(hitMem('pw:'+s.sub,8,600000)||await hit(env,'pw:'+s.sub,12,3600))throw new Err(429,'Too many attempts. Try again later.');
+ const proof=String(b.proof||''),p=String(b.p||''),salt=String(b.salt||''),wk=b.wk;
+ if(!FPRX.test(proof))throw new Err(400,'Enter your current password');
+ if(!FPRX.test(p)||!/^[A-Za-z0-9]{8,128}$/.test(salt))throw new Err(400,'Invalid request');
+ if(wk!==undefined&&wk!==null&&!sealOk(wk))throw new Err(400,'Invalid request');
+ const users=await getJson(env,s.sub,'users');if(!Array.isArray(users))throw new Err(404,'workspace not found');
+ const me=users.find(u=>u&&u.email===s.ph&&u.role==='Admin');
+ if(!me||!FPRX.test(String(me.p||''))||!eq(proof,me.p)){await dbAudit(env,'Password change refused',s.sub,ip);throw new Err(401,'Current password is wrong')}
+ if(eq(p,me.p))throw new Err(400,'Choose a different new password');
+ const bt=iso().replace(/[:.]/g,'-');
+ try{await env.KV.put('acctbak:'+s.sub+':'+bt,JSON.stringify({at:iso(),users}))}catch{}
+ let done=false;
+ await mutatePart(env,s.sub,'users',us=>{if(!Array.isArray(us))throw new Err(404,'workspace not found');const a=us.find(x=>x&&x.role==='Admin'&&x.email===s.ph);if(!a)throw new Err(404,'administrator not found');a.salt=salt;a.p=p;if(wk)a.wk=wk;else delete a.wk;done=true;return us});
+ if(!done)throw new Err(404,'workspace not found');
+ await env.KV.put('sxu:'+s.sub+':'+s.ph,String(nowS()),{expirationTtl:90000});memoDel('rv:'+s.sub+':'+s.ph);
+ await dbAudit(env,'Password changed',s.sub,ip);
  return J({ok:true,relogin:true})}
 /* Payments that guardians/students submitted. Read-only and durable: nothing is consumed or deleted here, so a hidden tab, a closed app or a failed poll can never lose a payment. */
 async function payInbox(C){
@@ -2363,7 +2387,7 @@ async function gvProfRoute(C){const t=await feeWho(C),{env,b}=C,who=t.who==='stu
   const now=Date.now();await sq(env,'INSERT INTO gv_prof(sub,sid,who,body,updated) VALUES(?,?,?,?,?) ON CONFLICT(sub,sid,who) DO UPDATE SET body=excluded.body,updated=excluded.updated',t.sub,t.sid,who,body,now).run();
   return J({ok:true,updated:now})}
  throw new Err(400,'bad request')}
-Object.assign(R,{'/api/g/profile':gvProfRoute});Object.assign(R,{'/api/ws/account':wsAccount});Object.assign(R,{'/api/pay/inbox':payInbox});
+Object.assign(R,{'/api/g/profile':gvProfRoute});Object.assign(R,{'/api/ws/account':wsAccount});Object.assign(R,{'/api/ws/password':wsPassword});Object.assign(R,{'/api/pay/inbox':payInbox});
 /* ───────────── donations & fund-raising: public donor page (link / QR), admin config and the review queue ─────────────
    Public:  /api/donate/info {inst}                          the institution's active funds, payment methods and settings
             /api/donate/submit {inst,donation}               a donor's details (manual payment: Transaction ID). Status starts as 'pending'. Returns a private status key.
