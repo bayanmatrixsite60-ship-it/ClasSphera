@@ -190,6 +190,13 @@ const SCHEMA=[
 ,['4.1',['CREATE TABLE IF NOT EXISTS portal_file(sub TEXT NOT NULL,sid TEXT NOT NULL,fid TEXT NOT NULL,i INTEGER NOT NULL,at INTEGER NOT NULL,size INTEGER NOT NULL DEFAULT 0,rk TEXT,data TEXT,PRIMARY KEY(sub,sid,fid,i))','CREATE INDEX IF NOT EXISTS idx_portal_file_at ON portal_file(at)']] /* files and voice notes the institution sends to a guardian: in R2 when connected (rk), otherwise in D1 chunks (data) */
 ,['4.2',['ALTER TABLE trusted ADD COLUMN cc TEXT','ALTER TABLE trusted ADD COLUMN asn TEXT']] /* the country and network a trusted device was last used from (risk-based sign-in) */
 ,['4.3',['CREATE TABLE IF NOT EXISTS dev_info(sub TEXT NOT NULL,fp TEXT NOT NULL,label TEXT,cc TEXT,city TEXT,asn TEXT,how TEXT,first_seen TEXT,last_seen TEXT,PRIMARY KEY(sub,fp))']] /* what the Admin sees about each device: browser + system, place, network, and whether it was let in automatically */
+,['4.4',['CREATE TABLE IF NOT EXISTS fin_tx(book TEXT NOT NULL,seq INTEGER NOT NULL,k TEXT NOT NULL,kind TEXT NOT NULL,t TEXT NOT NULL,cur TEXT NOT NULL,amt INTEGER NOT NULL,d TEXT NOT NULL,m TEXT NOT NULL,by_ph TEXT NOT NULL,at TEXT NOT NULL,prev TEXT NOT NULL,mac TEXT NOT NULL,PRIMARY KEY(book,seq),UNIQUE(book,k,kind))',
+ "CREATE TRIGGER IF NOT EXISTS fin_no_update BEFORE UPDATE ON fin_tx BEGIN SELECT RAISE(ABORT,'append only'); END",
+ "CREATE TRIGGER IF NOT EXISTS fin_no_delete BEFORE DELETE ON fin_tx BEGIN SELECT RAISE(ABORT,'append only'); END"]]
+,['4.5',['CREATE TABLE IF NOT EXISTS fin_seq(book TEXT PRIMARY KEY,n INTEGER NOT NULL)']]
+,['4.6',['CREATE TABLE IF NOT EXISTS fin_claim(book TEXT NOT NULL,k TEXT NOT NULL,c TEXT NOT NULL,p INTEGER NOT NULL,PRIMARY KEY(book,k,c))',
+ "CREATE TRIGGER IF NOT EXISTS fin_claim_nu BEFORE UPDATE ON fin_claim BEGIN SELECT RAISE(ABORT,'append only'); END",
+ "CREATE TRIGGER IF NOT EXISTS fin_claim_nd BEFORE DELETE ON fin_claim BEGIN SELECT RAISE(ABORT,'append only'); END"]]
 ];
 let MIGRATED=null;
 function migrate(env){
@@ -1323,17 +1330,31 @@ async function clientEvent(C){
  return J({ok:true})}
 /* in-house guardian alerts: no SMS / WhatsApp gateway. Each alert is written straight into the D1 notifications table
    and the guardian sees it live inside the website through /api/g/data. Recipient = sid, or the guardian phone matched to portal.ph. */
+/* per-student delivery, Bangla attendance text, notice expiry */
+const nkey=v=>String(v||'').normalize('NFC').replace(/[^\p{L}\p{M}\p{N}]/gu,'').toLowerCase();
+function attMsg(name,st,inst){
+ if(/[\u0980-\u09FF]/.test(inst+name)){const p=/মাদ্?রাসা|মাদ্‌রাসা/.test(inst)?'মাদ্রাসায়':'প্রতিষ্ঠানে';
+  const t=st==='present'?`ইতিমধ্যেই ${p} এসে উপস্থিত হয়েছে, আপনি নিশ্চিত থাকতে পারেন।`:st==='late'?`আজ ${p} দেরিতে এসে উপস্থিত হয়েছে।`:`আজ ${p} উপস্থিত হয়নি। অনুগ্রহ করে খোঁজ নিন।`;
+  return `আপনার সন্তান ${name} ${t}\n\n—${inst}`}
+ return `Your child ${name} ${st==='present'?'has arrived and is present':st==='late'?'arrived late':'is absent'} today.\n\n—${inst}`}
+const OLDATT=/^(.+?) was (present|absent|late) today at (.+?)\.(?:\s|$)/;
+function ownAlert(x,name){const m=OLDATT.exec(String(x||''));if(!m)return x;return nkey(m[1])===nkey(name)?attMsg(m[1],m[2],m[3]):null}
+const expired=meta=>{try{const e=+JSON.parse(meta).exp;return e>0&&e<=Date.now()}catch{return false}};
+function dropExpired(d,rows){const dead=new Set(rows.filter(r=>r.k==='b'&&expired(r.meta)).map(r=>+r.at));
+ if(Array.isArray(d.board))d.board=d.board.filter(m=>m&&!dead.has(+m.at));if(Array.isArray(d.msgs))d.msgs=d.msgs.filter(m=>m&&!(m.nt&&dead.has(+m.at)));
+ return rows.filter(r=>!(r.k==='b'&&dead.has(+r.at)))}
 async function inApp(env,sub,items,C){
- const rows=items.map(a=>({sid:/^[A-Za-z0-9-]{1,24}$/.test(String(a.sid||''))?String(a.sid).toUpperCase():'',ph:String(a.to||'').replace(/\D/g,'').slice(-10),ev:str(a.ev,60),x:str(a.msg,200)})).filter(a=>a.x&&(a.sid||a.ph.length>=7));
+ const rows=items.map(a=>({sid:/^[A-Za-z0-9-]{1,24}$/.test(String(a.sid||''))?String(a.sid).toUpperCase():'',ph:String(a.to||'').replace(/\D/g,'').slice(-10),ev:str(a.ev,60),nm:nkey(a.name),x:String(a.msg||'').replace(/[\u0000-\u0009\u000B-\u001F\u007F]+/g,' ').trim().slice(0,500)})).filter(a=>a.x&&(a.sid||a.ph.length>=7));
  if(!rows.length)return{sent:0,failed:items.length};
  const phs=[...new Set(rows.filter(a=>!a.sid).map(a=>a.ph))],by=new Map();
- if(phs.length){const r=(await sq(env,'SELECT sid,ph FROM portal WHERE sub=?1 AND ph IN (SELECT value FROM json_each(?2))',sub,JSON.stringify(phs)).all()).results||[];for(const p of r){if(!by.has(p.ph))by.set(p.ph,[]);by.get(p.ph).push(p.sid)}}
+ if(phs.length){const r=(await sq(env,"SELECT sid,ph,json_extract(d,'$.stu.name') AS nm FROM portal WHERE sub=?1 AND ph IN (SELECT value FROM json_each(?2))",sub,JSON.stringify(phs)).all()).results||[];for(const p of r){if(!by.has(p.ph))by.set(p.ph,[]);by.get(p.ph).push(p)}}
  const at=Date.now(),st=[],tg=[];let sent=0;
- for(const a of rows){const sids=a.sid?[a.sid]:(by.get(a.ph)||[]);if(!sids.length)continue;sent++;
+ for(const a of rows){let hit=by.get(a.ph)||[];if(a.nm)hit=hit.filter(p=>nkey(p.nm)===a.nm);else if(hit.length>1){const k=nkey(a.x);hit=hit.filter(p=>nkey(p.nm)&&k.includes(nkey(p.nm)))}
+  const sids=a.sid?[a.sid]:hit.length===1?[hit[0].sid]:[];if(!sids.length)continue;sent++;
   for(const sid of sids){tg.push({sid,ev:a.ev,x:a.x});st.push(sq(env,'INSERT INTO notifications(id,workspace_sub,recipient_id,title,body,type,is_read,created_at) SELECT ?1,?2,?3,?4,?5,?6,0,?7 WHERE NOT EXISTS(SELECT 1 FROM notifications WHERE workspace_sub=?2 AND recipient_id=?3 AND body=?5 AND created_at>?8)',rnd(8),sub,sid,a.ev||'Alert',a.x,'guardian_alert',new Date(at).toISOString(),new Date(at-216e5).toISOString()))}} /* the same alert is not repeated within 6 hours */
  const fresh=[];for(let i=0;i<st.length;i+=40){const res=await env.DB.batch(st.slice(i,i+40));res.forEach((r,k)=>{if(r&&r.meta&&r.meta.changes>0&&tg[i+k])fresh.push(tg[i+k])})}
  if(fresh.length&&C)bg(C,pushAlerts(env,C.u.origin,sub,fresh)); /* every new alert (attendance, fee, result) is also pushed with its full text */
- if(st.length&&Math.random()<.05)await sq(env,'DELETE FROM notifications WHERE workspace_sub=?1 AND id IN (SELECT id FROM notifications WHERE workspace_sub=?1 ORDER BY created_at DESC LIMIT -1 OFFSET 5000)',sub).run().catch(()=>{});
+ if(st.length&&Math.random()<.05)await sq(env,'DELETE FROM notifications WHERE workspace_sub=?1 AND created_at<?2',sub,new Date(at-366*864e5).toISOString()).run().catch(()=>{});
  return{sent,failed:items.length-sent}}
 async function notifyCh(C){
  const s=await auth(C),d=envelope(C),env=C.env,ch=C.path.split('/').pop();
@@ -1345,7 +1366,7 @@ async function notifyCh(C){
  if(ch==='sms'||ch==='whatsapp'||PHONERX.test(to)||hasSid){
   if(!hasSid&&!PHONERX.test(to))throw new Err(400,'invalid phone');
   if(hitMem('ntf:'+s.sub,2000,86400000))throw new Err(429,'daily limit');
-  const r=await inApp(env,s.sub,[{to,sid:hasSid?sid:'',ev,msg:msg+await bxSig(env,s.sub)}],C);status=r.sent?'in_app':'no_guardian_portal'}
+  const om=OLDATT.exec(msg),r=await inApp(env,s.sub,[{to,sid:hasSid?sid:'',ev,name:om?om[1]:'',msg:om?attMsg(om[1],om[2],om[3]):msg+await bxSig(env,s.sub)}],C);status=r.sent?'in_app':'no_guardian_portal'}
  await sq(env,'INSERT INTO events(sub,kind,data,at) VALUES(?,?,?,?)',s.sub,'out:'+ch,JSON.stringify({to,event:ev,msg,status}),iso()).run();
  return J({ok:true,status})}
 async function notifyLegacy(C){ /* {sub,id,key,messages:[{to,name,status,inst}]} → {sent,failed}; the server writes the alert text itself and saves it in-app */
@@ -1353,9 +1374,8 @@ async function notifyLegacy(C){ /* {sub,id,key,messages:[{to,name,status,inst}]}
  await tenantAuth(C,sub,['Admin','Teacher']);
  if(hitMem('sms:'+C.ip,12,3600000))throw new Err(429,'rate limited');
  const nm=v=>String(v||'').replace(/[^\p{L}\p{M}\p{N} ,'’()&-]/gu,'').replace(/\s+/g,' ').trim(),m=[];
- const SIGX=await bxSig(env,sub);
  for(const a of(Array.isArray(b.messages)?b.messages:[]).slice(0,100)){const to=nph(a&&a.to),st=String(a&&a.status||'').toLowerCase(),name=nm(a&&a.name).slice(0,60),inst=nm(a&&a.inst).slice(0,80);
-  if(PHONERX.test(to)&&(st==='present'||st==='absent'||st==='late')&&name&&inst)m.push({to,ev:'attendance',msg:`${name} was ${st} today at ${inst}.`+SIGX})}
+  if(PHONERX.test(to)&&(st==='present'||st==='absent'||st==='late')&&name&&inst)m.push({to,sid:str(a.sid,24),name,ev:'attendance',msg:attMsg(name,st,inst)})}
  if(!m.length)throw new Err(400,'no valid recipients');
  const r=await inApp(env,sub,m,C);
  return J({sent:r.sent,failed:r.failed},r.sent?200:502)}
@@ -1526,19 +1546,22 @@ async function gData(C){
   if(t.who==='guardian'&&!hitMem('gdv:'+t.sub+':'+t.sid,2,5000))bg(C,gSeenSt(C.env,t.sub,t.sid,'g','dv',Date.now()).run());
   const[a,o,n,rxq,stq]=await C.env.DB.batch([sq(C.env,'SELECT d FROM portal WHERE sub=? AND sid=?',t.sub,t.sid),
   sq(C.env,"SELECT k,x,u,at,meta FROM portal_out WHERE sub=? AND (sid=? OR sid='*') ORDER BY id DESC LIMIT 80",t.sub,t.sid),
-  sq(C.env,'SELECT title AS ev,body AS x,is_read AS u,created_at AS at FROM notifications WHERE workspace_sub=? AND recipient_id=? ORDER BY created_at DESC LIMIT 40',t.sub,t.sid),
+  sq(C.env,'SELECT title AS ev,body AS x,is_read AS u,created_at AS at FROM notifications WHERE workspace_sub=? AND recipient_id=? AND created_at>? ORDER BY created_at DESC LIMIT 400',t.sub,t.sid,new Date(Date.now()-366*864e5).toISOString()),
    sq(C.env,'SELECT k,at,who,e FROM portal_rx WHERE sub=? AND sid=? ORDER BY at DESC LIMIT 400',t.sub,t.sid),sq(C.env,"SELECT dv,seen,ty FROM portal_seen WHERE sub=? AND sid=? AND who='s'",t.sub,t.sid)]);
  const s=a.results&&a.results[0];if(!s)throw new Err(401,'expired');
  let d={};try{d=JSON.parse(s.d)}catch{}d=proj(d,t.who);
+ const own=x=>ownAlert(x,d.stu&&d.stu.name);
+ o.results=dropExpired(d,o.results||[]);
+ if(Array.isArray(d.board))d.board=d.board.map(m=>({...m,t:own(m.t)})).filter(m=>m.t!==null);
  if(t.who==='guardian'){ /* live layer: replies and notices written after the last publish are merged in, de-duplicated by time + text */
   const rows=(o.results||[]).slice().reverse().map(r=>{try{const m=r.meta?JSON.parse(r.meta):{};r.rq=m.rq;r.md=m.md}catch{}return r}),msgs=Array.isArray(d.msgs)?d.msgs:[],board=Array.isArray(d.board)?d.board:[];
   for(const r of rows){
    if(r.k==='b'){if(!board.some(m=>m&&+m.at===+r.at&&m.t===r.x))board.push({t:r.x,u:!!r.u,at:+r.at});if(!msgs.some(m=>m&&m.nt&&+m.at===+r.at&&m.x===r.x))msgs.push({f:'s',x:r.x,at:+r.at,nt:r.u?2:1})} /* a notice also lands in the chat, flagged nt:1 (notice) or nt:2 (urgent) so the app can label it "নোটিস" */
    else if(r.k==='g'){const f=msgs.find(m=>m&&m.f==='g'&&+m.at===+r.at);if(f){if(r.rq&&!f.rq)f.rq=r.rq;if(r.md)f.md=r.md}else msgs.push({f:'g',x:r.x,at:+r.at,...(r.rq?{rq:r.rq}:{}),...(r.md?{md:r.md}:{})})}
    else{const f=msgs.find(m=>m&&m.f==='s'&&+m.at===+r.at&&m.x===r.x);if(f){if(r.rq&&!f.rq)f.rq=r.rq;if(r.md)f.md=r.md}else msgs.push({f:'s',x:r.x,at:+r.at,...(r.rq?{rq:r.rq}:{}),...(r.md?{md:r.md}:{})})}}
-  const nt=((n&&n.results)||[]).map(r=>({ev:r.ev,x:r.x,u:!!r.u,at:Date.parse(r.at)||0})); /* in-house alerts (attendance, reports, receipts) */
+  const nt=((n&&n.results)||[]).map(r=>({ev:r.ev,x:r.x,u:!!r.u,at:Date.parse(r.at)||0})).map(r=>({...r,x:own(r.x)})).filter(r=>r.x!==null); /* in-house alerts (attendance, reports, receipts) */
   d.notifs=nt;for(const r of nt){if(!board.some(m=>m&&+m.at===r.at&&m.t===r.x))board.push({t:r.x,u:false,at:r.at,ev:r.ev})}
-  d.msgs=msgs.sort((p,q)=>(+p.at||0)-(+q.at||0)).slice(-60);d.board=board.sort((p,q)=>(+q.at||0)-(+p.at||0)).slice(0,40);gAttach(d,rxq.results||[],stq.results&&stq.results[0])}
+  d.msgs=msgs.sort((p,q)=>(+p.at||0)-(+q.at||0)).slice(-60);d.board=board.sort((p,q)=>(+q.at||0)-(+p.at||0)).slice(0,400);gAttach(d,rxq.results||[],stq.results&&stq.results[0])}
   else{const board=Array.isArray(d.board)?d.board:[];for(const r of (o.results||[]).slice().reverse()){if(r.k==='b'&&!board.some(m=>m&&+m.at===+r.at&&m.t===r.x))board.push({t:r.x,u:!!r.u,at:+r.at})}d.board=board.sort((p,q)=>(+q.at||0)-(+p.at||0)).slice(0,40)} /* students read the notice board too: their own admission confirmation and broadcasts */
  return J({d,now:Date.now(),sig})}
 /* ───────────── chat files, both directions: institution ⇄ guardian (photo, video, audio, document, voice note) ───────────── */
@@ -1589,8 +1612,9 @@ async function gNotice(C){ /* notice / urgent broadcast to every guardian: one r
  await tenantAuth(C,sub,['Admin']);if(hitMem('gnt:'+sub,120,3600000))throw new Err(429,'rate limited');
  const x=String(b.text||b.t||'').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'').trim().slice(0,300);if(!x)throw new Err(400,'empty');
  const now=Date.now(),ca=+b.at,at=Number.isFinite(ca)&&Math.abs(ca-now)<6e5?Math.floor(ca):now;
- await sq(env,'INSERT INTO portal_out(sub,sid,k,x,u,at) VALUES(?,?,?,?,?,?)',sub,'*','b',x,(b.urgent||b.u)?1:0,at).run();
- if(Math.random()<.05)await sq(env,"DELETE FROM portal_out WHERE sub=?1 AND sid='*' AND id<=(SELECT id FROM portal_out WHERE sub=?1 AND sid='*' ORDER BY id DESC LIMIT 1 OFFSET 40)",sub).run().catch(()=>{});
+ const days=Math.min(365,Math.max(0,Math.floor(+b.days)||0));
+ await sq(env,'INSERT INTO portal_out(sub,sid,k,x,u,at,meta) VALUES(?,?,?,?,?,?,?)',sub,'*','b',x,(b.urgent||b.u)?1:0,at,days?JSON.stringify({exp:at+days*864e5}):null).run();
+ if(Math.random()<.05)await sq(env,"DELETE FROM portal_out WHERE sub=?1 AND sid='*' AND id<=(SELECT id FROM portal_out WHERE sub=?1 AND sid='*' ORDER BY id DESC LIMIT 1 OFFSET 200)",sub).run().catch(()=>{});
  let pushed=0,devices=0,more=false;
  if(pushOn(env)){try{
   const cap=pcap(env),pl=await mkPl(env,C.u.origin,sub,{k:(b.urgent||b.u)?'urgent':'notice',x,at,sid:'*'}),rows=await pushRows(env,sub,'g',null,'',cap);
@@ -1604,7 +1628,7 @@ async function gNotice(C){ /* notice / urgent broadcast to every guardian: one r
  const gMeta=b=>{const q=b&&b.rq;if(!isO(q))return null;const x=str(q.x,200);return x?JSON.stringify({rq:{x,n:str(q.n,60)}}):null};
  const gSeenSt=(env,sub,sid,who,f,v)=>{if(!['dv','seen','ty'].includes(f))throw new Err(400,'invalid field');return sq(env,'INSERT INTO portal_seen(sub,sid,who,'+f+') VALUES(?1,?2,?3,?4) ON CONFLICT(sub,sid,who) DO UPDATE SET '+f+'=MAX('+f+',excluded.'+f+')',sub,sid,who,Math.floor(v))};
  async function gSig(env,sub,sid){const r=await env.DB.batch([
-  sq(env,"SELECT COALESCE(MAX(id),0) a FROM portal_out WHERE sub=?1 AND (sid=?2 OR sid='*')",sub,sid),
+  sq(env,"SELECT COALESCE(MAX(id),0)||':'||COALESCE(SUM(json_extract(meta,'$.exp')<=CAST(strftime('%s','now') AS INTEGER)*1000),0) a FROM portal_out WHERE sub=?1 AND (sid=?2 OR sid='*')",sub,sid),
   sq(env,'SELECT COUNT(*) a,COALESCE(SUM(unicode(e)),0) b FROM portal_rx WHERE sub=?1 AND sid=?2',sub,sid),
   sq(env,"SELECT COALESCE(MAX(ty),0) a,COALESCE(MAX(seen),0) b,COALESCE(MAX(dv),0) c FROM portal_seen WHERE sub=?1 AND sid=?2 AND who='s'",sub,sid),
   sq(env,"SELECT COALESCE(MAX(updated),'') a FROM portal WHERE sub=?1 AND sid=?2",sub,sid),
@@ -2634,6 +2658,64 @@ async function donRcptVerify(C){const{env,u,ip}=C;await migrate(env);
  return new Response(donRcptHtml(r,ok),{status:r?200:404,headers:hdr})}
 Object.assign(R,{'/api/donate/info':donInfo,'/api/donate/submit':donSubmit,'/api/donate/status':donStatus,'/api/donate/config':donConfig,'/api/donate/admin/list':donList,'/api/donate/admin/decide':donDecide,'/api/donate/admin/alerts':donAlerts,'/api/donate/admin/seen':donSeen,'/api/media/put':mediaPut,'/api/donate/push':donPush,'/api/donate/admin/smshook':donHook,'/api/media/del':mediaDel});
 const BODY_LIMIT={'/api/g/reply':86e5,'/api/g/send':86e5,'/api/g/profile':4e5,'/api/media/put':5e5,'/api/ws/save':30e6,'/api/ws/create':30e6,'/api/g/sync':25e6,'/api/backup':26e6,'/api/founder/restore':1e5};
+BODY_LIMIT['/api/fin/sync']=4e6;
+/* ───── Finance Vault: the server is the book of record for amounts. Append-only, HMAC hash-chained. Names and notes never arrive here. ───── */
+const FIN_T=new Set(['Income','Expense','Donation','Sadaqah','Loan','Repayment']),FIN_CUR=new Set(['BDT','USD','EUR','GBP','SAR','AED','INR','USDT','BTC']);
+const finScale=c=>c==='BTC'?1e8:100;
+async function finMac(env,r){return b64u(await crypto.subtle.sign('HMAC',await hkey(env,true),u8(JSON.stringify(['fin1',r.book,r.seq,r.k,r.kind,r.t,r.cur,r.amt,r.d,r.m,r.by_ph,r.at,r.prev]))))}
+async function finLoad(C,book){const rows=(await sq(C.env,'SELECT * FROM fin_tx WHERE book=? ORDER BY seq',book).all()).results||[];let prev='';
+ for(let i=0;i<rows.length;i++){const r=rows[i];if(r.seq!==i+1||r.prev!==prev||r.mac!==await finMac(C.env,r)){await alert(C.env,C.ip,'FINANCE LEDGER TAMPERED',book+' seq '+r.seq);throw new Err(423,'Finance ledger integrity check failed. The vault is locked.')}prev=r.mac}
+ return rows}
+function finFact(x){
+ if(!isO(x))throw new Err(400,'bad entry');
+ const k=String(x.k||''),t=String(x.t||''),cur=String(x.cur||'BDT'),d=String(x.d||''),m=String(x.m||'').slice(0,40),a=Number(x.a),amt=Math.round(a*finScale(cur));
+ if(!k||k.length>120||!FIN_T.has(t)||!FIN_CUR.has(cur)||!/^\d{4}-\d\d-\d\d$/.test(d))throw new Err(400,'Invalid entry: '+k.slice(0,40));
+ if(!Number.isFinite(a)||a<0||!Number.isSafeInteger(amt)||amt>1e15||Math.abs(a*finScale(cur)-amt)>0.01)throw new Err(400,'Invalid amount: '+k.slice(0,40));
+ if(Date.parse(d)>Date.now()+2*86400000)throw new Err(400,'Future date: '+k.slice(0,40));
+ return{k,t,cur,d,m,amt,void:!!x.void}}
+function finTotals(rows){const o={};for(const r of rows){const key=r.cur+'|'+r.t;o[key]=(o[key]||0)+r.amt}for(const key in o)o[key]=o[key]/finScale(key.split('|')[0]);return o}
+/* a "claim" says which due an entry pays (fee month, charge, salary month), how much, and the most that was still payable */
+function finClaims(v,f){if(v===undefined)return[];if(!Array.isArray(v)||v.length>60)throw new Err(400,'bad claim');let sum=0;const seen=new Set();
+ return v.map(x=>{const c=String(x?.[0]||''),p=Math.round(Number(x?.[1])*finScale(f.cur)),cap=Math.round(Number(x?.[2])*finScale(f.cur));
+  if(!c||c.length>160||seen.has(c)||!(p>0)||!Number.isSafeInteger(cap)||p>cap||(sum+=p)>f.amt)throw new Err(400,'bad claim: '+f.k);seen.add(c);return{c,p,cap}})}
+/* several devices may save at the same moment: the loser reloads the chain and tries again */
+async function finSync(C){for(let i=0;;i++){try{return await finSyncOnce(C)}catch(e){if(!e.extra?.retry||i>=7)throw e;await new Promise(r=>setTimeout(r,40+Math.random()*120*(i+1)))}}}
+async function finSyncOnce(C){
+ const s=await need(C,['Admin','Accountant']),env=C.env,list=C.b.entries,del=new Set(Array.isArray(C.b.del)?C.b.del.map(String):[]);
+ if(!Array.isArray(list)||list.length>20000)throw new Err(400,'bad ledger');
+ const book=s.sub+'@'+String(await getJson(env,s.sub,'created')||''),rows=await finLoad(C,book),posted=new Map(),voided=new Set(),add=[],seen=new Set();
+ const deleted=new Set();
+ for(const r of rows){if(r.kind==='post')posted.set(r.k,r);else{voided.add(r.k);if(r.kind==='del')deleted.add(r.k)}}
+ /* cancel (void): Admin or Accountant, the record stays. Delete: Admin only. */
+ if(del.size&&s.role!=='Admin')throw new Err(403,'Only the Admin can delete an entry');
+ const reverse=o=>{voided.add(o.k);add.push({...o,kind:'void',amt:-o.amt})};
+ for(const x of list){const f=finFact(x),o=posted.get(f.k);
+  if(seen.has(f.k))throw new Err(409,'Duplicate receipt number: '+f.k);seen.add(f.k);
+  if(!o){const sn=/^S-(\d+)/.exec(f.k);if(sn){const q=await sq(env,'SELECT n FROM fin_seq WHERE book=?',book).first();if(!q||+sn[1]>1000+q.n)throw new Err(409,'Receipt number was not issued by the server: '+f.k)}const n={k:f.k,kind:'post',t:f.t,cur:f.cur,amt:f.amt,d:f.d,m:f.m,cl:finClaims(x.cl,f)};add.push(n);posted.set(f.k,n);if(f.void)reverse(n);continue}
+  if(o.amt!==f.amt||o.t!==f.t||o.cur!==f.cur||o.d!==f.d||o.m!==f.m){await alert(env,C.ip,'Finance edit blocked',s.sub+' '+f.k+' by '+s.ph);throw new Err(409,'A recorded entry cannot be changed. Void it and add a new one: '+f.k)}
+  if(f.void&&!voided.has(f.k))reverse(o);
+  /* an out-of-date device may still show a voided entry as live: ignored, the server's void stands */}
+ for(const k of del){const o=posted.get(k);if(o&&!deleted.has(k)){add.push({...o,kind:'del',amt:voided.has(k)?0:-o.amt});voided.add(k);deleted.add(k)}}
+ const paid=new Map();
+ if(add.some(n=>n.kind==='post'&&n.cl?.length))for(const q of (await sq(env,'SELECT k,c,p FROM fin_claim WHERE book=?',book).all()).results||[])if(!voided.has(q.k))paid.set(q.c,(paid.get(q.c)||0)+q.p);
+ for(const n of add)if(n.kind==='post'&&!voided.has(n.k))for(const q of n.cl||[]){const sum=(paid.get(q.c)||0)+q.p;if(sum>q.cap)throw new Err(409,'Already collected or paid (perhaps on another device). Check the ledger: '+q.c);paid.set(q.c,sum)}
+ let seq=rows.length,prev=seq?rows[seq-1].mac:'';const at=iso(),groups=[];
+ for(const n of add){const r={book,seq:++seq,k:n.k,kind:n.kind,t:n.t,cur:n.cur,amt:n.amt,d:n.d,m:n.m,by_ph:String(s.ph||''),at,prev};r.mac=prev=await finMac(env,r);rows.push(r);
+  const stm=[];groups.push(stm);if(n.kind==='post')for(const q of n.cl||[])stm.push(sq(env,'INSERT INTO fin_claim(book,k,c,p) VALUES(?,?,?,?)',book,n.k,q.c,q.p));
+  stm.push(sq(env,'INSERT INTO fin_tx(book,seq,k,kind,t,cur,amt,d,m,by_ph,at,prev,mac) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',r.book,r.seq,r.k,r.kind,r.t,r.cur,r.amt,r.d,r.m,r.by_ph,r.at,r.prev,r.mac))}
+ try{let b=[];for(const g of groups){if(b.length+g.length>450){await env.DB.batch(b);b=[]}b.push(...g)}if(b.length)await env.DB.batch(b)}catch{throw new Err(409,'The ledger changed on another device. Please try again.',{retry:true})}
+ return J({ok:true,added:add.length,count:rows.length,head:prev,totals:finTotals(rows)})}
+const finBook=async(env,sub)=>sub+'@'+String(await getJson(env,sub,'created')||'');
+async function finRows(C){const s=await need(C,['Admin','Accountant']),rows=await finLoad(C,await finBook(C.env,s.sub));
+ return J({ok:true,rows:rows.map(r=>({k:r.k,kind:r.kind,t:r.t,cur:r.cur,a:r.amt/finScale(r.cur),d:r.d,m:r.m})),totals:finTotals(rows)})}
+async function finHistory(C){const s=await need(C,['Admin']),rows=await finLoad(C,await finBook(C.env,s.sub)),post=new Map(),items=[];
+ for(const r of rows){if(r.kind==='post'){post.set(r.k,r);continue}const p=post.get(r.k);items.push({k:r.k,kind:r.kind,t:p.t,cur:p.cur,a:p.amt/finScale(p.cur),d:p.d,m:p.m,enteredBy:p.by_ph,enteredAt:p.at,by:r.by_ph,at:r.at})}
+ return J({ok:true,items:items.reverse()})}
+async function finReceipt(C){const s=await need(C,['Admin','Accountant']),c=Number(C.b.count);
+ if(!Number.isInteger(c)||c<1||c>2000)throw new Err(400,'bad count');
+ const r=await sq(C.env,'INSERT INTO fin_seq(book,n) VALUES(?1,?2) ON CONFLICT(book) DO UPDATE SET n=n+?2 RETURNING n',await finBook(C.env,s.sub),c).first();
+ return J({ok:true,numbers:Array.from({length:c},(_,i)=>'S-'+(1000+r.n-c+1+i))})}
+Object.assign(R,{'/api/fin/sync':finSync,'/api/fin/rows':finRows,'/api/fin/receipt':finReceipt,'/api/fin/history':finHistory});
 const MUTATING=new Set(['/api/ws/save','/api/ws/create','/api/g/sync','/api/backup','/api/preferences']);
 /* a browser that navigates away, types fast or loses signal aborts its request; that is normal, not a server fault */
 const isGone=e=>{const m=String(e&&(e.message||e)||'');return !!e&&(e.name==='AbortError'||/client disconnected|can'?t read from request stream|request stream|network connection lost|aborted/i.test(m))};
