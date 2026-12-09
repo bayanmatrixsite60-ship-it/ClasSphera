@@ -19,7 +19,7 @@
    ROUTES     see R{} below. Subdomains <name>.<root> serve the app shell and open that institution's secure login. */
 
 const SITE='https://classphera.pages.dev',APEX='classphera.pages.dev',LASTMOD='2026-11-12';
-const APP_V='2.8.2',API_SCHEMA='2.8.0',DATA_SCHEMA=3,MIN_CLIENT_MAJOR=2;
+const APP_V='2.9.0',API_SCHEMA='2.9.0',DATA_SCHEMA=3,MIN_CLIENT_MAJOR=2;
 const TAG='One platform. Complete control. Zero compromise.',BRAND='ClasSphera by QVMPXT',BN_KW='স্কুল ম্যানেজমেন্ট সফটওয়্যার, কোচিং ম্যানেজম্যান্ট সফটওয়্যার, কলেজ ম্যানেজম্যান্ট সফটওয়্যার, নিরাপদ মাদ্রাসা ম্যানেজম্যান্ট সফটওয়্যার, মাদ্রাসা ফি ম্যানেজমেন্ট, অনলাইন স্কুল ম্যানেজমেন্ট সিস্টেম, মাদ্রাসার হিসাব রাখার সফটওয়্যার, স্কুলের বেতন ম্যানেজমেন্ট সিস্টেম, অনলাইন ফি কালেকশন সফটওয়্যার, ডিজিটাল ফি ও ডোনেশন রিকনসিলিয়েশন, মাদ্রাসা ম্যানেজম্যান্ট সফটওয়্যার, সুরক্ষিত স্কুল সফটওয়্যার, ক্লাউড স্কুল ম্যানেজমেন্ট বাংলাদেশ, মাদ্রাসা অটোমেশন সফটওয়্যার, নিরাপদ চ্যাট ও নোটিফিকেশন সিস্টেম',BN_DESC=' স্কুল, কলেজ, কোচিং ও মাদ্রাসার জন্য নিরাপদ ম্যানেজমেন্ট সফটওয়্যার: অনলাইন ফি কালেকশন, ডিজিটাল ফি ও ডোনেশন রিকনসিলিয়েশন, ক্লাউড স্কুল ম্যানেজমেন্ট বাংলাদেশ।';
 const FOUNDER_MAIL='marufchowdhury579@gmail.com',FOUNDER_PHONE='+8801347272307',FOUNDER='M MARUF CHOWDHURY';
 const ROOTS=[APEX,'classphera.com','classsphera.com'];
@@ -197,6 +197,22 @@ const SCHEMA=[
 ,['4.6',['CREATE TABLE IF NOT EXISTS fin_claim(book TEXT NOT NULL,k TEXT NOT NULL,c TEXT NOT NULL,p INTEGER NOT NULL,PRIMARY KEY(book,k,c))',
  "CREATE TRIGGER IF NOT EXISTS fin_claim_nu BEFORE UPDATE ON fin_claim BEGIN SELECT RAISE(ABORT,'append only'); END",
  "CREATE TRIGGER IF NOT EXISTS fin_claim_nd BEFORE DELETE ON fin_claim BEGIN SELECT RAISE(ABORT,'append only'); END"]]
+,['4.7',['CREATE TABLE IF NOT EXISTS stu_uid(sub TEXT NOT NULL,sid TEXT NOT NULL,uid TEXT NOT NULL,PRIMARY KEY(sub,sid),UNIQUE(sub,uid))',
+ 'CREATE TABLE IF NOT EXISTS stu_ctr(sub TEXT NOT NULL,yy TEXT NOT NULL,n INTEGER NOT NULL,PRIMARY KEY(sub,yy))',
+ "CREATE TRIGGER IF NOT EXISTS stu_uid_nu BEFORE UPDATE ON stu_uid BEGIN SELECT RAISE(ABORT,'student ID is permanent'); END",
+ "CREATE TRIGGER IF NOT EXISTS stu_uid_nd BEFORE DELETE ON stu_uid BEGIN SELECT RAISE(ABORT,'student ID is permanent'); END"]]
+,['4.8',['CREATE TABLE IF NOT EXISTS fin_due_log(id INTEGER PRIMARY KEY AUTOINCREMENT,sub TEXT NOT NULL,sid TEXT NOT NULL,at TEXT NOT NULL,by_ph TEXT NOT NULL,role TEXT NOT NULL,b TEXT NOT NULL,a TEXT NOT NULL)',
+ 'CREATE INDEX IF NOT EXISTS idx_fin_due_log ON fin_due_log(sub,id)',
+ "CREATE TRIGGER IF NOT EXISTS fin_due_nu BEFORE UPDATE ON fin_due_log BEGIN SELECT RAISE(ABORT,'append only'); END",
+ "CREATE TRIGGER IF NOT EXISTS fin_due_nd BEFORE DELETE ON fin_due_log BEGIN SELECT RAISE(ABORT,'append only'); END"]]
+,['4.9',["CREATE TABLE IF NOT EXISTS due_tx(book TEXT NOT NULL,sid TEXT NOT NULL,n INTEGER NOT NULL,kind TEXT NOT NULL,ref TEXT NOT NULL DEFAULT '',body TEXT NOT NULL,by_ph TEXT NOT NULL,role TEXT NOT NULL,at TEXT NOT NULL,prev TEXT NOT NULL,mac TEXT NOT NULL,PRIMARY KEY(book,sid,n))",
+ 'CREATE INDEX IF NOT EXISTS idx_due_tx_ref ON due_tx(book,ref)',
+ "CREATE TRIGGER IF NOT EXISTS due_tx_nu BEFORE UPDATE ON due_tx BEGIN SELECT RAISE(ABORT,'append only'); END",
+ "CREATE TRIGGER IF NOT EXISTS due_tx_nd BEFORE DELETE ON due_tx BEGIN SELECT RAISE(ABORT,'append only'); END",
+ 'CREATE TABLE IF NOT EXISTS due_cur(book TEXT NOT NULL,sid TEXT NOT NULL,v TEXT NOT NULL,PRIMARY KEY(book,sid))',
+ 'ALTER TABLE fin_claim ADD COLUMN cap INTEGER',
+ 'CREATE INDEX IF NOT EXISTS idx_fin_claim_c ON fin_claim(book,c)',
+ 'CREATE TABLE IF NOT EXISTS fin_idem(book TEXT NOT NULL,idem TEXT NOT NULL,fp TEXT NOT NULL,res TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(book,idem))']] /* the fee book (signed chain per student), its current figures, the smallest payable amount each receipt allowed, and repeat-safe collection */
 ];
 let MIGRATED=null;
 function migrate(env){
@@ -545,6 +561,8 @@ async function r2Part(env,sub,k,key){
   if(!r||+r.big!==2)throw new Err(409,'Workspace is busy, try again');
   if(r.data===key&&i>=1)break;key=r.data}
  throw new Err(503,'Data storage is reconnecting. Please try again in a moment.')}
+/* the access settings (xc) are read by almost every request of a non-Admin; a 3-second copy per server instance saves 2-3 database round trips per request and is dropped the moment xc is written */
+const xcGet=(env,sub)=>memo('xc:'+sub,3000,()=>getJson(env,sub,'xc'));
 async function getJson(env,sub,k){const m=await readParts(env,sub,[k]),x=m.get(k);if(!x||x.deleted||!x.raw)return null;try{return JSON.parse(x.raw)}catch{return null}}
 const UPSERT='INSERT INTO ws_parts(sub,k,rev,big,deleted,size,data,updated) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(sub,k) DO UPDATE SET rev=excluded.rev,big=excluded.big,deleted=excluded.deleted,size=excluded.size,data=excluded.data,updated=excluded.updated';
 /* parts: {key: json string}; del: [keys]; revs: {key: expected revision}. All-or-nothing. */
@@ -569,6 +587,7 @@ async function commitParts(env,sub,o){
   if(made.length&&env.R2)for(const x of made)try{await env.R2.delete(x)}catch{} /* nothing was committed: remove the unused new objects */
   if(/CHECK constraint failed/i.test(String(e&&e.message)))return{conflict:keys};throw e}
  if(drop.length&&env.R2)for(const x of drop)try{await env.R2.delete(x)}catch{}
+ if(nr.xc!==undefined)memoDel('xc:'+sub);
  return{ok:true,revs:nr}}
 async function mutatePart(env,sub,k,fn){
  for(let i=0;i<4;i++){const m=await readParts(env,sub,[k]),x=m.get(k);let v;if(x&&!x.deleted&&x.raw){try{v=JSON.parse(x.raw)}catch{}}
@@ -716,8 +735,8 @@ function partRead(role,k,acl,ph,fin){
  return !(owners.length&&owners.every(x=>o[x]===false))}
 const xmKeyOk=(role,k,acl,ph)=>{if(role==='Admin')return true;const tabs=XM_TABS[k];if(!tabs)return !aclStrict(acl,role,ph)&&role!=='Guardian';return tabs.some(x=>tabOn(role,x,acl,ph))};
 function xmView(raw,s,acl,la){try{const o=JSON.parse(raw);if(!isO(o))return'{}';for(const k of Object.keys(o)){if(!xmKeyOk(s.role,k,acl,s.ph)||(!la&&FIN_XM.includes(k)))delete o[k]}return JSON.stringify(o)}catch{return'{}'}}
-function xcView(raw,s){try{const o=JSON.parse(raw);if(!isO(o))return'{}';if(isO(o.acl)){const a={};for(const k of Object.keys(o.acl)){if(k==='u:'+s.ph||k===s.role)a[k]=o.acl[k]}o.acl=a}return JSON.stringify(o)}catch{return'{}'}} /* nobody sees anybody else's switches */
-async function aclOfSess(env,s){if(s.role==='Admin')return null;const xc=await getJson(env,s.sub,'xc');return isO(xc)&&isO(xc.acl)?xc.acl:null}
+function xcView(raw,s){try{const o=JSON.parse(raw);if(!isO(o))return'{}';if(isO(o.acl)){const a={};for(const k of Object.keys(o.acl)){if(k==='u:'+s.ph||k==='m:'+s.ph||k===s.role)a[k]=o.acl[k]}o.acl=a}return JSON.stringify(o)}catch{return'{}'}} /* nobody sees anybody else's switches */
+async function aclOfSess(env,s){if(s.role==='Admin')return null;const xc=await xcGet(env,s.sub);return isO(xc)&&isO(xc.acl)?xc.acl:null}
 async function tabNeed(C,s,tab){if(s.role==='Admin')return;const acl=await aclOfSess(C.env,s);if(!tabOn(s.role,tab,acl,s.ph))throw new Err(403,'This feature is switched off for you',{code:'acl_off'})}
 /* when the Admin changes someone's switches, that person's open sessions end at once and they sign in again with the new access */
 /* v2.8.3 team size by plan: Free = 1 Admin + 1 Teacher + 1 Accountant (3 people); any paid plan = 1 Admin + 2 Teachers + up to 5 Accountants (8 people).
@@ -729,10 +748,26 @@ async function userCaps(env,sub,us){
  for(const r of Object.keys(cap)){const n=cn(us,r);if(n>cap[r]&&n>cn(old,r))throw new Err(403,r==='Guardian'?'Guardian is not a team role.':'Team limit reached for '+r+' ('+cap[r]+' on '+(paid?'a paid':'the Free')+' plan).',{code:'team_limit',role:r,limit:cap[r]})}}
 async function aclRevoke(C,sub,newXc){
  const env=C.env,old=await getJson(env,sub,'xc'),oa=isO(old)&&isO(old.acl)?old.acl:{},na=isO(newXc)&&isO(newXc.acl)?newXc.acl:{},ph=new Set(),roles=[];
- for(const k of new Set([...Object.keys(oa),...Object.keys(na)])){if(canon(oa[k])===canon(na[k]))continue;if(k.startsWith('u:'))ph.add(k.slice(2));else if(ROLES.includes(k))roles.push(k)}
+ for(const k of new Set([...Object.keys(oa),...Object.keys(na)])){if(canon(oa[k])===canon(na[k]))continue;if(k.startsWith('u:')||k.startsWith('m:'))ph.add(k.slice(2));else if(ROLES.includes(k))roles.push(k)}
  if(roles.length){const rows=(await sq(env,'SELECT phone FROM ws_index WHERE sub=?1 AND role IN (SELECT value FROM json_each(?2))',sub,JSON.stringify(roles)).all()).results||[];for(const r of rows)ph.add(r.phone)}
+ for(const k of new Set([...Object.keys(oa),...Object.keys(na)])){if(!k.startsWith('m:')||canon(oa[k])===canon(na[k]))continue;const on=isO(na[k])&&na[k].fedit===true;await dbAudit(env,'Money-edit permission '+(on?'GRANTED':'removed'),sub+' '+k.slice(2),C.ip)}
  const t=String(nowS());for(const p of ph){if(!PHONERX.test(p))continue;await env.KV.put('sxu:'+sub+':'+p,t,{expirationTtl:90000});memoDel('rv:'+sub+':'+p)}}
-async function finOk(env,s){if(s.role==='Admin')return true;if(s.role!=='Accountant')return false;const xc=await getJson(env,s.sub,'xc'),acl=isO(xc)?xc.acl:null,o=aclOf(acl,s.role,s.ph);return aclStrict(acl,s.role,s.ph)?o.finance===true:o.finance!==false}
+async function finOk(env,s){if(s.role==='Admin')return true;if(s.role!=='Accountant')return false;const xc=await xcGet(env,s.sub),acl=isO(xc)?xc.acl:null,o=aclOf(acl,s.role,s.ph);return aclStrict(acl,s.role,s.ph)?o.finance===true:o.finance!==false}
+/* ===== v2.9 · MONEY-EDIT permission, enforced here on the server =====
+   Everybody with finance access may SEE and COLLECT. Changing money (a student's fee or due, a discount or waiver, cancelling or deleting an entry, a staff salary, payroll)
+   is allowed only to the Admin, or to a person the Admin switched on in Settings > Access ("Can edit money"). It is stored per person as acl['m:'+phone]={fedit:true};
+   no role is ever allowed by default and a Guardian never is. It lives in its own key so that switching it on does not turn the person's other sections into a strict list. */
+async function moneyEdit(env,s){if(!s)return false;if(s.role==='Admin')return true;if(s.role==='Guardian'||!s.ph)return false;const xc=await xcGet(env,s.sub),acl=isO(xc)?xc.acl:null;return isO(acl)&&isO(acl['m:'+s.ph])&&acl['m:'+s.ph].fedit===true}
+const MONEY_MSG='Only the Admin, or a person the Admin allows (Settings > Access > Can edit money), can change fees, salary or money records. You can view and collect.';
+/* transport / hostel bills (pt_trnfee, pt_rent): without money-edit a person may only COLLECT, i.e. turn an existing Due row into Paid. Nothing else in the row, no new row, no removal, no undo.
+   Payroll and transport expenses are fully closed; a route's or room's monthly fee is the one field of that row that stays with the Admin. */
+const BILL_KEYS=['pt_trnfee','pt_rent'],LOCK_KEYS=['pt_pay','pt_trncost'],FEE_FIELD={pt_route:'fee',pt_room:'fee'};
+const sameRow=(a,b)=>{for(const k of new Set([...Object.keys(a),...Object.keys(b)]))if(JSON.stringify(a[k])!==JSON.stringify(b[k]))return false;return true};
+function billGuard(nw,old){const nm=new Map((Array.isArray(nw)?nw:[]).filter(x=>isO(x)&&x.id!==undefined).map(x=>[x.id,x]));
+ return(Array.isArray(old)?old:[]).map(r=>{if(!isO(r))return r;const n=nm.get(r.id);return n&&n.s===1&&r.s!==1&&sameRow({...n,s:r.s},r)?{...r,s:1}:r})}
+function feeGuard(nw,old,f){const om=new Map((Array.isArray(old)?old:[]).filter(isO).map(x=>[x.id,x]));return nw.map(x=>{if(!isO(x))return x;const o=om.get(x.id),y={...x};if(o&&o[f]!==undefined)y[f]=o[f];else delete y[f];return y})}
+/* a staff list saved by someone without money-edit keeps every stored salary; a new member is added without a salary */
+function keepSal(nw,old){const om=new Map((Array.isArray(old)?old:[]).filter(isO).map(x=>[x.id,x]));return nw.map(x=>{if(!isO(x))return x;const o=om.get(x.id),y={...x};if(o&&o.sal!==undefined)y.sal=o.sal;else delete y.sal;return y})}
 const stripXm=raw=>{try{const o=JSON.parse(raw);if(!isO(o))return'{}';for(const f of FIN_XM)delete o[f];return JSON.stringify(o)}catch{return'{}'}};
 async function confirmedPlan(env,sub){
  const q=await qvEnt(env,sub);if(q&&q.plan)return q.plan; /* the control room is final */
@@ -968,13 +1003,15 @@ async function wsLoad(C){
  const{b,env}=C,s=await need(C);await ensureData(C,s.sub);await qvSyncPlan(env,s.sub);
  if(s.role==='Admin'&&!hitMem('prl:'+s.sub,1,3600000))bg(C,planRemind(env,s.sub));
  const cr=isO(b.revs)?b.revs:null,la=await finOk(env,s),acl=await aclOfSess(env,s),hide=k=>hiddenFor(s.role,k)||(!la&&FIN_PARTS.includes(k))||!partRead(s.role,k,acl,s.ph,la);
- const pack=(rows,gone)=>{const f=[],rv={};for(const[k,x]of rows){if(x.deleted||!x.raw||hide(k))continue;f.push(JSON.stringify(k)+':'+(k==='users'&&s.role!=='Admin'?redactUsers(x.raw,s.ph,!la):k==='xm'&&s.role!=='Admin'?xmView(x.raw,s,acl,la):k==='xc'&&s.role!=='Admin'?xcView(x.raw,s):k==='th'?thView(x.raw,s.ph):k==='staff'&&s.role!=='Admin'&&aclOf(acl,s.role,s.ph).staff!==true?staffView(x.raw):x.raw));rv[k]=x.rev}return{f,rv,gone}};
- if(!cr){const rows=await readParts(env,s.sub,null);if(!rows.size)throw new Err(404,'workspace not found');const p=pack(rows,[]);return JR('{"ws":{'+p.f.join(',')+'},"revs":'+JSON.stringify(p.rv)+'}')}
+ const pack=(rows,gone,ov)=>{const f=[],rv={};for(const[k,x]of rows){if(x.deleted||!x.raw||hide(k))continue;f.push(JSON.stringify(k)+':'+(k==='users'&&s.role!=='Admin'?redactUsers(x.raw,s.ph,!la):k==='xm'&&s.role!=='Admin'?xmView(x.raw,s,acl,la):k==='xc'&&s.role!=='Admin'?xcView(x.raw,s):k==='th'?thView(x.raw,s.ph):k==='staff'&&s.role!=='Admin'&&aclOf(acl,s.role,s.ph).staff!==true?staffView(x.raw):k==='students'&&ov?dueOverlayRaw(x.raw,ov):x.raw));rv[k]=x.rev}return{f,rv,gone}};
+ const ovFor=async has=>has&&!hide('students')?await dueOverlayMap(env,s.sub):null; /* the student list always carries the fee book's figures */
+ if((s.role==='Admin'||s.role==='Accountant')&&!hitMem('dsd:'+s.sub,1,60000))bg(C,dueSeedBulk(env,C.ip,s.sub,1500));
+ if(!cr){const rows=await readParts(env,s.sub,null);if(!rows.size)throw new Err(404,'workspace not found');const p=pack(rows,[],await ovFor(rows.has('students')));return JR('{"ws":{'+p.f.join(',')+'},"revs":'+JSON.stringify(p.rv)+'}')}
  const wt=Math.min(20000,Math.max(0,+b.wait||0)),w0=Date.now();let live=[],gone=[];
  for(;;){const meta=(await sq(env,'SELECT k,rev,deleted FROM ws_parts WHERE sub=?',s.sub).all()).results||[];live=[];gone=[];for(const r of meta){if(hide(r.k))continue;const c=cr[r.k];if(r.deleted){if(c!==undefined&&+c!==r.rev)gone.push(r.k)}else if(+c!==r.rev)live.push(r.k)}
   if(live.length||gone.length||!wt||Date.now()-w0>=wt)break;await sleep(2000)}
  if(!live.length&&!gone.length)return JR('{"parts":{},"revs":{},"gone":[]}');
- const p=pack(live.length?await readParts(env,s.sub,live):new Map(),gone);
+ const p=pack(live.length?await readParts(env,s.sub,live):new Map(),gone,await ovFor(live.includes('students')));
  return JR('{"parts":{'+p.f.join(',')+'},"revs":'+JSON.stringify(p.rv)+',"gone":'+JSON.stringify(gone)+'}')}
 /* ───────────── paid modules, locked on the server too (the browser lock alone can be skipped) ─────────────
    Same tiers as PTIER in index.html. Without the plan, saved records of a paid module can be read, kept and removed, but nothing
@@ -1020,19 +1057,27 @@ async function planLock(env,sub,P){
 async function wsSave(C){
  const{b,env,ip}=C,s=await need(C);
  if(C.clientMajor&&C.clientMajor<MIN_CLIENT_MAJOR)throw new Err(426,'Please refresh the app to continue.',{code:'client_outdated'});
+ if(hitMem('wsv:'+s.sub+':'+s.ph,90,60000)||hitMem('wsv:'+s.sub,900,60000))throw new Err(429,'Too many saves at once. Please wait a moment.',{code:'busy'}); /* one runaway device can never slow down the other institutions */
  if(b.parts!==undefined&&!isO(b.parts))throw new Err(400,'parts must be an object');
  const parts=isO(b.parts)?b.parts:{},del=Array.isArray(b.del)?b.del.map(String):[],revs=isO(b.revs)?b.revs:{};
  const all=[...Object.keys(parts),...del];if(!all.length)return J({ok:true,revs:{}});
  if(all.length>120||del.length>60)throw new Err(400,'too many sections');
  for(const k of all)if(!KEYRX.test(k)||k==='__proto__')throw new Err(400,'invalid section name');
- const P={},D=[],denied=[];
- const xcNow=s.role==='Admin'?null:await getJson(env,s.sub,'xc'),acl=isO(xcNow)?xcNow.acl:null;
+ const P={},D=[],denied=[],mlk=[];
+ const xcNow=s.role==='Admin'?null:await xcGet(env,s.sub),acl=isO(xcNow)?xcNow.acl:null;
  const la=await finOk(env,s);
  for(const k of Object.keys(parts)){if(aclWrite(s.role,k,acl,s.ph)&&partRead(s.role,k,acl,s.ph,la)&&(la||!FIN_PARTS.includes(k)))P[k]=parts[k];else denied.push(k)}
  for(const k of del){if(aclWrite(s.role,k,acl,s.ph)&&partRead(s.role,k,acl,s.ph,la)&&(la||!FIN_PARTS.includes(k))&&!NO_DELETE.has(k)&&!(k in parts))D.push(k);else denied.push(k)}
  /* a person without finance access never saw xm.rcpt / xm.rcn, so their save must not wipe them: the stored copies are put back */
  if(!la&&isO(P.xm)){const old=await getJson(env,s.sub,'xm'),o={...P.xm};for(const f of FIN_XM){if(isO(old)&&old[f]!==undefined)o[f]=old[f];else delete o[f]}P.xm=o}
  if(s.role!=='Admin'&&isO(P.xm)){const old=await getJson(env,s.sub,'xm'),o={...P.xm};for(const f of new Set([...Object.keys(o),...Object.keys(isO(old)?old:{})])){if(!xmKeyOk(s.role,f,acl,s.ph)){if(isO(old)&&old[f]!==undefined)o[f]=old[f];else delete o[f]}}P.xm=o} /* sub-sections this person cannot see are never changed by their save */
+ if(s.role!=='Admin'&&(P.staff!==undefined||isO(P.xm))&&!(await moneyEdit(env,s))){
+  if(Array.isArray(P.staff)){const n2=keepSal(P.staff,await getJson(env,s.sub,'staff'));if(JSON.stringify(n2)!==JSON.stringify(P.staff)){P.staff=n2;mlk.push('staff.money')}}
+  if(isO(P.xm)){const old=await getJson(env,s.sub,'xm'),od=isO(old)?old:{},x={...P.xm};let ch=false;
+   for(const k of LOCK_KEYS){if(JSON.stringify(x[k]===undefined?null:x[k])!==JSON.stringify(od[k]===undefined?null:od[k])){if(od[k]===undefined)delete x[k];else x[k]=od[k];ch=true}}
+   for(const k of BILL_KEYS){if(x[k]===undefined&&od[k]===undefined)continue;const r=x[k]===undefined?od[k]:billGuard(x[k],od[k]);if(JSON.stringify(r)!==JSON.stringify(x[k])){x[k]=r;ch=true}}
+   for(const[k,f]of Object.entries(FEE_FIELD)){if(Array.isArray(x[k])){const r=feeGuard(x[k],od[k],f);if(JSON.stringify(r)!==JSON.stringify(x[k])){x[k]=r;ch=true}}}
+   if(ch){P.xm=x;mlk.push('xm.money')}}}
  if(s.role==='Admin'&&isO(P.xc))await aclRevoke(C,s.sub,P.xc);
  if(!Object.keys(P).length&&!D.length)return J({ok:true,revs:{},denied});
  if(P.users!==undefined){const e=checkUsers(P.users);if(e)throw new Err(400,e);await userCaps(env,s.sub,P.users)}
@@ -1041,8 +1086,9 @@ async function wsSave(C){
  if(P.plan!==undefined){const cp=await confirmedPlan(env,s.sub);P.plan=cp||(isO(P.plan)?{name:str(P.plan.name,60),gateway:str(P.plan.gateway,30),status:'pending'}:null)}
  if(P.students!==undefined&&Array.isArray(P.students)&&(P.students.length>100||qvOn(env))){const cp=await confirmedPlan(env,s.sub),lim=cp&&cp.sl>0?cp.sl:planStuLimit(cp&&cp.name); /* adding students past the plan limit is refused; existing data may still be saved, edited or reduced */
   if(P.students.length>lim){const old=await getJson(env,s.sub,'students');if(P.students.length>(Array.isArray(old)?old.length:0))throw new Err(403,'Plan limit reached ('+lim+' students). Upgrade your plan to add more students.',{code:'plan_limit',limit:lim})}}
+ if(P.students!==undefined&&Array.isArray(P.students)){const m=await partMeta(env,s.sub,['students']);if((m.get('students')?m.get('students').rev:0)===(+revs.students||0))mlk.push(...(await dueSync(C,s,P.students)||[]))} /* fees and dues are written by the server's fee book; a save that is going to clash is left to the revision check */
  let kept=false;if(isO(P.xm)&&await qvLocked(env,s.sub,'reports')){const old=await getJson(env,s.sub,'xm'),was=isO(old)?old.rep:undefined;if(JSON.stringify(P.xm.rep||[])!==JSON.stringify(was||[])){P.xm={...P.xm};if(was===undefined)delete P.xm.rep;else P.xm.rep=was;kept=true}}
- const locked=await planLock(env,s.sub,P);
+ const locked=await planLock(env,s.sub,P);for(const x of mlk)locked.push(x);
  const S2={};for(const[k,v]of Object.entries(P)){if(v===undefined)continue;const t=JSON.stringify(v===undefined?null:v);if(t.length>PART_MAX)throw new Err(413,`Section ${k} is too large`);S2[k]=t}
  {const ks=Object.keys(S2),inc=ks.reduce((n,k)=>n+S2[k].length,0),q=await sq(env,'SELECT COALESCE(SUM(size),0) AS t,COALESCE(SUM(CASE WHEN k IN (SELECT value FROM json_each(?2)) THEN 0 ELSE size END),0) AS o FROM ws_parts WHERE sub=?1 AND deleted=0',s.sub,JSON.stringify(ks)).first();
   if(q&&inc+(+q.o||0)>WS_TOTAL_MAX&&inc+(+q.o||0)>(+q.t||0))throw new Err(413,'This workspace has reached its storage limit. Remove old data or contact QVMPXT.',{code:'storage_limit'})} /* growth past the cap is refused; saving, editing or shrinking data always works */
@@ -1514,6 +1560,11 @@ async function gSync(C){
  for(const s of list.slice(0,20000)){const id=String(s&&s.id||'').toUpperCase();if(!/^[A-Z0-9-]{1,24}$/.test(id)||!isO(s.d))continue;if(JSON.stringify(s.d).length>60000)continue;
   rows.push({id,ph:String(s.ph||'').replace(/\D/g,'').slice(-10),gh:hx(s.gh,64)?s.gh:'',gs:hx(s.gs,16)?s.gs:'',sh:hx(s.sh,64)?s.sh:'',ss:hx(s.ss,16)?s.ss:'',gk:hx(s.gk,64)?s.gk:'',sk:hx(s.sk,64)?s.sk:'',d:s.d})}
  if(list.length&&!rows.length)throw new Err(400,'no valid students');
+ /* the guardian portal shows what the server's fee book says: the fee list, this month's payment and every unpaid month or due. The app's own copy is not used for them. */
+ if(rows.length){await dueSeedBulk(env,C.ip,sub,2000);const book=await finBook(env,sub),stm=await dueStatements(env,book,rows.map(r=>r.id)),now=dueYM();
+  for(const r of rows){const x=stm.get(r.id);if(!x)continue;const f=isO(r.d.fees)?r.d.fees:(r.d.fees={}),cu=/^[A-Z]{3}$/.test(String(f.cur||''))?f.cur:'BDT';
+   f.items=x.items;f.paid=x.paidNow;
+   f.dl=[...x.months.filter(m=>m.m<now&&m.due>0).map(m=>({id:'FI@'+m.m,m:m.m,a:m.due})),...x.charges.filter(c=>c.bal>0&&c.cur===cu).map(c=>({id:'DU-'+c.id,n:c.n,a:c.bal,d:c.d,ch:c.id})),...(Array.isArray(f.dl)?f.dl.filter(y=>isO(y)&&/^OB-/.test(String(y.id))):[])]}}
  const pins=new Map(),conf=[];let nopin=0; /* Secret PIN lookup keys: one PIN belongs to exactly one student, in this institution and in every other one */
  for(const r of rows){const ks=[...new Set([r.gk,r.sk].filter(Boolean))];if(!ks.length){nopin++;continue}for(const k of ks){const o=pins.get(k);if(o&&o!==r.id){conf.push(r.id);continue}pins.set(k,r.id)}}
  const gen=Date.now(),at=iso(),st=[];let cur=[],sz=0;
@@ -1534,7 +1585,7 @@ async function gLogin(C){ /* the Secret PIN is unique to one student across ever
  const pr=/^[0-9A-Z]{20}$/.test(cn)?await sq(env,'SELECT sub,sid FROM portal_pin WHERE pk=?',await sha('pk:'+cn)).first():null;
  const s=pr?await sq(env,'SELECT * FROM portal WHERE sub=? AND sid=?',pr.sub,pr.sid).first():null;
  const salt=s?(who==='student'?s.ss:s.gs):'0'.repeat(16),want=s?(who==='student'?s.sh:s.gh):'0'.repeat(64);
- const okPin=!!s&&FPRX.test(want)&&eq(await sha(pin+':'+salt),want),okWho=!!s&&(who==='student'?s.sid===sid:(s.ph.length>=7&&s.ph===ph));
+ const okPin=!!s&&FPRX.test(want)&&eq(await sha(pin+':'+salt),want),okWho=!!s&&(who==='student'?(s.sid===sid||s.sid===await sidIn(env,s.sub,b.sid)):(s.ph.length>=7&&s.ph===ph));
  if(!(okPin&&okWho)){await fail(env,ip,'portal login '+who);throw new Err(401,who==='student'?'Details did not match. Check the admission ID and Secret PIN.':'Details did not match. Check the registered mobile number and Secret PIN.')}
  await qvGuard(C,s.sub,'parent_portal');const token=rnd(24);await env.KV.put('gt:'+token,JSON.stringify({sub:s.sub,sid:s.sid,who}),{expirationTtl:43200});
  let d={};try{d=JSON.parse(s.d)}catch{}return J({token,who,sub:s.sub,d:proj(d,who)})}
@@ -1847,14 +1898,14 @@ async function gInbox(C){
   const st=await gStState(env,sub);
   return J({msgs:r.map(m=>{let q,md;try{const j=m.meta?JSON.parse(m.meta):{};q=j.rq;md=j.md}catch{}return{id:m.id,sid:m.sid,x:m.x,at:m.at,...(q?{rq:q}:{}),...(md?{md}:{})}}),st,sig})}
 async function gOtp(C){
- const{b,env,ip}=C,sub=wsn(b.sub),sid=str(b.sid,24).toUpperCase();if(!SUBRX.test(sub)||!sid)throw new Err(404,'not found');
+ const{b,env,ip}=C,sub=wsn(b.sub),sid=await sidIn(env,sub,b.sid);if(!SUBRX.test(sub)||!sid)throw new Err(404,'not found');
  if(hitMem('go:'+ip,6,3600000)||await hit(env,'go:'+sub+':'+sid,3,3600))throw new Err(429,'rate limited');
  if(!(await sq(env,'SELECT 1 AS x FROM portal WHERE sub=? AND sid=?',sub,sid).first()))throw new Err(404,'not found');
  const sts=await getJson(env,sub,'students'),st=Array.isArray(sts)?sts.find(x=>x&&String(x.id).toUpperCase()===sid):null,ph=nph(st&&st.gphone);
  if(!/^\+\d{7,15}$/.test(ph))throw new Err(422,'Guardian phone must include the country code');
  throw new Err(410,'Codes are no longer sent by SMS. Sign in with the Student admission ID and your PIN, or ask the institution to reset it.')}
 async function gQuick(C){
- const{b,env,ip}=C,sub=wsn(b.sub),sid=str(b.sid,24).toUpperCase(),pin=String(b.pin||'').slice(0,40);
+ const{b,env,ip}=C,sub=wsn(b.sub),sid=await sidIn(env,sub,b.sid),pin=String(b.pin||'').slice(0,40);
  if(!SUBRX.test(sub)||!sid||pin.length<4)throw new Err(400,'invalid request');
  if(hitMem('gq:'+ip,30,3600000))throw new Err(429,'rate limited');
  const fk='gqf:'+sub+':'+sid,fails=+(await env.KV.get(fk))||0;if(fails>=5)throw new Err(429,'Too many wrong attempts. Wait 15 minutes.');
@@ -2659,6 +2710,218 @@ async function donRcptVerify(C){const{env,u,ip}=C;await migrate(env);
 Object.assign(R,{'/api/donate/info':donInfo,'/api/donate/submit':donSubmit,'/api/donate/status':donStatus,'/api/donate/config':donConfig,'/api/donate/admin/list':donList,'/api/donate/admin/decide':donDecide,'/api/donate/admin/alerts':donAlerts,'/api/donate/admin/seen':donSeen,'/api/media/put':mediaPut,'/api/donate/push':donPush,'/api/donate/admin/smshook':donHook,'/api/media/del':mediaDel});
 const BODY_LIMIT={'/api/g/reply':86e5,'/api/g/send':86e5,'/api/g/profile':4e5,'/api/media/put':5e5,'/api/ws/save':30e6,'/api/ws/create':30e6,'/api/g/sync':25e6,'/api/backup':26e6,'/api/founder/restore':1e5};
 BODY_LIMIT['/api/fin/sync']=4e6;
+/* ───── Student ID: YY + 2 check digits + serial (min 2 digits). Made only here, never edited, never reused. ───── */
+const digitsEn=s=>String(s??'').replace(/[\u09e6-\u09ef]/g,c=>c.charCodeAt(0)-0x09e6).replace(/[\u0660-\u0669]/g,c=>c.charCodeAt(0)-0x0660).replace(/[\u06f0-\u06f9]/g,c=>c.charCodeAt(0)-0x06f0);
+/* three spoken parts, none with a leading zero: YY (twenty-six), check 10-98 (mod 89, catches any single wrong digit and any swapped pair), serial (1, 2 ... 1234) */
+const uidChk=(yy,n)=>String(10+Number(BigInt(yy+String(n).padStart(6,'0')+'00')%89n));
+const uidMake=(yy,n)=>yy+uidChk(yy,n)+String(n);
+/* a student ID typed in any digit script, with no spaces, finds the internal record; anything else is treated as before */
+async function sidIn(env,sub,raw){const t=digitsEn(String(raw??'').slice(0,40));
+ if(/^\d{5,12}$/.test(t)&&sub){const r=await sq(env,'SELECT sid FROM stu_uid WHERE sub=? AND uid=?',sub,t).first();if(r)return String(r.sid).toUpperCase()}
+ return str(raw,24).toUpperCase()}
+async function uidMap(C){const s=await need(C,['Admin','Teacher','Accountant','Supervisor']),env=C.env,sub=s.sub,sts=await getJson(env,sub,'students');
+ const have=new Map(((await sq(env,'SELECT sid,uid FROM stu_uid WHERE sub=?',sub).all()).results||[]).map(r=>[r.sid,r.uid]));
+ const num=x=>+(/(\d+)$/.exec(String(x.id))||[])[1]||0,todo=(Array.isArray(sts)?sts:[]).filter(x=>x&&typeof x.id==='string'&&/^STU-\d{1,9}$/.test(x.id)&&!have.has(x.id)).sort((a,b)=>num(a)-num(b));
+ const first=have.size===0,yr=new Date(first?(Date.parse(await getJson(env,sub,'created'))||Date.now()):Date.now()).getUTCFullYear(),yy=String(yr%100).padStart(2,'0');
+ for(const x of todo){const r=await sq(env,'INSERT INTO stu_ctr(sub,yy,n) VALUES(?1,?2,1) ON CONFLICT(sub,yy) DO UPDATE SET n=n+1 RETURNING n',sub,yy).first();
+  if(!r||r.n>999999)throw new Err(409,'Student serial limit reached for this year');const u=uidMake(yy,r.n);
+  try{await sq(env,'INSERT INTO stu_uid(sub,sid,uid) VALUES(?,?,?)',sub,x.id,u).run();have.set(x.id,u)}catch{const q=await sq(env,'SELECT uid FROM stu_uid WHERE sub=? AND sid=?',sub,x.id).first();if(q)have.set(x.id,q.uid)}}
+ return J({ok:true,map:Object.fromEntries(have)})}
+/* the guardian or student portal asks for its own student's number (the session token is the only proof needed) */
+async function gUid(C){const t=JSON.parse(await C.env.KV.get('gt:'+String(C.b.token||'').slice(0,60))||'null');if(!t)throw new Err(401,'expired');
+ const r=await sq(C.env,'SELECT uid FROM stu_uid WHERE sub=? AND sid=?',t.sub,t.sid).first();return J({ok:true,sid:t.sid,uid:r?r.uid:null})}
+Object.assign(R,{'/api/uid/map':uidMap,'/api/g/uid':gUid});
+/* ───── What a student owes (monthly fee, added dues) can be changed by the Admin only, and every change is written to an append-only log ───── */
+/* ───── Due book: the SERVER owns what every student owes ─────
+   The monthly fee, the fee history and every added due (exam, admission ...) live in due_tx: one signed (HMAC) hash-chain per student, append-only (the database refuses UPDATE and DELETE).
+   due_cur keeps the current figures of each student so reads are cheap. The app can still ask for a change through /api/ws/save or /api/fin/due, but only the server writes it:
+   it validates every amount, takes the month from its own clock (a fee cut can never be back-dated), keeps the Admin-only rule, and writes the answer back into the student record.
+   Receipts are checked against this book (finSync / finCollect): nobody can collect more than the server says is due, and only the Admin can waive. */
+const DUE_MAX=1e9,DUE_YM=/^\d{4}-\d{2}$/,DUE_DAY=/^\d{4}-\d\d-\d\d$/,DUE_ID=/^[A-Za-z0-9._-]{1,60}$/,DUE_DISC_ADMIN=true,DUE_FEE_NAME='মাসিক বেতন';
+const dueNow=()=>new Date(Date.now()+216e5),dueYM=()=>dueNow().toISOString().slice(0,7),dueDay=()=>dueNow().toISOString().slice(0,10),dueR2=x=>Math.round(+x*100)/100;
+const ymAdd=(m,n)=>{let y=+m.slice(0,4),k=+m.slice(5,7)-1+n;y+=Math.floor(k/12);k=((k%12)+12)%12;return y+'-'+String(k+1).padStart(2,'0')};
+/* what the app stores per student: used only to see whether a save touches a fee or a due */
+const dueFp=x=>{x=isO(x)?x:{};return JSON.stringify([x.feeAmt??'',x.feeCyc||'monthly',x.fitems??'',x.ffrom??'',x.cfx??'',(Array.isArray(x.chg)?x.chg:[]).map(c=>isO(c)?[c.id,c.n,c.a,c.cur,c.d]:null)])};
+const dueTot=p=>dueR2(p.it.reduce((t,i)=>t+i[1],0));
+/* fee heads: "name:amount,name:amount" (or the single feeAmt), read exactly as the app reads them */
+function dueItems(x,lenient){
+ let a=String(x.fitems==null?'':x.fitems).split(',').map(p=>p.split(':')).filter(p=>p[0].trim()&&+p[1]>0).map(p=>[str(p[0],60),dueR2(p[1])]);
+ if(!a.length&&+x.feeAmt>0)a=[[DUE_FEE_NAME,dueR2(x.feeAmt)]];
+ a=a.filter(p=>p[0]);
+ if(a.length>40||a.some(p=>!(p[1]>0)||p[1]>DUE_MAX)||a.reduce((t,p)=>t+p[1],0)>DUE_MAX){if(!lenient)throw new Err(400,'Invalid fee amount');a=a.slice(0,40).filter(p=>p[1]>0&&p[1]<=DUE_MAX)}
+ return a}
+/* keep: what the stored copy already holds (so an old odd value never blocks a save that does not touch it) */
+function dueWant(x,lenient,keep){x=isO(x)?x:{};
+ const it=dueItems(x,lenient||(keep&&keep.plan)),sv=x.ffrom==null?'':String(x.ffrom),start=DUE_YM.test(sv)?sv:'';
+ if(!lenient&&!(keep&&keep.plan)){if(sv&&!start)throw new Err(400,'Invalid start month');if(start>ymAdd(dueYM(),12))throw new Err(400,'The start month is too far ahead')}
+ const cyc=x.feeCyc==null||x.feeCyc===''?'monthly':str(x.feeCyc,20),cfx=str(x.cfx,1500),ch=new Map();
+ for(const c of Array.isArray(x.chg)?x.chg:[]){
+  const id=isO(c)&&c.id!=null?String(c.id):'',soft=lenient||(keep&&keep.ids&&keep.ids.has(id));
+  if(!isO(c)){if(soft)continue;throw new Err(400,'Invalid due')}
+  const a=dueR2(c.a),cu=c.cur==null||c.cur===''?'BDT':String(c.cur),d=c.d==null?'':String(c.d).slice(0,10);
+  if(!DUE_ID.test(id)||ch.has(id)||!Number.isFinite(a)||a<0||a>DUE_MAX||!FIN_CUR.has(cu)||(d&&!DUE_DAY.test(d))){if(soft)continue;throw new Err(400,'Invalid due amount')}
+  if(a>0)ch.set(id,{n:str(c.n,60),a,cur:cu,d,by:str(c.by,40)})}
+ if(ch.size>500&&!lenient)throw new Err(400,'Too many dues for one student');
+ return{it,start,cyc,cfx,ch}}
+/* the signed chain of one student */
+async function dueMac(env,r){return b64u(await crypto.subtle.sign('HMAC',await hkey(env,true),u8(JSON.stringify(['due1',r.book,r.sid,r.n,r.kind,r.ref,r.body,r.by_ph,r.role,r.at,r.prev]))))}
+async function dueVerify(env,ip,book,sid,rows){let prev='';
+ for(let i=0;i<rows.length;i++){const r=rows[i];if(r.n!==i+1||r.prev!==prev||r.mac!==await dueMac(env,{...r,book,sid})){await alert(env,ip,'FEE BOOK TAMPERED',book+' '+sid+' n '+r.n);throw new Err(423,'The fee book failed its integrity check for '+sid+'. It is locked.')}prev=r.mac}}
+async function dueMk(env,book,sid,rows,kind,ref,body,s,by){const l=rows[rows.length-1],r={book,sid,n:(l?l.n:0)+1,kind,ref:ref||'',body:JSON.stringify(body),by_ph:String(by||s.ph||'').slice(0,40),role:String(s.role||'').slice(0,20),at:iso(),prev:l?l.mac:''};r.mac=await dueMac(env,r);rows.push(r);return r}
+const dueIns=(env,r)=>sq(env,'INSERT INTO due_tx(book,sid,n,kind,ref,body,by_ph,role,at,prev,mac) VALUES(?,?,?,?,?,?,?,?,?,?,?)',r.book,r.sid,r.n,r.kind,r.ref,r.body,r.by_ph,r.role,r.at,r.prev,r.mac);
+async function dueRows(env,book,sids){const m=new Map();
+ for(let i=0;i<sids.length;i+=400){const r=(await sq(env,'SELECT * FROM due_tx WHERE book=?1 AND sid IN (SELECT value FROM json_each(?2)) ORDER BY sid,n',book,JSON.stringify(sids.slice(i,i+400))).all()).results||[];for(const x of r){let a=m.get(x.sid);if(!a)m.set(x.sid,a=[]);a.push(x)}}
+ return m}
+/* rows -> state */
+function dueFold(rows){const st={plans:[],chg:new Map(),born:''};
+ for(const r of rows){let b;try{b=JSON.parse(r.body)}catch{continue}
+  if(!st.born)st.born=new Date(Date.parse(r.at)+216e5).toISOString().slice(0,7);
+  if(r.kind==='plan')st.plans.push({eff:String(b.eff||'0000-00'),start:b.start||'',it:Array.isArray(b.it)?b.it:[],cyc:b.cyc||'monthly',cfx:b.cfx||''});
+  else if(r.kind==='chg')st.chg.set(r.ref,{id:r.ref,n:b.n,a:b.a,cur:b.cur,d:b.d||'',by:b.by||r.by_ph,x:0});
+  else if(r.kind==='chga'){const c=st.chg.get(r.ref);if(c){if(b.n!==undefined)c.n=b.n;if(b.a!==undefined)c.a=b.a}}
+  else if(r.kind==='chgx'){const c=st.chg.get(r.ref);if(c)c.x=1}}
+ return st}
+const dueView=st=>({plans:st.plans,born:st.born,chg:[...st.chg.values()].filter(c=>!c.x).map(c=>({id:c.id,n:c.n,a:c.a,cur:c.cur,d:c.d,by:c.by}))});
+/* the fee fields the app expects on a student record, built from the book */
+function dueFields(v){const pl=v.plans||[],last=pl[pl.length-1],f={};
+ if(last){const tot=dueTot(last),h=[];f.fitems=last.it.map(i=>i[0].replace(/[,:]/g,' ')+':'+i[1]).join(',');f.feeAmt=tot||'';f.feeCyc=last.cyc||'monthly';f.ffrom=last.start||'';f.cfx=last.cfx||'';f.flast=tot;
+  for(let i=1;i<pl.length;i++){const o=dueTot(pl[i-1]);if(o>0&&pl[i].eff>'0000-00'&&dueTot(pl[i])!==o&&!h.some(x=>x[0]===pl[i].eff))h.push([pl[i].eff,o])}f.fhist=h}
+ f.chg=(v.chg||[]).map(c=>({id:c.id,n:c.n,a:c.a,cur:c.cur,d:c.d,by:c.by}));return f}
+/* fee of one month: the last plan whose month has come, from the start month on (a month that already has a payment always counts) */
+function dueFee(st,m,ign){const pl=st.plans;if(!pl.length)return 0;const last=pl[pl.length-1],from=last.start||st.born;if(!ign&&from&&m<from)return 0;let p=null;for(const x of pl)if(x.eff<=m)p=x;return dueTot(p||pl[0])}
+/* one student's months and dues. cl: month -> {p: paid, cap: smallest payable amount any receipt allowed}; the rest of the fee is a waiver */
+function dueMonths(st,cl,now){const last=st.plans[st.plans.length-1];if(!last&&!cl.size)return[];
+ let m=last?(last.start||st.born||now):now;for(const k of cl.keys())if(k<m)m=k;const lo=ymAdd(now,-119);if(m<lo)m=lo;const out=[];
+ for(;m<=now;m=ymAdd(m,1)){const c=cl.get(m)||{p:0,cap:null},fee=dueFee(st,m,c.p>0),w=c.cap!=null&&c.cap<fee?dueR2(fee-c.cap):0;out.push({m,fee,paid:c.p,waived:w,due:Math.max(0,dueR2(fee-w-c.p))})}
+ return out}
+const dueCharges=(chg,D)=>chg.map(c=>{const x=D.get(c.id)||{p:0,cap:null},w=x.cap!=null&&x.cap<c.a?dueR2(c.a-x.cap):0;return{id:c.id,n:c.n,a:c.a,cur:c.cur,d:c.d,paid:x.p,waived:w,bal:Math.max(0,dueR2(c.a-w-x.p))}});
+/* what changed between the stored record o and the one the app sent n */
+function dueDelta(o,n){const a=dueWant(o,true),keep={plan:['fitems','feeAmt','ffrom','feeCyc','cfx'].every(k=>String(n[k]==null?'':n[k])===String(isO(o)&&o[k]!=null?o[k]:'')),ids:new Set(a.ch.keys())},b=dueWant(n,false,keep),ops=[];
+ if(JSON.stringify([a.it,a.start,a.cyc,a.cfx])!==JSON.stringify([b.it,b.start,b.cyc,b.cfx]))ops.push({k:'plan',v:{it:b.it,start:b.start,cyc:b.cyc,cfx:b.cfx}});
+ for(const[id,c]of b.ch){const p=a.ch.get(id);if(!p)ops.push({k:'chg',id,v:c});else if(p.n!==c.n||p.a!==c.a)ops.push({k:'chga',id,v:{n:c.n,a:c.a}})}
+ for(const id of a.ch.keys())if(!b.ch.has(id))ops.push({k:'chgx',id});
+ return ops}
+/* claims (what receipts have paid) for some students and some dues, voided and deleted receipts left out */
+async function dueClaims(env,book,sids,ids){const F=new Map(),D=new Map(),st=[];
+ for(let i=0;i<sids.length;i+=300)st.push(sq(env,"SELECT c.c AS c,t.cur AS cur,SUM(c.p) AS p,MIN(c.cap) AS cap FROM json_each(?2) j JOIN fin_claim c ON c.book=?1 AND c.c>='F|'||j.value||'|' AND c.c<'F|'||j.value||'}' JOIN fin_tx t ON t.book=c.book AND t.k=c.k AND t.kind='post' WHERE NOT EXISTS(SELECT 1 FROM fin_tx v WHERE v.book=c.book AND v.k=c.k AND v.kind IN ('void','del')) GROUP BY c.c,t.cur",book,JSON.stringify(sids.slice(i,i+300))));
+ for(let i=0;i<ids.length;i+=300)st.push(sq(env,"SELECT c.c AS c,t.cur AS cur,SUM(c.p) AS p,MIN(c.cap) AS cap FROM json_each(?2) j JOIN fin_claim c ON c.book=?1 AND c.c='D|'||j.value JOIN fin_tx t ON t.book=c.book AND t.k=c.k AND t.kind='post' WHERE NOT EXISTS(SELECT 1 FROM fin_tx v WHERE v.book=c.book AND v.k=c.k AND v.kind IN ('void','del')) GROUP BY c.c,t.cur",book,JSON.stringify(ids.slice(i,i+300))));
+ const res=[];for(let i=0;i<st.length;i+=50)res.push(...await env.DB.batch(st.slice(i,i+50)));
+ const put=(m,k,p,cap)=>{const o=m.get(k)||{p:0,cap:null};o.p=dueR2(o.p+p);if(cap!=null)o.cap=o.cap==null?cap:Math.min(o.cap,cap);m.set(k,o)};
+ for(const r of res)for(const x of r.results||[]){const k=finScale(x.cur),p=x.p/k,cap=x.cap==null?null:x.cap/k;
+  if(x.c.charCodeAt(0)===70){const q=x.c.split('|');if(q.length!==3)continue;let m=F.get(q[1]);if(!m)F.set(q[1],m=new Map());put(m,q[2],p,cap)}else put(D,x.c.slice(2),p,cap)}
+ return{F,D}}
+/* the statement of each student, computed here: nothing on a screen is trusted */
+async function dueStatements(env,book,sids){const out=new Map(),vs=new Map();if(!sids.length)return out;
+ for(let i=0;i<sids.length;i+=400)for(const r of (await sq(env,'SELECT sid,v FROM due_cur WHERE book=?1 AND sid IN (SELECT value FROM json_each(?2))',book,JSON.stringify(sids.slice(i,i+400))).all()).results||[]){try{vs.set(r.sid,JSON.parse(r.v))}catch{}}
+ const ids=[];for(const v of vs.values())for(const c of v.chg||[])ids.push(c.id);
+ const{F,D}=await dueClaims(env,book,[...vs.keys()],ids),now=dueYM();
+ for(const[sid,v]of vs){const st={plans:v.plans||[],born:v.born||''},months=dueMonths(st,F.get(sid)||new Map(),now),charges=dueCharges(v.chg||[],D),last=st.plans[st.plans.length-1],cm=months.find(x=>x.m===now);
+  out.set(sid,{items:last?last.it.map(i=>({n:i[0],a:i[1]})):[],total:last?dueTot(last):0,start:last?(last.start||st.born):'',month:now,months,charges,paidNow:cm?dueR2(cm.paid+cm.waived):0,
+   dueTotal:dueR2(months.reduce((t,x)=>t+x.due,0)+charges.reduce((t,x)=>t+x.bal,0))})}
+ return out}
+/* first time the server sees a student's fee: the figures already stored are taken once, with their history, and from then on the book decides */
+async function dueSeed(env,book,sid,o){const w=dueWant(o,true);if(!w.it.length&&!w.ch.size&&!w.start&&!w.cfx)return null;
+ const rows=[],add=[],sd={role:'seed',ph:'seed'},P=async(k,ref,body,by)=>add.push(await dueMk(env,book,sid,rows,k,ref,body,sd,by));
+ const h=(Array.isArray(o.fhist)?o.fhist:[]).filter(v=>Array.isArray(v)&&DUE_YM.test(String(v[0]))&&Number.isFinite(+v[1])&&+v[1]>=0&&+v[1]<=DUE_MAX).map(v=>[String(v[0]),dueR2(v[1])]).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0).filter((v,i,a)=>!i||v[0]!==a[i-1][0]).slice(0,60);
+ const nm=w.it[0]?w.it[0][0]:DUE_FEE_NAME,one=a=>a>0?[[nm,a]]:[],mk=(eff,it)=>({it,start:w.start,cyc:w.cyc,cfx:w.cfx,eff});
+ const plans=h.length?[mk('0000-00',one(h[0][1])),...h.map((v,i)=>mk(v[0],i+1<h.length?one(h[i+1][1]):w.it))]:[mk('0000-00',w.it)];
+ if(w.it.length||w.start||w.cfx||h.length)for(const p of plans)await P('plan','',p);
+ for(const[id,c]of w.ch)await P('chg',id,{n:c.n,a:c.a,cur:c.cur,d:c.d,by:c.by},'seed');
+ return{sid,add,rows}}
+/* writes the new rows of several students, each student's rows and current figures in one atomic step; a clash with another device asks the caller to try again */
+async function dueFlush(env,book,groups){let b=[];
+ const go=async()=>{if(!b.length)return;const x=b;b=[];try{await env.DB.batch(x)}catch{throw new Err(409,'The fee book changed on another device. Please try again.',{retry:true})}};
+ for(const g of groups){if(!g.add.length)continue;const st=g.add.map(r=>dueIns(env,r));st.push(sq(env,'INSERT INTO due_cur(book,sid,v) VALUES(?1,?2,?3) ON CONFLICT(book,sid) DO UPDATE SET v=excluded.v',book,g.sid,JSON.stringify(dueView(dueFold(g.rows)))));if(b.length+st.length>400)await go();b.push(...st)}
+ await go()}
+async function dueRetry(fn){for(let i=0;;i++){try{return await fn()}catch(e){if(!e.extra||!e.extra.retry||i>=5)throw e;await sleep(40+Math.random()*120*(i+1))}}}
+/* rows of these students, verified; students never seen by the book are seeded from the stored record (oldOf) */
+async function dueEnsure(env,ip,book,sids,oldOf){sids=[...new Set(sids)];const m=await dueRows(env,book,sids);
+ for(const[k,v]of m)await dueVerify(env,ip,book,k,v);
+ const gs=[];if(oldOf)for(const sid of sids){if(m.has(sid))continue;const o=oldOf(sid);if(!o)continue;const g=await dueSeed(env,book,sid,o);if(g){gs.push(g);m.set(sid,g.rows)}}
+ await dueFlush(env,book,gs);return m}
+/* applies the changes (idempotent: a change that is already in the book is skipped); returns the rows it added */
+async function dueApply(env,s,book,sid,rows,ops){const st=dueFold(rows),add=[],now=dueYM();
+ for(const op of ops){
+  if(op.k==='plan'){const last=st.plans[st.plans.length-1],v=op.v;
+   if(!last&&!v.it.length&&!v.start&&!v.cfx&&v.cyc==='monthly')continue;
+   if(last&&JSON.stringify([last.it,last.start,last.cyc,last.cfx])===JSON.stringify([v.it,v.start,v.cyc,v.cfx]))continue;
+   const eff=!last?'0000-00':JSON.stringify(last.it)===JSON.stringify(v.it)?last.eff:(last.eff>now?last.eff:now),body={it:v.it,start:v.start,cyc:v.cyc,cfx:v.cfx,eff};
+   add.push(await dueMk(env,book,sid,rows,'plan','',body,s));st.plans.push({eff,start:v.start,it:v.it,cyc:v.cyc,cfx:v.cfx});if(!st.born)st.born=now}
+  else if(op.k==='chg'){if(st.chg.has(op.id))continue;const v=op.v;
+   add.push(await dueMk(env,book,sid,rows,'chg',op.id,{n:v.n,a:v.a,cur:v.cur,d:v.d},s));st.chg.set(op.id,{id:op.id,n:v.n,a:v.a,cur:v.cur,d:v.d,by:String(s.ph||''),x:0})}
+  else if(op.k==='chga'){const c=st.chg.get(op.id);if(!c||c.x||(c.n===op.v.n&&c.a===op.v.a))continue;
+   if(op.v.a<c.a){const pd=(await dueClaims(env,book,[],[op.id])).D.get(op.id);if(pd&&op.v.a<pd.p)throw new Err(409,'More than this was already collected for: '+c.n)}
+   add.push(await dueMk(env,book,sid,rows,'chga',op.id,{n:op.v.n,a:op.v.a},s));c.n=op.v.n;c.a=op.v.a}
+  else if(op.k==='chgx'){const c=st.chg.get(op.id);if(!c||c.x)continue;add.push(await dueMk(env,book,sid,rows,'chgx',op.id,{},s));c.x=1}}
+ return add}
+/* a save of the students list: fee and due changes are read as requests, checked, written to the book, and the student records are rewritten from the book */
+async function dueSync(C,s,list){
+ const env=C.env,old=await getJson(env,s.sub,'students'),om=new Map(),omU=new Map();
+ for(const x of Array.isArray(old)?old:[])if(isO(x)&&typeof x.id==='string'&&x.id){om.set(x.id,x);omU.set(x.id.toUpperCase(),x)}
+ const work=[];
+ for(const n of list){if(!isO(n)||typeof n.id!=='string'||!n.id||n.id.length>40)continue;const o=om.get(n.id);
+  if(dueFp(o)===dueFp(n)){if(o){if(o.fhist===undefined)delete n.fhist;else n.fhist=o.fhist;if(o.flast===undefined)delete n.flast;else n.flast=o.flast}continue} /* untouched: the stored (server-written) copy stays */
+  work.push({n,o,sid:n.id.toUpperCase(),ops:dueDelta(o,n)})}
+ const back=[];
+ if(!work.length)return back;
+ if(work.some(w=>w.ops.length)&&!(await moneyEdit(env,s))){
+  /* no money-edit: the fee fields go back to what the server holds, the rest of the save is kept, and the app is told to show the server copy */
+  await alert(env,C.ip,'Fee change refused',s.sub+' by '+s.ph+' ('+s.role+')');
+  for(let i=work.length-1;i>=0;i--){const w=work[i];if(!w.ops.length)continue;
+   if(w.o)for(const k of ['feeAmt','feeCyc','fitems','ffrom','cfx','chg']){if(w.o[k]===undefined)delete w.n[k];else w.n[k]=w.o[k]}
+   else{const x=w.n;for(const k of ['feeAmt','feeCyc','fitems','ffrom','cfx','chg','fhist','flast'])delete x[k]}
+   w.ops=[];if(dueFp(w.o)===dueFp(w.n))work.splice(i,1)}
+  back.push('students.money');
+  if(!work.length)return back}
+ const book=await finBook(env,s.sub),after=new Map();
+ await dueRetry(async()=>{
+  const rows=await dueEnsure(env,C.ip,book,work.map(w=>w.sid),sid=>omU.get(sid)),gs=[];after.clear();
+  for(const w of work){let r=rows.get(w.sid);const before=r?dueView(dueFold(r)):null;
+   if(w.ops.length){if(!r)r=[];const add=await dueApply(env,s,book,w.sid,r,w.ops);if(add.length)gs.push({sid:w.sid,add,rows:r})}
+   if(r&&r.length)after.set(w.sid,{view:dueView(dueFold(r)),before})}
+  await dueFlush(env,book,gs)});
+ const logs=[];
+ for(const w of work){const x=after.get(w.sid);if(x)Object.assign(w.n,dueFields(x.view));
+  if(w.ops.length)logs.push(sq(env,'INSERT INTO fin_due_log(sub,sid,at,by_ph,role,b,a) VALUES(?,?,?,?,?,?,?)',s.sub,String(w.n.id).slice(0,40),iso(),String(s.ph||''),s.role,dueFp(w.o).slice(0,4000),dueFp(w.n).slice(0,4000)))}
+ for(let i=0;i<logs.length;i+=400)await env.DB.batch(logs.slice(i,i+400));
+ return back}
+/* every student whose fee is in the stored list but not yet in the book is taken in, a few at a time */
+const DUE_DONE=new Set();
+async function dueSeedBulk(env,ip,sub,limit){const book=await finBook(env,sub);if(DUE_DONE.has(book))return 0;
+ const sts=await getJson(env,sub,'students');if(!Array.isArray(sts)||!sts.length){DUE_DONE.add(book);return 0}
+ const have=new Set(((await sq(env,'SELECT sid FROM due_cur WHERE book=?',book).all()).results||[]).map(r=>r.sid)),todo=[];
+ for(const x of sts){if(!isO(x)||typeof x.id!=='string'||!x.id||have.has(x.id.toUpperCase()))continue;const w=dueWant(x,true);if(w.it.length||w.ch.size)todo.push(x);if(todo.length>=limit)break}
+ if(!todo.length){DUE_DONE.add(book);return 0}
+ const m=new Map(todo.map(x=>[x.id.toUpperCase(),x]));
+ await dueRetry(()=>dueEnsure(env,ip,book,[...m.keys()],sid=>m.get(sid)));return todo.length}
+/* reading: the app's student list shows what the book says */
+async function dueOverlayMap(env,sub){const m=new Map();
+ for(const r of (await sq(env,'SELECT sid,v FROM due_cur WHERE book=?',await finBook(env,sub)).all()).results||[]){try{m.set(r.sid,dueFields(JSON.parse(r.v)))}catch{}}
+ return m}
+function dueOverlayRaw(raw,ov){if(!ov||!ov.size)return raw;try{const a=JSON.parse(raw);if(!Array.isArray(a))return raw;for(const x of a){if(!isO(x)||typeof x.id!=='string')continue;const f=ov.get(x.id.toUpperCase());if(f)Object.assign(x,f)}return JSON.stringify(a)}catch{return raw}}
+/* a receipt that says it pays a fee month or a due is checked against the book */
+async function dueClaimGuard(C,s,book,posts,paid,mcap){const env=C.env,F=[],D=[];
+ for(const n of posts)for(const q of n.cl||[]){const f=/^F\|([^|]{1,40})\|(\d{4}-\d{2})$/.exec(q.c);if(f){F.push([n,q,f[1].toUpperCase(),f[2]]);continue}const d=/^D\|(.{1,60})$/.exec(q.c);if(d)D.push([n,q,d[1]])}
+ if(!F.length&&!D.length)return;
+ const me=await moneyEdit(env,s);
+ await dueSeedBulk(env,C.ip,s.sub,3000);
+ const own=new Map(),ids=[...new Set(D.map(x=>x[2]))];
+ for(let i=0;i<ids.length;i+=400)for(const r of (await sq(env,"SELECT DISTINCT ref,sid FROM due_tx WHERE book=?1 AND kind='chg' AND ref IN (SELECT value FROM json_each(?2))",book,JSON.stringify(ids.slice(i,i+400))).all()).results||[])own.set(r.ref,r.sid);
+ const sids=[...new Set([...F.map(x=>x[2]),...ids.map(i=>own.get(i)).filter(Boolean)])],stt=new Map();
+ for(const[sid,r]of await dueRows(env,book,sids)){await dueVerify(env,C.ip,book,sid,r);stt.set(sid,dueFold(r))}
+ const low=(q,full)=>{const o=mcap.has(q.c)?mcap.get(q.c):full;if(q.cap>full)return null;return Math.min(full,o)};
+ for(const[n,q,sid,m]of F){const st=stt.get(sid),fm=Math.round((st?dueFee(st,m,paid.has(q.c)):0)*finScale(n.cur));
+  if(!fm)throw new Err(409,'No fee is set on the server for '+sid+' ('+m+'). Save the student fee first, then collect.');
+  const lo=low(q,fm);if(lo===null)throw new Err(409,'The amount is more than the fee on the server: '+sid+' ('+m+')');
+  if(DUE_DISC_ADMIN&&q.cap<lo&&!me){await alert(env,C.ip,'Waiver refused',s.sub+' '+sid+' '+m+' by '+s.ph);throw new Err(403,MONEY_MSG,{code:'money_locked'})}}
+ for(const[n,q,id]of D){const sid=own.get(id),c=sid&&stt.get(sid)&&stt.get(sid).chg.get(id);
+  if(!c||c.x)throw new Err(409,'This due is not on the server, or it was cancelled: '+id.slice(0,40));
+  if(c.cur!==n.cur)throw new Err(409,'The receipt currency does not match the due: '+c.n);
+  const cm=Math.round(c.a*finScale(c.cur)),lo=low(q,cm);if(lo===null)throw new Err(409,'The amount is more than the due on the server: '+c.n);
+  if(DUE_DISC_ADMIN&&q.cap<lo&&!me){await alert(env,C.ip,'Waiver refused',s.sub+' '+id+' by '+s.ph);throw new Err(403,MONEY_MSG,{code:'money_locked'})}}}
+async function dueLog(C){const s=await need(C,['Admin']),r=(await sq(C.env,'SELECT sid,at,by_ph,b,a FROM fin_due_log WHERE sub=? ORDER BY id DESC LIMIT 200',s.sub).all()).results||[],sts=await getJson(C.env,s.sub,'students'),nm=new Map((Array.isArray(sts)?sts:[]).filter(isO).map(x=>[x.id,x.name]));
+ return J({ok:true,items:r.map(x=>({sid:x.sid,name:String(nm.get(x.sid)||''),at:x.at,by:x.by_ph,b:x.b,a:x.a}))})}
+Object.assign(R,{'/api/fin/duelog':dueLog});
 /* ───── Finance Vault: the server is the book of record for amounts. Append-only, HMAC hash-chained. Names and notes never arrive here. ───── */
 const FIN_T=new Set(['Income','Expense','Donation','Sadaqah','Loan','Repayment']),FIN_CUR=new Set(['BDT','USD','EUR','GBP','SAR','AED','INR','USDT','BTC']);
 const finScale=c=>c==='BTC'?1e8:100;
@@ -2686,8 +2949,9 @@ async function finSyncOnce(C){
  const book=s.sub+'@'+String(await getJson(env,s.sub,'created')||''),rows=await finLoad(C,book),posted=new Map(),voided=new Set(),add=[],seen=new Set();
  const deleted=new Set();
  for(const r of rows){if(r.kind==='post')posted.set(r.k,r);else{voided.add(r.k);if(r.kind==='del')deleted.add(r.k)}}
- /* cancel (void): Admin or Accountant, the record stays. Delete: Admin only. */
- if(del.size&&s.role!=='Admin')throw new Err(403,'Only the Admin can delete an entry');
+ /* cancel (void): Admin or Accountant; the entry stays in the list marked cancelled. Delete: the Admin, or a person with money-edit. */
+ const me=await moneyEdit(env,s);
+ if(del.size&&!me)throw new Err(403,MONEY_MSG,{code:'money_locked'});
  const reverse=o=>{voided.add(o.k);add.push({...o,kind:'void',amt:-o.amt})};
  for(const x of list){const f=finFact(x),o=posted.get(f.k);
   if(seen.has(f.k))throw new Err(409,'Duplicate receipt number: '+f.k);seen.add(f.k);
@@ -2696,12 +2960,14 @@ async function finSyncOnce(C){
   if(f.void&&!voided.has(f.k))reverse(o);
   /* an out-of-date device may still show a voided entry as live: ignored, the server's void stands */}
  for(const k of del){const o=posted.get(k);if(o&&!deleted.has(k)){add.push({...o,kind:'del',amt:voided.has(k)?0:-o.amt});voided.add(k);deleted.add(k)}}
- const paid=new Map();
- if(add.some(n=>n.kind==='post'&&n.cl?.length))for(const q of (await sq(env,'SELECT k,c,p FROM fin_claim WHERE book=?',book).all()).results||[])if(!voided.has(q.k))paid.set(q.c,(paid.get(q.c)||0)+q.p);
+ const paid=new Map(),mcap=new Map();
+ if(add.some(n=>n.kind==='post'&&n.cl?.length)){
+  for(const q of (await sq(env,'SELECT k,c,p,cap FROM fin_claim WHERE book=?',book).all()).results||[])if(!voided.has(q.k)){paid.set(q.c,(paid.get(q.c)||0)+q.p);if(q.cap!=null)mcap.set(q.c,Math.min(mcap.has(q.c)?mcap.get(q.c):Infinity,q.cap))}
+  await dueClaimGuard(C,s,book,add.filter(n=>n.kind==='post'&&!voided.has(n.k)),paid,mcap)} /* what each receipt says it pays is checked against the fee book on the server */
  for(const n of add)if(n.kind==='post'&&!voided.has(n.k))for(const q of n.cl||[]){const sum=(paid.get(q.c)||0)+q.p;if(sum>q.cap)throw new Err(409,'Already collected or paid (perhaps on another device). Check the ledger: '+q.c);paid.set(q.c,sum)}
  let seq=rows.length,prev=seq?rows[seq-1].mac:'';const at=iso(),groups=[];
  for(const n of add){const r={book,seq:++seq,k:n.k,kind:n.kind,t:n.t,cur:n.cur,amt:n.amt,d:n.d,m:n.m,by_ph:String(s.ph||''),at,prev};r.mac=prev=await finMac(env,r);rows.push(r);
-  const stm=[];groups.push(stm);if(n.kind==='post')for(const q of n.cl||[])stm.push(sq(env,'INSERT INTO fin_claim(book,k,c,p) VALUES(?,?,?,?)',book,n.k,q.c,q.p));
+  const stm=[];groups.push(stm);if(n.kind==='post')for(const q of n.cl||[])stm.push(sq(env,'INSERT INTO fin_claim(book,k,c,p,cap) VALUES(?,?,?,?,?)',book,n.k,q.c,q.p,q.cap));
   stm.push(sq(env,'INSERT INTO fin_tx(book,seq,k,kind,t,cur,amt,d,m,by_ph,at,prev,mac) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',r.book,r.seq,r.k,r.kind,r.t,r.cur,r.amt,r.d,r.m,r.by_ph,r.at,r.prev,r.mac))}
  try{let b=[];for(const g of groups){if(b.length+g.length>450){await env.DB.batch(b);b=[]}b.push(...g)}if(b.length)await env.DB.batch(b)}catch{throw new Err(409,'The ledger changed on another device. Please try again.',{retry:true})}
  return J({ok:true,added:add.length,count:rows.length,head:prev,totals:finTotals(rows)})}
@@ -2716,6 +2982,95 @@ async function finReceipt(C){const s=await need(C,['Admin','Accountant']),c=Numb
  const r=await sq(C.env,'INSERT INTO fin_seq(book,n) VALUES(?1,?2) ON CONFLICT(book) DO UPDATE SET n=n+?2 RETURNING n',await finBook(C.env,s.sub),c).first();
  return J({ok:true,numbers:Array.from({length:c},(_,i)=>'S-'+(1000+r.n-c+1+i))})}
 Object.assign(R,{'/api/fin/sync':finSync,'/api/fin/rows':finRows,'/api/fin/receipt':finReceipt,'/api/fin/history':finHistory});
+/* ───── Server-side accounts: statements, dues list, collection, fee commands, audit. The app only shows what these return. ───── */
+const dueSid=v=>String(v==null?'':v).toUpperCase().slice(0,40);
+async function dueStudents(env,sub){const a=await getJson(env,sub,'students'),m=new Map();for(const x of Array.isArray(a)?a:[])if(isO(x)&&typeof x.id==='string'&&x.id)m.set(x.id.toUpperCase(),x);return m}
+/* one student: the signed chain is checked first, then the statement */
+async function finStatement(C){const s=await need(C,['Admin','Accountant']),env=C.env,sid=dueSid(C.b.sid);
+ if(!sid)throw new Err(400,'bad student');if(hitMem('fst:'+s.sub+':'+s.ph,240,60000))throw new Err(429,'Too many requests');
+ const book=await finBook(env,s.sub),sm=await dueStudents(env,s.sub);if(!sm.has(sid))throw new Err(404,'student not found');
+ const rows=await dueEnsure(env,C.ip,book,[sid],id=>sm.get(id)),x=(await dueStatements(env,book,[sid])).get(sid);
+ return J({ok:true,sid,verified:rows.has(sid),statement:x||{items:[],total:0,start:'',month:dueYM(),months:[],charges:[],paidNow:0,dueTotal:0}})}
+/* the whole institution, one page at a time: fee, paid, due and overdue of a month, with the totals of the page */
+async function finDues(C){const s=await need(C,['Admin','Accountant']),env=C.env,b=C.b;
+ if(hitMem('fdu:'+s.sub+':'+s.ph,120,60000))throw new Err(429,'Too many requests');
+ const mo=DUE_YM.test(String(b.month||''))?String(b.month):dueYM(),lim=Math.min(300,Math.max(1,+b.limit||100)),after=dueSid(b.after),book=await finBook(env,s.sub);
+ await dueSeedBulk(env,C.ip,s.sub,1500);
+ const ids=((await sq(env,'SELECT sid FROM due_cur WHERE book=?1 AND sid>?2 ORDER BY sid LIMIT ?3',book,after,lim+1).all()).results||[]).map(r=>r.sid),more=ids.length>lim;if(more)ids.pop();
+ const st=await dueStatements(env,book,ids),sm=await dueStudents(env,s.sub),items=[],tot={fee:0,paid:0,due:0,overdue:0,charges:0};
+ for(const id of ids){const x=st.get(id);if(!x)continue;const m=x.months.find(y=>y.m===mo)||{fee:0,paid:0,waived:0,due:0},od=dueR2(x.months.filter(y=>y.m<mo).reduce((t,y)=>t+y.due,0)),ch=dueR2(x.charges.reduce((t,y)=>t+y.bal,0)),stu=sm.get(id)||{};
+  items.push({sid:id,name:String(stu.name||''),cls:String(stu.cls||''),fee:m.fee,paid:dueR2(m.paid+m.waived),due:m.due,overdue:od,charges:ch});
+  tot.fee=dueR2(tot.fee+m.fee);tot.paid=dueR2(tot.paid+m.paid+m.waived);tot.due=dueR2(tot.due+m.due);tot.overdue=dueR2(tot.overdue+od);tot.charges=dueR2(tot.charges+ch)}
+ return J({ok:true,month:mo,items,totals:tot,next:more?ids[ids.length-1]:null})}
+/* the guardian or the student, signed in by token, sees only their own statement */
+async function gFees(C){const t=await feeWho(C);if(hitMem('gfe:'+t.sub+':'+t.sid,90,60000))throw new Err(429,'rate limited');
+ const sid=dueSid(t.sid),book=await finBook(C.env,t.sub),x=(await dueStatements(C.env,book,[sid])).get(sid);
+ return J({ok:true,now:Date.now(),statement:x||{items:[],total:0,start:'',month:dueYM(),months:[],charges:[],paidNow:0,dueTotal:0}})}
+/* collection done by the server alone: it works out what is due, splits the money (oldest month first, then the dues), numbers the receipt and writes the ledger entry and its claims in one step.
+   idem makes a repeated request (a retry after the network came back) return the same receipt instead of a second one. */
+async function finCollect(C){const s=await need(C,['Admin','Accountant']),env=C.env,b=C.b;
+ if(hitMem('fcl:'+s.sub+':'+s.ph,60,60000))throw new Err(429,'Too many requests');
+ const sid=dueSid(b.sid),cur=String(b.cur||'BDT'),amt=dueR2(b.amount),idem=String(b.idem||''),method=str(b.method,40),d=b.d?String(b.d):dueDay();
+ if(!sid||!FIN_CUR.has(cur)||!(amt>0)||amt>DUE_MAX||!/^[A-Za-z0-9._-]{8,64}$/.test(idem))throw new Err(400,'bad request');
+ if(!DUE_DAY.test(d)||d>dueDay()||Date.parse(d)<Date.now()-800*864e5)throw new Err(400,'Invalid date');
+ const mon=Array.isArray(b.months)?b.months.map(String):null,chs=Array.isArray(b.charges)?b.charges.map(String):null;
+ if((mon&&(mon.length>60||mon.some(x=>!DUE_YM.test(x))))||(chs&&(chs.length>60||chs.some(x=>!DUE_ID.test(x)))))throw new Err(400,'bad request');
+ const fp=JSON.stringify([sid,cur,amt,method,d,mon,chs]),book=await finBook(env,s.sub),sc=finScale(cur);
+ const hit=async()=>{const h=await sq(env,'SELECT fp,res FROM fin_idem WHERE book=? AND idem=?',book,idem).first();if(!h)return null;if(h.fp!==fp)throw new Err(409,'This request ID was already used for a different payment');return J({...JSON.parse(h.res),replay:true})};
+ const again=await hit();if(again)return again;
+ const sm=await dueStudents(env,s.sub);if(!sm.has(sid))throw new Err(404,'student not found');
+ return dueRetry(async()=>{
+  const dup=await hit();if(dup)return dup;
+  const rows=await dueEnsure(env,C.ip,book,[sid],id=>sm.get(id));if(!rows.has(sid))throw new Err(404,'No fee or due is set for this student');
+  const x=(await dueStatements(env,book,[sid])).get(sid);if(!x)throw new Err(404,'No fee or due is set for this student');
+  let pool=Math.round(amt*sc);const cl=[];
+  for(const m of x.months){if(pool<=0)break;if(!(m.due>0)||(mon&&!mon.includes(m.m)))continue;const due=Math.round(m.due*sc),p=Math.min(pool,due);cl.push({c:'F|'+sid+'|'+m.m,p,cap:Math.round((m.fee-m.waived)*sc)});pool-=p}
+  for(const c of x.charges){if(pool<=0)break;if(!(c.bal>0)||(chs&&!chs.includes(c.id)))continue;if(c.cur!==cur){if(chs)throw new Err(409,'The currency does not match the due: '+c.n);continue}const due=Math.round(c.bal*sc),p=Math.min(pool,due);cl.push({c:'D|'+c.id,p,cap:Math.round((c.a-c.waived)*sc)});pool-=p}
+  if(!cl.length)throw new Err(409,'Nothing is due for this student');
+  if(pool>0)throw new Err(400,'The amount is more than what is payable ('+dueR2((Math.round(amt*sc)-pool)/sc)+')');
+  const q=await sq(env,'INSERT INTO fin_seq(book,n) VALUES(?1,1) ON CONFLICT(book) DO UPDATE SET n=n+1 RETURNING n',book).first(),k='S-'+(1000+q.n);
+  const last=await sq(env,'SELECT * FROM fin_tx WHERE book=? ORDER BY seq DESC LIMIT 1',book).first();
+  if(last&&last.mac!==await finMac(env,last)){await alert(env,C.ip,'FINANCE LEDGER TAMPERED',book+' seq '+last.seq);throw new Err(423,'Finance ledger integrity check failed. The vault is locked.')}
+  const r={book,seq:(last?last.seq:0)+1,k,kind:'post',t:'Income',cur,amt:Math.round(amt*sc),d,m:method,by_ph:String(s.ph||''),at:iso(),prev:last?last.mac:''};r.mac=await finMac(env,r);
+  const left=dueR2(x.dueTotal-amt),res={ok:true,k,receipt:k,sid,amount:amt,cur,d,method,alloc:cl.map(c=>({c:c.c,p:c.p/sc})),balance:left};
+  const st=cl.map(c=>sq(env,'INSERT INTO fin_claim(book,k,c,p,cap) VALUES(?,?,?,?,?)',book,k,c.c,c.p,c.cap));
+  st.push(sq(env,'INSERT INTO fin_tx(book,seq,k,kind,t,cur,amt,d,m,by_ph,at,prev,mac) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',r.book,r.seq,r.k,r.kind,r.t,r.cur,r.amt,r.d,r.m,r.by_ph,r.at,r.prev,r.mac));
+  st.push(sq(env,'INSERT INTO fin_idem(book,idem,fp,res,at) VALUES(?,?,?,?,?)',book,idem,fp,JSON.stringify(res),iso()));
+  try{await env.DB.batch(st)}catch{throw new Err(409,'The ledger changed on another device. Please try again.',{retry:true})}
+  return J(res)})}
+/* fee commands straight to the server: set the monthly fee, add / change / cancel a due for one student, or add one due to many students */
+async function finDueCmd(C){const s=await need(C,['Admin','Accountant','Teacher','Supervisor']),env=C.env,b=C.b,op=String(b.op||'');
+ if(!(await moneyEdit(env,s)))throw new Err(403,MONEY_MSG,{code:'money_locked'});
+ if(hitMem('dcm:'+s.sub,300,60000))throw new Err(429,'Too many requests');
+ const sm=await dueStudents(env,s.sub),book=await finBook(env,s.sub);
+ let sids=op==='addmany'?(Array.isArray(b.sids)?b.sids:[]):[b.sid];sids=[...new Set(sids.map(dueSid).filter(Boolean))];
+ if(!sids.length||sids.length>5000)throw new Err(400,'bad request');for(const id of sids)if(!sm.has(id))throw new Err(404,'student not found: '+id);
+ const name=str(b.n,60),a=dueR2(b.a),cu=b.cur==null||b.cur===''?'BDT':String(b.cur),dd=b.d?String(b.d):dueDay(),cid=b.id==null?'':String(b.id);
+ const opsFor=(sid,rows)=>{
+  if(op==='fee'){const it=(Array.isArray(b.items)?b.items:[]).map(i=>[str(i&&i.n,60).replace(/[,:]/g,' ').trim(),dueR2(i&&i.a)]);
+   if(it.length>40||it.some(i=>!i[0]||!(i[1]>0)||i[1]>DUE_MAX)||it.reduce((t,i)=>t+i[1],0)>DUE_MAX)throw new Err(400,'Invalid fee amount');
+   const last=rows&&rows.length?dueFold(rows).plans.slice(-1)[0]:null,sv=b.start==null?(last?last.start:''):String(b.start);
+   if(sv&&(!DUE_YM.test(sv)||sv>ymAdd(dueYM(),12)))throw new Err(400,'Invalid start month');
+   return[{k:'plan',v:{it,start:sv,cyc:last?last.cyc:'monthly',cfx:last?last.cfx:''}}]}
+  if(op==='add'||op==='addmany'){if(!name||!(a>0)||a>DUE_MAX||!FIN_CUR.has(cu)||!DUE_DAY.test(dd))throw new Err(400,'Invalid due');return[{k:'chg',id:(op==='add'&&cid&&DUE_ID.test(cid))?cid:'c'+Date.now().toString(36)+rnd(4),v:{n:name,a,cur:cu,d:dd,by:''}}]}
+  if(op==='amend'){if(!DUE_ID.test(cid)||(b.a!==undefined&&(!(a>0)||a>DUE_MAX)))throw new Err(400,'Invalid due');const c=dueFold(rows||[]).chg.get(cid);if(!c||c.x)throw new Err(404,'due not found');return[{k:'chga',id:cid,v:{n:b.n!==undefined?name||c.n:c.n,a:b.a!==undefined?a:c.a}}]}
+  if(op==='cancel'){if(!DUE_ID.test(cid))throw new Err(400,'Invalid due');return[{k:'chgx',id:cid}]}
+  throw new Err(400,'bad request')};
+ const out=await dueRetry(async()=>{
+  const rows=await dueEnsure(env,C.ip,book,sids,id=>sm.get(id)),gs=[],res=[],logs=[];
+  for(const sid of sids){let r=rows.get(sid)||[];const before=dueView(dueFold(r)),ops=opsFor(sid,r),add=await dueApply(env,s,book,sid,r,ops);
+   if(add.length)gs.push({sid,add,rows:r});const v=dueView(dueFold(r));res.push({sid,added:add.length,id:ops[0]&&ops[0].id||undefined,fields:dueFields(v)});
+   if(add.length)logs.push(sq(env,'INSERT INTO fin_due_log(sub,sid,at,by_ph,role,b,a) VALUES(?,?,?,?,?,?,?)',s.sub,sid,iso(),String(s.ph||''),s.role,dueFp(dueFields(before)).slice(0,4000),dueFp(dueFields(v)).slice(0,4000)))}
+  await dueFlush(env,book,gs);for(let i=0;i<logs.length;i+=400)await env.DB.batch(logs.slice(i,i+400));return res});
+ return J({ok:true,results:out.slice(0,200),count:out.length})}
+/* the Admin can ask the server to re-check every signed chain (and that the current figures still match them), 200 students at a time */
+async function finAudit(C){const s=await need(C,['Admin']),env=C.env;if(hitMem('fau:'+s.sub,30,60000))throw new Err(429,'Too many requests');
+ const book=await finBook(env,s.sub),after=dueSid(C.b.after),ids=((await sq(env,'SELECT sid FROM due_cur WHERE book=?1 AND sid>?2 ORDER BY sid LIMIT 201',book,after).all()).results||[]).map(r=>r.sid),more=ids.length>200;if(more)ids.pop();
+ const rows=await dueRows(env,book,ids),cur=new Map(),bad=[];
+ for(let i=0;i<ids.length;i+=400)for(const r of (await sq(env,'SELECT sid,v FROM due_cur WHERE book=?1 AND sid IN (SELECT value FROM json_each(?2))',book,JSON.stringify(ids.slice(i,i+400))).all()).results||[])cur.set(r.sid,r.v);
+ for(const id of ids){const r=rows.get(id)||[];try{await dueVerify(env,C.ip,book,id,r);if(JSON.stringify(dueView(dueFold(r)))!==cur.get(id))bad.push({sid:id,why:'current figures differ from the signed chain'})}catch(e){if(!(e instanceof Err))throw e;bad.push({sid:id,why:'chain broken'})}}
+ return J({ok:!bad.length,checked:ids.length,bad,next:more?ids[ids.length-1]:null})}
+Object.assign(R,{'/api/fin/statement':finStatement,'/api/fin/dues':finDues,'/api/fin/collect':finCollect,'/api/fin/due':finDueCmd,'/api/fin/audit':finAudit,'/api/g/fees':gFees});
 const MUTATING=new Set(['/api/ws/save','/api/ws/create','/api/g/sync','/api/backup','/api/preferences']);
 /* a browser that navigates away, types fast or loses signal aborts its request; that is normal, not a server fault */
 const isGone=e=>{const m=String(e&&(e.message||e)||'');return !!e&&(e.name==='AbortError'||/client disconnected|can'?t read from request stream|request stream|network connection lost|aborted/i.test(m))};
