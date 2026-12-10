@@ -213,6 +213,17 @@ const SCHEMA=[
  'ALTER TABLE fin_claim ADD COLUMN cap INTEGER',
  'CREATE INDEX IF NOT EXISTS idx_fin_claim_c ON fin_claim(book,c)',
  'CREATE TABLE IF NOT EXISTS fin_idem(book TEXT NOT NULL,idem TEXT NOT NULL,fp TEXT NOT NULL,res TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(book,idem))']] /* the fee book (signed chain per student), its current figures, the smallest payable amount each receipt allowed, and repeat-safe collection */
+,['5.0',['CREATE TABLE IF NOT EXISTS att_cfg(sub TEXT PRIMARY KEY,j TEXT NOT NULL)',
+ 'CREATE TABLE IF NOT EXISTS att_dev(sub TEXT NOT NULL,id TEXT NOT NULL,name TEXT NOT NULL,kind TEXT NOT NULL,hash TEXT NOT NULL,at INTEGER NOT NULL,seen INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(sub,id))',
+ 'CREATE TABLE IF NOT EXISTS att_card(sub TEXT NOT NULL,kind TEXT NOT NULL,code TEXT NOT NULL,sid TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(sub,kind,code))',
+ 'CREATE TABLE IF NOT EXISTS att_unk(sub TEXT NOT NULL,kind TEXT NOT NULL,code TEXT NOT NULL,at INTEGER NOT NULL,dev TEXT NOT NULL DEFAULT \'\',PRIMARY KEY(sub,kind,code))',
+ 'CREATE TABLE IF NOT EXISTS att_scan(id INTEGER PRIMARY KEY AUTOINCREMENT,sub TEXT NOT NULL,sid TEXT NOT NULL,day TEXT NOT NULL,at INTEGER NOT NULL,status TEXT NOT NULL,method TEXT NOT NULL,dev TEXT NOT NULL DEFAULT \'\')',
+ 'CREATE UNIQUE INDEX IF NOT EXISTS idx_att_scan_u ON att_scan(sub,sid,day)',
+ 'CREATE INDEX IF NOT EXISTS idx_att_scan_i ON att_scan(sub,id)']]
+,['5.1',['CREATE TABLE IF NOT EXISTS stu_alias(sub TEXT NOT NULL,h TEXT NOT NULL,uid TEXT NOT NULL,PRIMARY KEY(sub,h))']] /* keyed fingerprint of a replaced student key -> the new one: old ID cards and out-of-date devices still reach the right student; the old key itself is not kept */
+,['5.2',['CREATE TABLE IF NOT EXISTS stu_rekeyed(sub TEXT PRIMARY KEY,at TEXT NOT NULL)',
+ "INSERT OR IGNORE INTO stu_rekeyed(sub,at) SELECT DISTINCT sub,datetime('now') FROM stu_alias",
+ 'DROP TABLE IF EXISTS stu_alias']] /* no trace of an old key is kept, only the fact that an institution's keys were replaced */
 ];
 let MIGRATED=null;
 function migrate(env){
@@ -582,6 +593,7 @@ async function commitParts(env,sub,o){
   st.push(sq(env,UPSERT,sub,k,rev,mode,0,s.length,mode===2?dk:(mode===1?null:s),at))}
  for(const k of o.del){const old=cur.get(k),rev=(old?old.rev:0)+1;nr[k]=rev;if(old&&old.dk)drop.push(old.dk);if(old&&+old.big===1)st.push(sq(env,'DELETE FROM ws_chunks WHERE sub=? AND k=?',sub,k));st.push(sq(env,UPSERT,sub,k,rev,0,1,0,null,at))}
  st.push(sq(env,'UPDATE ws_meta SET updated=? WHERE sub=?',at,sub));
+ if(o.extra)st.push(...o.extra);
  await env.DB.batch(st)
  }catch(e){
   if(made.length&&env.R2)for(const x of made)try{await env.R2.delete(x)}catch{} /* nothing was committed: remove the unused new objects */
@@ -813,7 +825,7 @@ const DM=[
  for(const k of['notes','chat','routine','hw','fbk'])if(!Array.isArray(P[k])){P[k]=[];ch.add(k)}
  for(const k of['att','tatt'])if(!isO(P[k])){P[k]={};ch.add(k)}
  if(typeof P.cur!=='string'||!P.cur){P.cur='BDT';ch.add('cur')}
- let m=+P.sn||0;for(const a of[...(P.students||[]),...(P.staff||[])]){const r=/(\d+)$/.exec(String(a&&a.id||''));if(r&&+r[1]>m)m=+r[1]}
+ let m=+P.sn||0;for(const a of[...(P.students||[]),...(P.staff||[])]){const r=/^(?:STU|STF)-(\d+)$/.exec(String(a&&a.id||''));if(r&&+r[1]>m)m=+r[1]}
  if(typeof P.sn!=='number'||P.sn<m){P.sn=m;ch.add('sn')}}}];
 async function snapshotTenant(env,sub,reason){
  if(!env.R2)return null;const rows=await readParts(env,sub,null),f=[];
@@ -1943,7 +1955,7 @@ async function feeDue(env,t,id){const r=await sq(env,"SELECT * FROM fee_due WHER
 
 /* ---- scheduling: recurring monthly rules and charges published on a date are created / announced lazily, on the first fee request after their time ---- */
 const feeNext=(ms,day)=>{const d=new Date(ms);return Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,Math.min(28,day||d.getUTCDate()),d.getUTCHours(),d.getUTCMinutes())};
-const feeExpand=(env,o)=>sq(env,"INSERT OR IGNORE INTO fee_due(id,sub,sid,cat,title,amt,cur,due_on,publish_at,status,nt,batch) SELECT ?1||':'||sid,?2,sid,?3,?4,?5,?6,?7,?8,'due',0,?1 FROM portal WHERE sub=?2 AND (?9='' OR json_extract(d,'$.stu.cls')=?9) AND (?10='' OR sid IN (SELECT value FROM json_each(?10)))",o.batch,o.sub,o.cat,o.title,o.amt,o.cur,o.due_on||'',o.at,o.cls||'',o.sids||'').run();
+const feeExpand=(env,o)=>sq(env,"INSERT OR IGNORE INTO fee_due(id,sub,sid,cat,title,amt,cur,due_on,publish_at,status,nt,batch) SELECT ?2||'~'||?1||':'||sid,?2,sid,?3,?4,?5,?6,?7,?8,'due',0,?1 FROM portal WHERE sub=?2 AND NOT EXISTS(SELECT 1 FROM fee_due d0 WHERE d0.sub=?2 AND d0.batch=?1 AND d0.sid=portal.sid) AND (?9='' OR json_extract(d,'$.stu.cls')=?9) AND (?10='' OR sid IN (SELECT value FROM json_each(?10)))",o.batch,o.sub,o.cat,o.title,o.amt,o.cur,o.due_on||'',o.at,o.cls||'',o.sids||'').run();
 async function feeNotifyNew(C,sub){const env=C.env,rows=(await sq(env,"SELECT id,sid,cat,title,amt,cur FROM fee_due WHERE sub=? AND status='due' AND nt=0 AND publish_at<=? LIMIT 300",sub,Date.now()).all()).results||[];if(!rows.length)return;
  await sq(env,'UPDATE fee_due SET nt=1 WHERE sub=?1 AND id IN (SELECT value FROM json_each(?2))',sub,JSON.stringify(rows.map(r=>r.id))).run();
  bg(C,inApp(env,sub,rows.map(r=>({sid:r.sid,ev:'Fee due',msg:'💳 ফি বকেয়া / Fee due: '+(r.title||r.cat)+' — '+r.amt+' '+r.cur+'. পরিশোধ করুন / Pay now.'})),C))}
@@ -2074,7 +2086,8 @@ async function feeVerify(C){const{env,u,ip}=C;await migrate(env);
  if(hitMem('fv:'+ip,40,60000))return new Response('Too many requests',{status:429,headers:hdr});
  const code=String(u.searchParams.get('c')||'').toLowerCase(),r=/^[0-9a-f]{24}$/.test(code)?await sq(env,'SELECT * FROM fee_receipt WHERE code=?',code).first():null,
   ok=!!r&&eq(await feeSig(env,{code:r.code,no:r.no,sub:r.sub,sid:r.sid,amt:r.amt,cur:r.cur,method:r.method,trx:r.trx,at:r.at}),r.sig);
- return new Response(feeRcptHtml(r,ok),{status:r?200:404,headers:hdr})}
+ let rr=r;if(r){const q=await sq(env,'SELECT uid FROM stu_uid WHERE sub=? AND sid=?',r.sub,r.sid).first();if(q)rr={...r,sid:q.uid}} /* the public receipt shows the student's number, never the internal key */
+ return new Response(feeRcptHtml(rr,ok),{status:r?200:404,headers:hdr})}
 
 /* ───────────── Global Online Admission ───────────── */
 const CAL={uk:['uk','united kingdom','britain','england','scotland','wales'],bangladesh:['bangladesh'],malaysia:['malaysia'],france:['france']};
@@ -2722,15 +2735,82 @@ async function sidIn(env,sub,raw){const t=digitsEn(String(raw??'').slice(0,40));
 async function uidMap(C){const s=await need(C,['Admin','Teacher','Accountant','Supervisor']),env=C.env,sub=s.sub,sts=await getJson(env,sub,'students');
  const have=new Map(((await sq(env,'SELECT sid,uid FROM stu_uid WHERE sub=?',sub).all()).results||[]).map(r=>[r.sid,r.uid]));
  const num=x=>+(/(\d+)$/.exec(String(x.id))||[])[1]||0,todo=(Array.isArray(sts)?sts:[]).filter(x=>x&&typeof x.id==='string'&&/^STU-\d{1,9}$/.test(x.id)&&!have.has(x.id)).sort((a,b)=>num(a)-num(b));
+ /* students born with the final ID (made by the app with the same formula) are only registered and checked here, never renamed */
+ for(const x of(Array.isArray(sts)?sts:[]).filter(x=>x&&typeof x.id==='string'&&/^\d{5,12}$/.test(x.id)&&!have.has(x.id)&&+x.id.slice(4)>0&&uidMake(x.id.slice(0,2),+x.id.slice(4))===x.id)){
+  try{await sq(env,'INSERT INTO stu_uid(sub,sid,uid) VALUES(?,?,?)',sub,x.id,x.id).run();have.set(x.id,x.id);await sq(env,'INSERT INTO stu_ctr(sub,yy,n) VALUES(?1,?2,?3) ON CONFLICT(sub,yy) DO UPDATE SET n=MAX(n,?3)',sub,x.id.slice(0,2),+x.id.slice(4)).run()}catch{}}
  const first=have.size===0,yr=new Date(first?(Date.parse(await getJson(env,sub,'created'))||Date.now()):Date.now()).getUTCFullYear(),yy=String(yr%100).padStart(2,'0');
- for(const x of todo){const r=await sq(env,'INSERT INTO stu_ctr(sub,yy,n) VALUES(?1,?2,1) ON CONFLICT(sub,yy) DO UPDATE SET n=n+1 RETURNING n',sub,yy).first();
+ for(const x of todo){const ex=await sq(env,'SELECT uid FROM stu_uid WHERE sub=? AND sid=?',sub,x.id).first();if(ex){have.set(x.id,ex.uid);continue} /* a parallel request already numbered this student: do not take a number for nothing */
+  const r=await sq(env,'INSERT INTO stu_ctr(sub,yy,n) VALUES(?1,?2,1) ON CONFLICT(sub,yy) DO UPDATE SET n=n+1 RETURNING n',sub,yy).first();
   if(!r||r.n>999999)throw new Err(409,'Student serial limit reached for this year');const u=uidMake(yy,r.n);
-  try{await sq(env,'INSERT INTO stu_uid(sub,sid,uid) VALUES(?,?,?)',sub,x.id,u).run();have.set(x.id,u)}catch{const q=await sq(env,'SELECT uid FROM stu_uid WHERE sub=? AND sid=?',sub,x.id).first();if(q)have.set(x.id,q.uid)}}
- return J({ok:true,map:Object.fromEntries(have)})}
+  try{await sq(env,'INSERT INTO stu_uid(sub,sid,uid) VALUES(?,?,?)',sub,x.id,u).run();have.set(x.id,u)}catch{const q=await sq(env,'SELECT uid FROM stu_uid WHERE sub=? AND sid=?',sub,x.id).first();if(q)have.set(x.id,q.uid);
+   /* the number was not used: hand it back, unless a later number was already issued (then it stays skipped and is never reused) */
+   try{await sq(env,'UPDATE stu_ctr SET n=n-1 WHERE sub=?1 AND yy=?2 AND n=?3',sub,yy,r.n).run()}catch{}}}
+ const ctr=Object.fromEntries(((await sq(env,'SELECT yy,n FROM stu_ctr WHERE sub=?',sub).all()).results||[]).map(r=>[r.yy,r.n]));
+ return J({ok:true,map:Object.fromEntries(have),ctr})}
 /* the guardian or student portal asks for its own student's number (the session token is the only proof needed) */
 async function gUid(C){const t=JSON.parse(await C.env.KV.get('gt:'+String(C.b.token||'').slice(0,60))||'null');if(!t)throw new Err(401,'expired');
  const r=await sq(C.env,'SELECT uid FROM stu_uid WHERE sub=? AND sid=?',t.sub,t.sid).first();return J({ok:true,sid:t.sid,uid:r?r.uid:null})}
 Object.assign(R,{'/api/uid/map':uidMap,'/api/g/uid':gUid});
+/* ───────────── automatic attendance ─────────────
+   Four ways in, one door out: QR / barcode (USB scanner or a screen scanner page), the teacher's phone camera, RFID / NFC taps and fingerprint readers.
+   Every scan lands in att_scan (one row per student per day: the first scan wins, repeats are told "already marked"), then the guardian gets the in-app alert
+   (+ web push), the student's notice board gets one line, and the school app picks the row up and fills its attendance register. */
+const attDef=()=>({m:{qr:true,phone:true,rfid:false,finger:false},late:'',g:true,b:true});
+async function attCfg(env,sub){const r=await sq(env,'SELECT j FROM att_cfg WHERE sub=?',sub).first();let c={};try{c=JSON.parse((r&&r.j)||'{}')}catch{}const d=attDef();
+ return{m:{...d.m,...(isO(c.m)?Object.fromEntries(Object.entries(c.m).filter(([k])=>k in d.m).map(([k,v])=>[k,v===true])):{})},late:/^([01]\d|2[0-3]):[0-5]\d$/.test(String(c.late||''))?c.late:'',g:c.g!==false,b:c.b!==false}}
+const attStu=async(env,sub,sid)=>{const f=a=>Array.isArray(a)?a.find(x=>x&&String(x.id).toUpperCase()===sid):null;
+ let s=f(await memo('attst:'+sub,6000,()=>getJson(env,sub,'students')));if(!s){MEM.delete('attst:'+sub);s=f(await memo('attst:'+sub,6000,()=>getJson(env,sub,'students')))}return s||null};
+async function attTell(env,C,sub,sid,st,status,cfg){
+ const im=await instInfo(env,sub).catch(()=>null),inst=str(im&&im.n,80)||'ClasSphera',name=String(st.name||'').replace(/[^\p{L}\p{M}\p{N} ,'’()&.-]/gu,'').replace(/\s+/g,' ').trim().slice(0,60),msg=attMsg(name,status,inst);
+ if(cfg.g)await inApp(env,sub,[{sid,ev:'attendance',name,msg}],C); /* in-app alert; inApp also sends the web push with the full text */
+ if(cfg.b){const at=Date.now();await sq(env,"INSERT INTO portal_out(sub,sid,k,x,u,at,meta) SELECT ?1,?2,'b',?3,0,?4,?5 WHERE EXISTS(SELECT 1 FROM portal WHERE sub=?1 AND sid=?2)",sub,sid,msg,at,JSON.stringify({exp:at+864e5})).run().catch(()=>{})}} /* notice-board line, gone after a day */
+async function attScan(C){const{env,b}=C;let sub,dev='',method;
+ if(b.key){ /* a device (ESP32 reader): institution + device id + secret key */
+  sub=wsn(b.sub);const id=str(b.dev,16),key=String(b.key||'');if(!SUBRX.test(sub)||!/^[0-9a-f]{8}$/.test(id)||!/^[0-9a-f]{32}$/.test(key))throw new Err(401,'unauthorized');
+  const d=await sq(env,'SELECT kind,hash FROM att_dev WHERE sub=? AND id=?',sub,id).first();
+  if(!d||!eq(d.hash,await sha(key))){await fail(env,C.ip,'attendance device '+sub);throw new Err(401,'unauthorized')}
+  if(hitMem('attd:'+sub+id,240,60000))throw new Err(429,'too many scans');dev=id;method=d.kind;
+  bg(C,sq(env,'UPDATE att_dev SET seen=? WHERE sub=? AND id=?',Date.now(),sub,id).run())}
+ else{const s=await need(C,['Admin','Teacher','Supervisor']);sub=s.sub;method=b.method==='phone'?'phone':'qr';if(hitMem('atts:'+s.sub+s.ph,240,60000))throw new Err(429,'too many scans')}
+ if(hitMem('att:'+sub,8000,86400000))throw new Err(429,'daily limit');
+ const cfg=await attCfg(env,sub);if(!cfg.m[method])throw new Err(403,'This attendance method is switched off in settings');
+ const raw=String(b.code==null?'':b.code).slice(0,80);let sid='';
+ if(method==='qr'||method==='phone'){const t=raw.split('|').pop().trim();if(!t)throw new Err(400,'empty code');sid=await sidIn(env,sub,t)}
+ else{const k=str(raw,32).toUpperCase();if(!/^[0-9A-Z]{1,32}$/.test(k))throw new Err(400,'bad code');
+  const r=await sq(env,'SELECT sid FROM att_card WHERE sub=? AND kind=? AND code=?',sub,method,k).first();
+  if(!r){await sq(env,'INSERT INTO att_unk(sub,kind,code,at,dev) VALUES(?,?,?,?,?) ON CONFLICT(sub,kind,code) DO UPDATE SET at=excluded.at,dev=excluded.dev',sub,method,k,Date.now(),dev).run();throw new Err(404,'This card is not given to any student yet')}
+  sid=String(r.sid).toUpperCase()}
+ const st=sid?await attStu(env,sub,sid):null;if(!st)throw new Err(404,'No student has this ID');
+ const now=new Date(Date.now()+216e5),day=now.toISOString().slice(0,10),hm=now.toISOString().slice(11,16),status=cfg.late&&hm>=cfg.late?'late':'present';
+ const ins=await sq(env,'INSERT OR IGNORE INTO att_scan(sub,sid,day,at,status,method,dev) VALUES(?,?,?,?,?,?,?)',sub,sid,day,Date.now(),status,method,dev).run(),fresh=!!(ins.meta&&ins.meta.changes>0);
+ let shown=status,when=hm;if(!fresh){const o=await sq(env,'SELECT status,at FROM att_scan WHERE sub=? AND sid=? AND day=?',sub,sid,day).first();if(o){shown=o.status;when=new Date(+o.at+216e5).toISOString().slice(11,16)}}
+ else{bg(C,attTell(env,C,sub,sid,st,status,cfg));if(Math.random()<.01)bg(C,sq(env,'DELETE FROM att_scan WHERE sub=? AND day<?',sub,new Date(Date.now()+216e5-60*864e5).toISOString().slice(0,10)).run())}
+ const u=await sq(env,'SELECT uid FROM stu_uid WHERE sub=? AND sid=?',sub,sid).first();
+ return J({ok:true,dup:!fresh,name:str(st.name,80),cls:str(st.cls,40),id:u?u.uid:sid,status:shown,time:when,method})}
+async function attPull(C){const s=await need(C,['Admin','Teacher','Supervisor','Accountant']),since=Math.max(0,Math.floor(+C.b.since)||0),from=new Date(Date.now()+216e5-864e5).toISOString().slice(0,10);
+ const rows=(await sq(C.env,'SELECT id,sid,day,at,status,method FROM att_scan WHERE sub=? AND id>? AND day>=? ORDER BY id LIMIT 500',s.sub,since,from).all()).results||[];
+ return J({ok:true,rows,last:rows.length?rows[rows.length-1].id:since})}
+async function attAdmin(C){const s=await need(C,['Admin']),env=C.env,sub=s.sub,b=C.b,op=String(b.op||'get');
+ if(hitMem('atta:'+sub,300,3600000))throw new Err(429,'rate limited');
+ if(op==='set'){const d=attDef(),c=isO(b.cfg)?b.cfg:{},n={m:{},late:/^([01]\d|2[0-3]):[0-5]\d$/.test(String(c.late||''))?c.late:'',g:c.g!==false,b:c.b!==false};
+  for(const k of Object.keys(d.m))n.m[k]=isO(c.m)?c.m[k]===true:d.m[k];
+  await sq(env,'INSERT INTO att_cfg(sub,j) VALUES(?,?) ON CONFLICT(sub) DO UPDATE SET j=excluded.j',sub,JSON.stringify(n)).run()}
+ else if(op==='devNew'){const kind=String(b.kind||''),name=str(b.name,40)||'Reader';if(!['rfid','finger'].includes(kind))throw new Err(400,'bad kind');
+  const n=(await sq(env,'SELECT COUNT(*) c FROM att_dev WHERE sub=?',sub).first()).c;if(n>=10)throw new Err(409,'At most 10 devices');
+  const id=rnd(4),key=rnd(16);await sq(env,'INSERT INTO att_dev(sub,id,name,kind,hash,at) VALUES(?,?,?,?,?,?)',sub,id,name,kind,await sha(key),Date.now()).run();
+  const c=await attCfg(env,sub);c.m[kind]=true;await sq(env,'INSERT INTO att_cfg(sub,j) VALUES(?,?) ON CONFLICT(sub) DO UPDATE SET j=excluded.j',sub,JSON.stringify(c)).run(); /* a registered reader switches its method on */
+  return J({ok:true,id,key,sub,url:C.u.origin+'/api/att/scan'})}
+ else if(op==='devDel'){await sq(env,'DELETE FROM att_dev WHERE sub=? AND id=?',sub,str(b.id,16)).run()}
+ else if(op==='cardSet'){const kind=String(b.kind||''),code=str(b.code,32).toUpperCase(),sid=str(b.sid,24).toUpperCase();
+  if(!['rfid','finger'].includes(kind)||!/^[0-9A-Z]{1,32}$/.test(code))throw new Err(400,'bad card');MEM.delete('attst:'+sub);if(!(await attStu(env,sub,sid)))throw new Err(404,'No student has this ID');
+  await sq(env,'INSERT INTO att_card(sub,kind,code,sid,at) VALUES(?,?,?,?,?) ON CONFLICT(sub,kind,code) DO UPDATE SET sid=excluded.sid,at=excluded.at',sub,kind,code,sid,Date.now()).run();
+  await sq(env,'DELETE FROM att_unk WHERE sub=? AND kind=? AND code=?',sub,kind,code).run()}
+ else if(op==='cardDel'){await sq(env,'DELETE FROM att_card WHERE sub=? AND kind=? AND code=?',sub,String(b.kind||''),str(b.code,32).toUpperCase()).run()}
+ else if(op!=='get')throw new Err(400,'bad op');
+ const all=async(q,...a)=>(await sq(env,q,...a).all()).results||[];
+ return J({ok:true,cfg:await attCfg(env,sub),devs:await all('SELECT id,name,kind,seen,at FROM att_dev WHERE sub=? ORDER BY at',sub),cards:await all('SELECT kind,code,sid FROM att_card WHERE sub=? ORDER BY at DESC LIMIT 800',sub),unk:await all('SELECT kind,code,at FROM att_unk WHERE sub=? AND at>? ORDER BY at DESC LIMIT 12',sub,Date.now()-7*864e5)})}
+Object.assign(R,{'/api/att/scan':attScan,'/api/att/pull':attPull,'/api/att/admin':attAdmin});
+
 /* ───── What a student owes (monthly fee, added dues) can be changed by the Admin only, and every change is written to an append-only log ───── */
 /* ───── Due book: the SERVER owns what every student owes ─────
    The monthly fee, the fee history and every added due (exam, admission ...) live in due_tx: one signed (HMAC) hash-chain per student, append-only (the database refuses UPDATE and DELETE).
@@ -2792,9 +2872,9 @@ function dueFee(st,m,ign){const pl=st.plans;if(!pl.length)return 0;const last=pl
 /* one student's months and dues. cl: month -> {p: paid, cap: smallest payable amount any receipt allowed}; the rest of the fee is a waiver */
 function dueMonths(st,cl,now){const last=st.plans[st.plans.length-1];if(!last&&!cl.size)return[];
  let m=last?(last.start||st.born||now):now;for(const k of cl.keys())if(k<m)m=k;const lo=ymAdd(now,-119);if(m<lo)m=lo;const out=[];
- for(;m<=now;m=ymAdd(m,1)){const c=cl.get(m)||{p:0,cap:null},fee=dueFee(st,m,c.p>0),w=c.cap!=null&&c.cap<fee?dueR2(fee-c.cap):0;out.push({m,fee,paid:c.p,waived:w,due:Math.max(0,dueR2(fee-w-c.p))})}
+ for(;m<=now;m=ymAdd(m,1)){const c=cl.get(m)||{p:0,cap:null},fee=dueFee(st,m,c.p>0),w=c.cap!=null&&c.cap<fee?Math.max(0,dueR2(Math.min(fee-c.cap,fee-c.p))):0;out.push({m,fee,paid:c.p,waived:w,due:Math.max(0,dueR2(fee-w-c.p))})}
  return out}
-const dueCharges=(chg,D)=>chg.map(c=>{const x=D.get(c.id)||{p:0,cap:null},w=x.cap!=null&&x.cap<c.a?dueR2(c.a-x.cap):0;return{id:c.id,n:c.n,a:c.a,cur:c.cur,d:c.d,paid:x.p,waived:w,bal:Math.max(0,dueR2(c.a-w-x.p))}});
+const dueCharges=(chg,D)=>chg.map(c=>{const x=D.get(c.id)||{p:0,cap:null},w=x.cap!=null&&x.cap<c.a?Math.max(0,dueR2(Math.min(c.a-x.cap,c.a-x.p))):0;return{id:c.id,n:c.n,a:c.a,cur:c.cur,d:c.d,paid:x.p,waived:w,bal:Math.max(0,dueR2(c.a-w-x.p))}});
 /* what changed between the stored record o and the one the app sent n */
 function dueDelta(o,n){const a=dueWant(o,true),keep={plan:['fitems','feeAmt','ffrom','feeCyc','cfx'].every(k=>String(n[k]==null?'':n[k])===String(isO(o)&&o[k]!=null?o[k]:'')),ids:new Set(a.ch.keys())},b=dueWant(n,false,keep),ops=[];
  if(JSON.stringify([a.it,a.start,a.cyc,a.cfx])!==JSON.stringify([b.it,b.start,b.cyc,b.cfx]))ops.push({k:'plan',v:{it:b.it,start:b.start,cyc:b.cyc,cfx:b.cfx}});
@@ -2815,7 +2895,7 @@ async function dueStatements(env,book,sids){const out=new Map(),vs=new Map();if(
  for(let i=0;i<sids.length;i+=400)for(const r of (await sq(env,'SELECT sid,v FROM due_cur WHERE book=?1 AND sid IN (SELECT value FROM json_each(?2))',book,JSON.stringify(sids.slice(i,i+400))).all()).results||[]){try{vs.set(r.sid,JSON.parse(r.v))}catch{}}
  const ids=[];for(const v of vs.values())for(const c of v.chg||[])ids.push(c.id);
  const{F,D}=await dueClaims(env,book,[...vs.keys()],ids),now=dueYM();
- for(const[sid,v]of vs){const st={plans:v.plans||[],born:v.born||''},months=dueMonths(st,F.get(sid)||new Map(),now),charges=dueCharges(v.chg||[],D),last=st.plans[st.plans.length-1],cm=months.find(x=>x.m===now);
+ for(const[sid,v]of vs){const paid=F.get(sid)||new Map(),st={plans:v.plans||[],born:[v.born||'',...paid.keys()].filter(Boolean).sort()[0]||''},months=dueMonths(st,paid,now),charges=dueCharges(v.chg||[],D),last=st.plans[st.plans.length-1],cm=months.find(x=>x.m===now);
   out.set(sid,{items:last?last.it.map(i=>({n:i[0],a:i[1]})):[],total:last?dueTot(last):0,start:last?(last.start||st.born):'',month:now,months,charges,paidNow:cm?dueR2(cm.paid+cm.waived):0,
    dueTotal:dueR2(months.reduce((t,x)=>t+x.due,0)+charges.reduce((t,x)=>t+x.bal,0))})}
  return out}
@@ -2982,6 +3062,44 @@ async function finReceipt(C){const s=await need(C,['Admin','Accountant']),c=Numb
  const r=await sq(C.env,'INSERT INTO fin_seq(book,n) VALUES(?1,?2) ON CONFLICT(book) DO UPDATE SET n=n+?2 RETURNING n',await finBook(C.env,s.sub),c).first();
  return J({ok:true,numbers:Array.from({length:c},(_,i)=>'S-'+(1000+r.n-c+1+i))})}
 Object.assign(R,{'/api/fin/sync':finSync,'/api/fin/rows':finRows,'/api/fin/receipt':finReceipt,'/api/fin/history':finHistory});
+/* Receipts written before the fee book (and online approvals) say nothing about what they paid, so the book showed those months as unpaid.
+   This links them once. No money is written or changed: only claims are added, only for a recorded, live Income receipt that has none,
+   never more than the receipt amount or what the month / due still lacks. bk = [code, paid, waived]. */
+async function finOld(C){const s=await need(C,['Admin','Accountant']),env=C.env,list=C.b.items;
+ if(!(await moneyEdit(env,s)))throw new Err(403,MONEY_MSG,{code:'money_locked'});
+ if(hitMem('fol:'+s.sub,60,60000))throw new Err(429,'Too many requests');
+ if(!Array.isArray(list)||list.length>1000)throw new Err(400,'bad request');
+ const book=await finBook(env,s.sub),post=new Map(),dead=new Set();
+ for(const r of await finLoad(C,book)){if(r.kind==='post')post.set(r.k,r);else dead.add(r.k)}
+ const done=new Set(((await sq(env,'SELECT DISTINCT k FROM fin_claim WHERE book=?1 AND k IN (SELECT value FROM json_each(?2))',book,JSON.stringify(list.map(x=>String(x&&x.k||'')))).all()).results||[]).map(r=>r.k));
+ const todo=[],F=new Set(),D=new Set();
+ for(const x of list){const k=String(x&&x.k||''),r=post.get(k);if(!r||r.t!=='Income'||dead.has(k)||done.has(k)||!Array.isArray(x.bk)||x.bk.length>60)continue;done.add(k);
+  const cl=[];for(const q of x.bk){const code=String(q&&q[0]||''),sc=finScale(r.cur),p=Math.round(Number(q&&q[1])*sc),w=Math.max(0,Math.round(Number(q&&q[2]||0)*sc));
+   if(!(p>0)||!Number.isSafeInteger(p)||!Number.isSafeInteger(w))continue;
+   const f=/^F\|([^|]{1,40})\|(\d{4}-(?:0[1-9]|1[0-2]))$/.exec(code),d=/^D\|([A-Za-z0-9._-]{1,60})$/.exec(code);
+   if(f){const sid=dueSid(f[1]);F.add(sid);cl.push({sid,m:f[2],c:'F|'+sid+'|'+f[2],p,w})}else if(d){D.add(d[1]);cl.push({id:d[1],c:code,p,w})}}
+  if(cl.length)todo.push({r,cl})}
+ if(!todo.length)return J({ok:true,linked:0});
+ await dueSeedBulk(env,C.ip,s.sub,3000);
+ const own=new Map(),ids=[...D];
+ for(let i=0;i<ids.length;i+=400)for(const r of (await sq(env,"SELECT DISTINCT ref,sid FROM due_tx WHERE book=?1 AND kind='chg' AND ref IN (SELECT value FROM json_each(?2))",book,JSON.stringify(ids.slice(i,i+400))).all()).results||[])own.set(r.ref,r.sid);
+ const sids=[...new Set([...F,...own.values()])],stt=new Map();
+ for(const[sid,r]of await dueRows(env,book,sids)){await dueVerify(env,C.ip,book,sid,r);stt.set(sid,dueFold(r))}
+ const got=await dueClaims(env,book,sids,ids),have=new Map(),ins=[];let linked=0;
+ for(const[sid,m]of got.F)for(const[mo,v]of m)have.set('F|'+sid+'|'+mo,v.p);
+ for(const[id,v]of got.D)have.set('D|'+id,v.p);
+ todo.sort((a,b)=>a.r.seq-b.r.seq);
+ for(const{r,cl}of todo){const sc=finScale(r.cur),seen=new Set();let left=r.amt,n=0;
+  for(const q of cl){if(seen.has(q.c))continue;let full=0;
+   if(q.m){const st=stt.get(q.sid);if(st)full=Math.round(dueFee(st,q.m,true)*sc)}
+   else{const sid=own.get(q.id),c=sid&&stt.get(sid)&&stt.get(sid).chg.get(q.id);if(c&&!c.x&&c.cur===r.cur)full=Math.round(c.a*sc)}
+   const old=Math.round((have.get(q.c)||0)*sc),p=Math.min(q.p,left,full-old);if(!(p>0))continue;
+   const cap=q.w>0&&full-q.w>=old+p?full-q.w:null;seen.add(q.c);left-=p;n++;have.set(q.c,(old+p)/sc);
+   ins.push(sq(env,'INSERT OR IGNORE INTO fin_claim(book,k,c,p,cap) VALUES(?,?,?,?,?)',book,r.k,q.c,p,cap))}
+  if(n)linked++}
+ for(let i=0;i<ins.length;i+=400)await env.DB.batch(ins.slice(i,i+400));
+ return J({ok:true,linked})}
+Object.assign(R,{'/api/fin/old':finOld});
 /* ───── Server-side accounts: statements, dues list, collection, fee commands, audit. The app only shows what these return. ───── */
 const dueSid=v=>String(v==null?'':v).toUpperCase().slice(0,40);
 async function dueStudents(env,sub){const a=await getJson(env,sub,'students'),m=new Map();for(const x of Array.isArray(a)?a:[])if(isO(x)&&typeof x.id==='string'&&x.id)m.set(x.id.toUpperCase(),x);return m}
@@ -3071,6 +3189,99 @@ async function finAudit(C){const s=await need(C,['Admin']),env=C.env;if(hitMem('
  for(const id of ids){const r=rows.get(id)||[];try{await dueVerify(env,C.ip,book,id,r);if(JSON.stringify(dueView(dueFold(r)))!==cur.get(id))bad.push({sid:id,why:'current figures differ from the signed chain'})}catch(e){if(!(e instanceof Err))throw e;bad.push({sid:id,why:'chain broken'})}}
  return J({ok:!bad.length,checked:ids.length,bad,next:more?ids[ids.length-1]:null})}
 Object.assign(R,{'/api/fin/statement':finStatement,'/api/fin/dues':finDues,'/api/fin/collect':finCollect,'/api/fin/due':finDueCmd,'/api/fin/audit':finAudit,'/api/g/fees':gFees});
+/* ───── Replacing the old STU- student keys with the final ID, everywhere, in one atomic step ───── */
+const REK=/(?<![A-Za-z])STU-\d{1,9}(?!\d)/gi;
+const rekHas=t=>typeof t==='string'&&t.search(REK)>=0;
+const rekFind=(t,into)=>{if(typeof t==='string')for(const m of t.match(REK)||[])into.add(m.toUpperCase())};
+const rekText=(t,map)=>typeof t==='string'?t.replace(REK,m=>map.get(m.toUpperCase())||m):t;
+const REK_TABLES=['portal','portal_inbox','portal_out','portal_rx','portal_seen','portal_pin','portal_file','push_subs','push_q','fee_due','fee_rule','fee_pay','pz_drafts','gv_prof','fin_due_log','att_card','att_scan','notifications','events','prefs','alerts','audit','due_cur','fin_claim','fin_idem','kvx'];
+const REK_SKIP={portal_file:['data','rk','fid']};
+const REK_BOOK=new Set(['due_cur','fin_claim','fin_idem']);
+const rekWhere=t=>REK_BOOK.has(t)?'book=?1':t==='notifications'?'workspace_sub=?1':t==='audit'?"detail LIKE ?1||' %'":t==='kvx'?"k LIKE 'gt:%' AND json_valid(v) AND json_extract(v,'$.sub')=?1":'sub=?1';
+/* every row (in one institution) that still holds an old key */
+async function rekRows(env,sub,book){const out=[];
+ const info=await env.DB.batch(REK_TABLES.map(t=>env.DB.prepare('PRAGMA table_info('+t+')'))),
+  plan=REK_TABLES.map((t,i)=>({t,cols:(info[i].results||[]).filter(c=>/TEXT/i.test(c.type)&&!['sub','book','workspace_sub'].includes(c.name)&&!(REK_SKIP[t]||[]).includes(c.name)).map(c=>c.name)})).filter(p=>p.cols.length),
+  res=await env.DB.batch(plan.map(p=>sq(env,`SELECT rowid AS _r,${p.cols.join(',')} FROM ${p.t} WHERE (${rekWhere(p.t)}) AND (${p.cols.map(c=>c+" LIKE '%STU-%'").join(' OR ')})`,REK_BOOK.has(p.t)?book:sub)));
+ plan.forEach((p,i)=>{const hit=(res[i].results||[]).filter(r=>p.cols.some(c=>rekHas(r[c])));if(hit.length)out.push({...p,rows:hit})});
+ return out}
+/* old -> new for the given keys; a key that never had a number (a deleted student) gets one now */
+async function rekMap(env,sub,tokens){const map=new Map(),all=[...tokens];if(!all.length)return map;
+ for(const r of (await sq(env,'SELECT sid,uid FROM stu_uid WHERE sub=?1 AND sid IN (SELECT value FROM json_each(?2))',sub,JSON.stringify(all)).all()).results||[])map.set(r.sid.toUpperCase(),r.uid);
+ const rest=all.filter(t=>!map.has(t));
+ if(rest.length){const yy=String(new Date(Date.parse(await getJson(env,sub,'created'))||Date.now()).getUTCFullYear()%100).padStart(2,'0');
+  for(const t of rest.sort((a,b)=>+a.slice(4)-+b.slice(4))){
+   const r=await sq(env,'INSERT INTO stu_ctr(sub,yy,n) VALUES(?1,?2,1) ON CONFLICT(sub,yy) DO UPDATE SET n=n+1 RETURNING n',sub,yy).first();
+   if(!r||r.n>999999)throw new Err(409,'Student serial limit reached for this year');
+   await sq(env,'INSERT OR IGNORE INTO stu_uid(sub,sid,uid) VALUES(?,?,?)',sub,t,uidMake(yy,r.n)).run();
+   map.set(t,(await sq(env,'SELECT uid FROM stu_uid WHERE sub=? AND sid=?',sub,t).first()).uid)}}
+ return map}
+/* everything stored for the institution that still names an old key */
+async function rekScan(env,sub){
+ const book=await finBook(env,sub),tokens=new Set(),parts=[];
+ for(const[k,x]of await readParts(env,sub,null)){if(x.deleted||!x.raw||k==='led'||k==='rk'||!rekHas(x.raw))continue;rekFind(x.raw,tokens);parts.push([k,x])}
+ const tables=await rekRows(env,sub,book);
+ for(const g of tables)for(const r of g.rows)for(const c of g.cols)rekFind(r[c],tokens);
+ const due=(await sq(env,"SELECT DISTINCT sid FROM due_tx WHERE book=? AND (sid LIKE 'STU-%' OR body LIKE '%STU-%')",book).all()).results||[];
+ for(const r of due){rekFind(r.sid,tokens);}
+ const rc=(await sq(env,"SELECT rowid AS _r,code,no,sub,sid,amt,cur,method,trx,at,sig FROM fee_receipt WHERE sub=? AND sid LIKE 'STU-%'",sub).all()).results||[];
+ for(const r of rc)rekFind(r.sid,tokens);
+ return{book,tokens,parts,tables,due:due.map(r=>r.sid),rc}}
+const rekChunks=a=>{const out=[];let cur=[],n=0;for(const x of a){const s=JSON.stringify(x);if(cur.length&&n+s.length>400000){out.push('['+cur.join(',')+']');cur=[];n=0}cur.push(s);n+=s.length}if(cur.length)out.push('['+cur.join(',')+']');return out};
+async function rekRun(C,s){const env=C.env,sub=s.sub,b=C.b;
+ const S0=await rekScan(env,sub),{book}=S0,led=(await readParts(env,sub,['led'])).get('led'),hasLed=!!(led&&!led.deleted&&led.raw);
+ if(hasLed&&!(isO(b.led)&&typeof b.led.iv==='string'&&typeof b.led.ct==='string'))throw new Err(409,'Open the finance vault first: it also holds student keys');
+ const map=await rekMap(env,sub,S0.tokens),st=[];
+ /* the fee book: the old chain is verified first, then written and signed again under the new key */
+ const dr=await dueRows(env,book,S0.due),upd=[];
+ for(const[sid,rows]of dr){await dueVerify(env,C.ip,book,sid,rows);let prev='';
+  for(const r of rows){const x={...r,book,sid:rekText(sid,map),ref:rekText(r.ref,map),body:rekText(r.body,map),prev};x.mac=prev=await dueMac(env,x);upd.push({o:sid,n:r.n,s:x.sid,ref:x.ref,body:x.body,prev:x.prev,mac:x.mac})}}
+ const rcu=[];
+ for(const r of S0.rc){if(!eq(await feeSig(env,r),r.sig))throw new Err(423,'A fee receipt failed its signature check: '+r.no);const sid=rekText(r.sid,map);rcu.push({_r:r._r,sid,sig:await feeSig(env,{...r,sid})})}
+ const trg=SCHEMA.flatMap(x=>x[1]).filter(q=>/^CREATE TRIGGER IF NOT EXISTS (fin_claim_n[ud]|stu_uid_n[ud]|fin_due_n[ud]|due_tx_n[ud]) /.test(q));
+ for(const q of trg)st.push(env.DB.prepare('DROP TRIGGER IF EXISTS '+q.split(' ')[5]));
+ for(const c of rekChunks(upd))st.push(sq(env,"UPDATE due_tx SET sid=json_extract(j.value,'$.s'),ref=json_extract(j.value,'$.ref'),body=json_extract(j.value,'$.body'),prev=json_extract(j.value,'$.prev'),mac=json_extract(j.value,'$.mac') FROM json_each(?2) AS j WHERE due_tx.book=?1 AND due_tx.sid=json_extract(j.value,'$.o') AND due_tx.n=json_extract(j.value,'$.n')",book,c));
+ for(const c of rekChunks(rcu))st.push(sq(env,"UPDATE fee_receipt SET sid=json_extract(j.value,'$.sid'),sig=json_extract(j.value,'$.sig') FROM json_each(?1) AS j WHERE fee_receipt.rowid=json_extract(j.value,'$._r')",c));
+ let count=upd.length+rcu.length;
+ for(const g of S0.tables){const rows=g.rows.map(r=>{const o={_r:r._r};for(const c of g.cols)o[c]=rekText(r[c],map);return o});count+=rows.length;
+  for(const c of rekChunks(rows))st.push(sq(env,`UPDATE ${g.t} SET ${g.cols.map(n=>`${n}=json_extract(j.value,'$.${n}')`).join(',')} FROM json_each(?1) AS j WHERE ${g.t}.rowid=json_extract(j.value,'$._r')`,c))}
+ /* the number table keeps only the new key; the old one survives as a keyed fingerprint */
+ const olds=(await sq(env,"SELECT sid,uid FROM stu_uid WHERE sub=? AND sid LIKE 'STU-%'",sub).all()).results||[];
+ for(const r of olds)map.set(r.sid.toUpperCase(),r.uid);
+ st.push(sq(env,"DELETE FROM stu_uid WHERE sub=? AND sid LIKE 'STU-%'",sub));
+ for(const c of rekChunks([...map.values()]))st.push(sq(env,'INSERT OR IGNORE INTO stu_uid(sub,sid,uid) SELECT ?1,value,value FROM json_each(?2)',sub,c));
+ st.push(sq(env,'INSERT OR IGNORE INTO stu_rekeyed(sub,at) VALUES(?,?)',sub,iso()));
+ st.push(sq(env,"DELETE FROM kvx WHERE k LIKE 'gq:'||?1||':STU-%'",sub));
+ for(const q of trg)st.push(env.DB.prepare(q));
+ const parts={},revs={};for(const[k,x]of S0.parts){parts[k]=rekText(x.raw,map);revs[k]=x.rev}
+ if(hasLed){parts.led=JSON.stringify({iv:b.led.iv,ct:b.led.ct});revs.led=+b.ledRev||0}
+ await snapshotTenant(env,sub,'pre-id-change').catch(()=>{});
+ if(Object.keys(parts).length){const o=await commitParts(env,sub,{parts,del:[],revs,extra:st});if(o.conflict)throw new Err(409,'Data changed while this was running. Nothing was changed. Please try again.')}
+ else await env.DB.batch(st);
+ MEM.delete('attst:'+sub);
+ await dbAudit(env,'Student keys replaced',sub+' · '+map.size+' keys',C.ip);
+ return J({ok:true,keys:map.size,rows:count,parts:Object.keys(parts).length})}
+async function rekey(C){const s=await need(C,['Admin']),env=C.env,op=String(C.b.op||'check');
+ if(hitMem('rek:'+s.sub,30,3600000))throw new Err(429,'Too many requests');
+ if(op==='run')return rekRun(C,s);
+ if(op==='purge'){ /* old server backups still hold the old keys: they are removed and one fresh backup is taken */
+  if(!env.R2)return J({ok:true,removed:0});let removed=0;
+  for(;;){const l=await env.R2.list({prefix:`snapshots/${s.sub}/`,limit:1000});if(!l.objects.length)break;for(const x of l.objects){await env.R2.delete(x.key);removed++}}
+  await snapshotTenant(env,s.sub,'after-id-change').catch(()=>{});return J({ok:true,removed})}
+ const done=!!(await sq(env,'SELECT 1 AS x FROM stu_rekeyed WHERE sub=?',s.sub).first()),S0=await rekScan(env,s.sub),extra=(Array.isArray(C.b.extra)&&!done?C.b.extra:[]).slice(0,50000).map(x=>String(x).toUpperCase()).filter(x=>/^STU-\d{1,9}$/.test(x));
+ const map=await rekMap(env,s.sub,new Set([...S0.tokens,...extra]));
+ const led=(await readParts(env,s.sub,['led'])).get('led'),has=!!(led&&!led.deleted&&led.raw);
+ return J({ok:true,done,todo:S0.tokens.size,map:Object.fromEntries(map),led:has?JSON.parse(led.raw):null,ledRev:has?led.rev:0})}
+Object.assign(R,{'/api/uid/rekey':rekey});
+BODY_LIMIT['/api/uid/rekey']=16e6;
+/* once an institution's keys are replaced, nothing that still carries an STU- key may be written or read back in. Old keys are not remembered, so such a request is refused. */
+const REKV=/["'|]STU-\d{1,9}["'|~:]/i;
+async function rekGuard(C){
+ if(C.path==='/api/uid/rekey'||C.path==='/api/stripe/webhook'||!(REKV.test(C.raw)||C.b.vaultOld===true))return;
+ const env=C.env,a=await auth(C).catch(()=>null);let sub=a&&a.sub;
+ if(!sub&&C.b.token){const t=JSON.parse(await env.KV.get('gt:'+String(C.b.token).slice(0,60))||'null');sub=t&&t.sub}
+ if(!sub)sub=wsn(C.b.sub);
+ if(sub&&await sq(env,'SELECT 1 AS x FROM stu_rekeyed WHERE sub=?',sub).first())throw new Err(403,'This device or ID card still uses an old student number. Reload the app, or print a new ID card.',{code:'old_keys'})}
 const MUTATING=new Set(['/api/ws/save','/api/ws/create','/api/g/sync','/api/backup','/api/preferences']);
 /* a browser that navigates away, types fast or loses signal aborts its request; that is normal, not a server fault */
 const isGone=e=>{const m=String(e&&(e.message||e)||'');return !!e&&(e.name==='AbortError'||/client disconnected|can'?t read from request stream|request stream|network connection lost|aborted/i.test(m))};
@@ -3111,6 +3322,7 @@ async function api(req,env,ctx,u,ip,tenant){
    if(maj&&maj!==+API_SCHEMA.split('.')[0])bg(C,sysAlert(env,'API_SCHEMA_MISMATCH',`client ${cv} · server ${API_SCHEMA} · ${p}`,{key:cv+'|'+API_SCHEMA,ttl:21600,ip}));
    if(maj&&maj<MIN_CLIENT_MAJOR&&MUTATING.has(p))return J({error:'Please refresh the app to continue.',code:'client_outdated'},426)}
   await migrate(env);
+  await rekGuard(C);
   /* sign-in may name the institution by its Sovereign ID (links always use the address) */
   if(p!=='/api/ws/create'&&p!=='/api/subdomain/check'){const v=C.b.sub;if(typeof v==='string'&&SOVRX.test(v.trim())){const s=await sovSub(env,v);if(s)C.b.sub=s}}
   bg(C,pushDrain(env)); /* any request moves waiting notification batches along (throttled inside) */
@@ -3698,7 +3910,7 @@ function qvNote(C, res) {
 
 /* ---- kick: release the sub-domain so a new account can be opened with it. Nothing is erased: every row moves to an archive table (qva<schema>_<table>) and comes back on "Restore" ---- */
 const QV_TABLES = ['payments', 'devices', 'ws_parts', 'ws_chunks', 'ws_meta', 'ws_index', 'portal', 'portal_inbox', 'portal_out', 'portal_file', 'directory', 'admissions', 'events', 'prefs', 'passkeys', 'totp', 'trusted', 'dev_info', 'alerts',
-  'portal_rx', 'portal_seen', 'push_subs', 'push_q', 'portal_pin', 'fee_cfg', 'fee_due', 'fee_rule', 'fee_pay', 'fee_receipt', 'pz_drafts', 'gv_prof', 'directory_fees', 'directory_extra', 'admission_extra', 'notifications', 'pz_receipts', 'don_settings', 'don_funds', 'don_methods', 'donations', 'don_receipt']
+  'stu_rekeyed', 'portal_rx', 'portal_seen', 'push_subs', 'push_q', 'portal_pin', 'fee_cfg', 'fee_due', 'fee_rule', 'fee_pay', 'fee_receipt', 'pz_drafts', 'gv_prof', 'directory_fees', 'directory_extra', 'admission_extra', 'notifications', 'pz_receipts', 'don_settings', 'don_funds', 'don_methods', 'donations', 'don_receipt']
   .map((t) => [t, t === 'notifications' ? 'workspace_sub' : t === 'pz_receipts' ? 'inst' : 'sub']).concat([['institutions', 'sub']]);   /* institutions moves last */
 const QV_PER_PASS = 8;   /* tables per pass: keeps one request inside the D1 query limit of the Workers Free plan */
 const qvVer = () => SCHEMA[SCHEMA.length - 1][0].replace(/\D/g, '');
