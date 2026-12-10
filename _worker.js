@@ -1892,16 +1892,16 @@ async function instLogo(C){const{env,u}=C,sub=wsn(u.searchParams.get('s')),fb=()
 async function gSend(C){
  const{b,env}=C,tk=String(b.token||'').slice(0,60),t=JSON.parse(await env.KV.get('gt:'+tk)||'null');if(!t||t.who!=='guardian')throw new Err(401,'expired');
  const x=String(b.text||'').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'').trim().slice(0,1000);if(!x)throw new Err(400,'empty');
- const at=Date.now(),file=isO(b.file)?chatFile(b.file):null;let mt=gMeta(b),s=null;
+ const at=Date.now(),av=x.indexOf('\u2063\u2063gpic')===0,file=isO(b.file)?chatFile(b.file):null;let mt=gMeta(b),s=null;
  if(file){s=await chatFileSave(env,t.sub,t.sid,at,'cg',b.at,file);if(s.dup)return J({ok:true,at:+s.dup.at,file:true,f:s.fid})}
  const drop=async()=>{if(s&&s.rk)await env.R2.delete(s.rk).catch(()=>{})};
  if(await hit(env,'gsd:'+tk,30,3600)||file&&hitMem('gsf:'+t.sub+':'+t.sid,20,3600000)){await drop();throw new Err(429,'rate limited')}
  const n=await sq(env,'SELECT COUNT(*) AS n FROM portal_inbox WHERE sub=?',t.sub).first();if(n&&n.n>5000){await drop();throw new Err(429,'inbox full')}
  if(file)mt=chatMeta(mt,s.fid,file.md);
- let r;try{r=(await env.DB.batch([sq(env,'INSERT INTO portal_inbox(sub,sid,x,at,meta) VALUES(?,?,?,?,?)',t.sub,t.sid,x,at,mt),sq(env,'INSERT INTO portal_out(sub,sid,k,x,u,at,meta) VALUES(?,?,?,?,?,?,?)',t.sub,t.sid,'g',x,0,at,mt),...(s?s.st:[])]))[0]}catch(e){await drop();throw e} /* portal_out copy (k=g) is what /api/g/data returns to the guardian; the inbox row is deleted once the institution has read it */
+ let r;try{r=(await env.DB.batch([sq(env,'INSERT INTO portal_inbox(sub,sid,x,at,meta) VALUES(?,?,?,?,?)',t.sub,t.sid,x,at,mt),...(av?[]:[sq(env,'INSERT INTO portal_out(sub,sid,k,x,u,at,meta) VALUES(?,?,?,?,?,?,?)',t.sub,t.sid,'g',x,0,at,mt)]),...(s?s.st:[])]))[0]}catch(e){await drop();throw e} /* portal_out copy (k=g) is what /api/g/data returns to the guardian; the inbox row is deleted once the institution has read it */
  if(file)bg(C,chatFileTrim(env,t.sub,t.sid));
  if(Math.random()<.05)await sq(env,'DELETE FROM portal_out WHERE sub=?1 AND sid=?2 AND id<=(SELECT id FROM portal_out WHERE sub=?1 AND sid=?2 ORDER BY id DESC LIMIT 1 OFFSET 200)',t.sub,t.sid).run().catch(()=>{});
- bg(C,(async()=>{const pl=await mkPl(env,C.u.origin,t.sub,{k:'inbox',x,at,sid:t.sid}),s=await sq(env,"SELECT json_extract(d,'$.stu.name') n FROM portal WHERE sub=? AND sid=?",t.sub,t.sid).first().catch(()=>null);pl.t=(str(s&&s.n,60)||t.sid)+' · অভিভাবক';return pushTo(env,t.sub,'s',null,pl)})());return J({ok:true,id:r&&r.meta&&r.meta.last_row_id,at,...(file?{file:true,f:s.fid}:{})})}
+ if(!av)bg(C,(async()=>{const pl=await mkPl(env,C.u.origin,t.sub,{k:'inbox',x,at,sid:t.sid}),s=await sq(env,"SELECT json_extract(d,'$.stu.name') n FROM portal WHERE sub=? AND sid=?",t.sub,t.sid).first().catch(()=>null);pl.t=(str(s&&s.n,60)||t.sid)+' · অভিভাবক';return pushTo(env,t.sub,'s',null,pl)})());return J({ok:true,id:r&&r.meta&&r.meta.last_row_id,at,...(file?{file:true,f:s.fid}:{})})}
 async function gInbox(C){
   const sub=wsn(C.b.sub);if(!SUBRX.test(sub))throw new Err(401,'unauthorized');await tenantAuth(C,sub,['Admin']);bg(C,pushDrain(C.env));
   const env=C.env,rd=async()=>(await sq(env,'SELECT id,sid,x,at,meta FROM portal_inbox WHERE sub=? ORDER BY id LIMIT 500',sub).all()).results||[];
@@ -2367,12 +2367,18 @@ async function bxDocVerify(C){const{env,u,ip}=C;
  const row=(k,v)=>v?`<tr><td>${k}</td><td><b>${E(v)}</b></td></tr>`:'';
  const body=ok?`<div class="ic ok">✔</div><h1>Verified document · যাচাইকৃত নথি</h1><p class="sb">This document was issued by <b>${E(o.i)}</b> through ClasSphera. Check that the details below match the paper in your hand.</p><table>${row('Document · নথি',o.t)}${row('No. · নম্বর',o.n)}${row('Name · নাম',o.w)}${row('Amount · পরিমাণ',o.a)}${row('Date · তারিখ',o.d)}</table>`:`<div class="ic no">✖</div><h1>Could not verify · যাচাই হয়নি</h1><p class="sb">This code does not match any document issued through ClasSphera. Do not trust the paper.</p>`;
  return new Response(`<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Document verification</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b1020;font:16px system-ui,sans-serif;color:#e8ecf8;padding:16px}.c{max-width:440px;width:100%;background:#131a33;border:1px solid #2a3560;border-radius:18px;padding:26px;text-align:center}.ic{width:62px;height:62px;border-radius:50%;margin:0 auto 12px;display:grid;place-items:center;font-size:30px;font-weight:800}.ok{background:#10b98133;color:#34d399}.no{background:#ef444433;color:#f87171}h1{font-size:1.15rem;margin:.2em 0}.sb{color:#9aa6cf;font-size:.9rem}table{width:100%;margin-top:14px;border-collapse:collapse;text-align:left}td{padding:8px 6px;border-top:1px solid #2a3560;font-size:.9rem}td:first-child{color:#9aa6cf}</style></head><body><div class="c">${body}</div></body></html>`,{status:ok?200:404,headers:hdr})}
+/* ── the institution's own installable app: the admin's browser makes square PNG icons from the logo, they are served here ── */
+const APPIC={a:192,b:512,m:512};
+const appIconOk=(v,px)=>{if(typeof v!=='string'||v.length>9e5)return false;const m=/^data:image\/png;base64,([A-Za-z0-9+\/=]+)$/.exec(v);if(!m)return false;
+ try{const h=atob(m[1].slice(0,32)),n=i=>((h.charCodeAt(i)<<24)|(h.charCodeAt(i+1)<<16)|(h.charCodeAt(i+2)<<8)|h.charCodeAt(i+3))>>>0;return h.slice(1,4)==='PNG'&&n(16)===px&&n(20)===px}catch{return false}};
 async function bxBrandPut(C){const{b,env}=C,sub=wsn(b.sub);if(!SUBRX.test(sub))throw new Err(401,'unauthorized');
  await tenantAuth(C,sub,['Admin']);if(hitMem('bxp:'+sub,200,3600000))throw new Err(429,'rate limited');const t=await bxNeed(env,sub,2);
  const p=isO(b.p)?b.p:{},hex=v=>/^#[0-9a-f]{6}$/i.test(v||'')?v:'',url=v=>{v=str(v,220);return /^https:\/\/[^\s"'<>]+$/.test(v)?v:''},pick=(v,a)=>a.includes(v)?v:a[0];
  const o={c1:hex(p.c1),c2:hex(p.c2),m:str(p.m,120),w:str(p.w,240),sg:str(p.sg,140),bis:p.bis?1:0,hj:p.hj?1:0,dg:pick(p.dg,['bn','en']),lang:pick(p.lang,['','bn','en']),fb:url(p.fb),yt:url(p.yt),wa:str(p.wa,20).replace(/[^\d+]/g,''),map:url(p.map)};
  if(t>=3){o.tone=pick(p.tone,['formal','friendly','religious']);o.font=pick(p.font,['','aref','amiri','kufi','naskh','solaiman'])}
- if(t>=4){const bg=String(p.bg||'');o.bg=/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+\/=]+$/.test(bg)&&bg.length<=80000?bg:'';o.app=p.app?1:0;o.mode=pick(p.mode,['auto','light','dark'])}
+ if(t>=4){const bg=String(p.bg||'');o.bg=/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+\/=]+$/.test(bg)&&bg.length<=80000?bg:'';o.app=p.app?1:0;o.mode=pick(p.mode,['auto','light','dark'])
+  let old={};try{old=JSON.parse(await env.KV.get('bx:'+sub)||'{}')||{}}catch{}if(old.iv)o.iv=old.iv;
+  const ic=isO(b.ic)?b.ic:null;if(ic&&Object.keys(APPIC).every(k=>appIconOk(ic[k],APPIC[k]))){for(const k of Object.keys(APPIC))await env.KV.put('ic:'+sub+':'+k,ic[k]);o.iv=Date.now().toString(36)}}
  await env.KV.put('bx:'+sub,JSON.stringify(o));memoDel('bxg:'+sub);return J({ok:true,tier:t})}
 const bxGet=(env,sub)=>memo('bxg:'+sub,60000,async()=>{let o=null;try{o=JSON.parse(await env.KV.get('bx:'+sub)||'null')}catch{}if(!isO(o))return{};if(String(env.PLAN_LOCK||'').toLowerCase()==='off')return o;const t=await bxTier(env,sub);if(t<2)return{};if(t<3){delete o.tone;delete o.font}if(t<4){delete o.bg;delete o.app;delete o.mode}return o});
 async function bxBrandGet(C){const{env,u,ip}=C,sub=wsn(u.searchParams.get('s'));if(!SUBRX.test(sub)||hitMem('bxg:'+ip,120,60000))return J({});
@@ -2726,6 +2732,7 @@ async function donRcptVerify(C){const{env,u,ip}=C;await migrate(env);
 Object.assign(R,{'/api/donate/info':donInfo,'/api/donate/submit':donSubmit,'/api/donate/status':donStatus,'/api/donate/config':donConfig,'/api/donate/admin/list':donList,'/api/donate/admin/decide':donDecide,'/api/donate/admin/alerts':donAlerts,'/api/donate/admin/seen':donSeen,'/api/media/put':mediaPut,'/api/donate/push':donPush,'/api/donate/admin/smshook':donHook,'/api/media/del':mediaDel});
 const BODY_LIMIT={'/api/g/reply':86e5,'/api/g/send':86e5,'/api/g/profile':4e5,'/api/media/put':5e5,'/api/ws/save':30e6,'/api/ws/create':30e6,'/api/g/sync':25e6,'/api/backup':26e6,'/api/founder/restore':1e5};
 BODY_LIMIT['/api/fin/sync']=4e6;
+BODY_LIMIT['/api/inst/brand']=3e6; /* app icons travel with the brand profile */
 /* ───── Student ID: YY + 2 check digits + serial (min 2 digits). Made only here, never edited, never reused. ───── */
 const digitsEn=s=>String(s??'').replace(/[\u09e6-\u09ef]/g,c=>c.charCodeAt(0)-0x09e6).replace(/[\u0660-\u0669]/g,c=>c.charCodeAt(0)-0x0660).replace(/[\u06f0-\u06f9]/g,c=>c.charCodeAt(0)-0x06f0);
 /* three spoken parts, none with a leading zero: YY (twenty-six), check 10-98 (mod 89, catches any single wrong digit and any swapped pair), serial (1, 2 ... 1234) */
@@ -3404,7 +3411,7 @@ self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.add(new
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('cs-')&&x!==V).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
 self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET')return;const u=new URL(r.url);if(u.origin!==location.origin||u.pathname.startsWith('/api/')||u.pathname.startsWith('/__qvmpxt/'))return;
  if(r.mode==='navigate'){e.respondWith(fetch(r).then(x=>{if(x.ok){const c=x.clone();caches.open(V).then(h=>h.put('/',c))}return x}).catch(()=>caches.match('/').then(x=>x||new Response('Offline',{status:503,headers:{'content-type':'text/plain'}}))));return}
- if(/\\.(png|svg|ico|webmanifest|woff2?|css|js)$/.test(u.pathname)&&u.pathname!=='/sw.js'){e.respondWith(caches.open(V).then(c=>c.match(r).then(h=>{const f=fetch(r).then(x=>{if(x.ok)c.put(r,x.clone());return x}).catch(()=>h);return h||f})))}});
+ if(/\\.(png|svg|ico|webmanifest|woff2?|css|js)$/.test(u.pathname)&&u.pathname!=='/sw.js'&&u.pathname!=='/manifest.webmanifest'&&u.pathname!=='/apple-touch-icon.png'&&!u.pathname.startsWith('/app-icon')){e.respondWith(caches.open(V).then(c=>c.match(r).then(h=>{const f=fetch(r).then(x=>{if(x.ok)c.put(r,x.clone());return x}).catch(()=>h);return h||f})))}});
 const CSL={notice:'📢 নোটিস',urgent:'🚨 জরুরি নোটিস',attendance:'✅ হাজিরা',fee:'💳 ফি',result:'🎓 রেজাল্ট'};
 function csShow(d){d=d||{};const p=CSL[d.k],b=(p?p+'\\n':'')+(d.b||'You have a new message');return self.registration.showNotification(d.t||'ClasSphera',{body:b,icon:d.i||'/icon-192.png',badge:d.qv?'/qv-badge.png':'/icon-192.png',actions:d.qv?[{action:'open',title:'বার্তা দেখুন'},{action:'later',title:'পরে দেখব'}]:[],tag:d.g||'cs-msg',renotify:true,requireInteraction:d.k==='urgent'||!!d.u||!!d.qv,vibrate:(d.u||d.qv)?[220,90,220,90,320]:[120,60,120],timestamp:d.at||Date.now(),lang:'bn',data:d})}
 self.addEventListener('push',e=>{e.waitUntil((async()=>{let d=null;try{d=e.data?e.data.json():null}catch(_){}
@@ -3708,6 +3715,17 @@ async function page(req,env,ctx,u,main,p,o){
  const buf=await out.arrayBuffer();
  if(cache&&ctx&&ctx.waitUntil)ctx.waitUntil(cache.put(ck,new Response(buf,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'public, max-age=120'}})).catch(()=>{}));
  return new Response(buf,{status:200,headers:htmlHeaders(main)})}
+async function tenantApp(env,sub,path){
+ const f={'/app-icon-192.png':'a','/app-icon-512.png':'b','/app-icon-mask.png':'m','/apple-touch-icon.png':'a'}[path];
+ if(!f&&path!=='/manifest.webmanifest')return null;
+ try{await migrate(env);const o=await bxGet(env,sub);if(!o.app||!o.iv)return null; /* not switched on: the normal ClasSphera app */
+  if(f){const v=await env.KV.get('ic:'+sub+':'+f);if(!v)return null;const bin=atob(v.slice(v.indexOf(',')+1)),a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);
+   return new Response(a,{headers:{'content-type':'image/png','cache-control':'public, max-age=3600','x-content-type-options':'nosniff'}})}
+  const n=(await instInfo(env,sub)).n,ic=(p,s,purpose)=>({src:p+'?v='+o.iv,sizes:s+'x'+s,type:'image/png',purpose});
+  const words=n.split(/\s+/);let short=words.shift();while(words.length&&(short+' '+words[0]).length<=24)short+=' '+words.shift();
+  return file(JSON.stringify({name:n,short_name:short,id:'/',start_url:'/',scope:'/',display:'standalone',background_color:'#ffffff',theme_color:o.c1||'#070812',lang:o.lang||o.dg||'bn',dir:'auto',
+   icons:[ic('/app-icon-192.png',192,'any'),ic('/app-icon-512.png',512,'any'),ic('/app-icon-mask.png',512,'maskable')]}),'application/manifest+json',true,0)
+ }catch(e){return null}}
 async function site(req,env,ctx,u,host,main,tenant){
  const path=u.pathname;
  if(req.method!=='GET'&&req.method!=='HEAD')return new Response('Method not allowed',{status:405,headers:{allow:'GET, HEAD'}});
@@ -3723,6 +3741,7 @@ async function site(req,env,ctx,u,host,main,tenant){
  if(path==='/robots.txt')return file(main?ROBOTS():'User-agent: *\nDisallow: /\n','text/plain',main);
  if(path==='/sitemap.xml')return main?file(SITEMAP(env),'application/xml',main):notFound();
  if(path==='/manifest.webmanifest'&&tenant&&await qvLocked(env,tenant,'mobile_app'))return new Response('Mobile app access is locked',{status:404,headers:{'cache-control':'no-store'}});
+ if(tenant){const own=await tenantApp(env,tenant,path);if(own)return own}
  if(path==='/manifest.webmanifest')return file(MANIFEST,'application/manifest+json',main,86400);
  if(path==='/favicon.svg')return file(FAVICON,'image/svg+xml',main,86400);
  if(ICONS[path]){try{const r=await env.ASSETS.fetch(req),ct=r.headers.get('content-type')||'';if(r.ok&&/^image\//.test(ct))return r}catch{}
