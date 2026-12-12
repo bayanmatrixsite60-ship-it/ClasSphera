@@ -27601,26 +27601,27 @@ html body .csb-row>label.csb-bt.p:not(#_){background:#0865FE!important;border-co
 .bxid.t7 .xirw{align-items:stretch}
 </style>
 <style id="ao-css">
-/* ===== add-ons and services: one card per service, own class names (the old flex-col utility never existed in this stylesheet) ===== */
+/* ===== add-ons and services =====
+   Follows the site's "spotless rendering" rules (see v13 and .cn-tile): solid card colours, no see-through layers,
+   no dashed lines, no big blurred glows, and every card on its own layer, so phone GPUs cannot slice it into light bands. */
 .ao-wrap{margin-top:2.75rem}
 .ao-h{margin:0;text-align:center;font-size:clamp(1.4rem,5.4vw,1.9rem);font-weight:800;line-height:1.3;color:var(--tx)}
 .ao-sub{max-width:34rem;margin:.6rem auto 1.6rem;text-align:center;font-size:.92rem;line-height:1.8;color:var(--mu)}
 .ao-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem}
 @media(min-width:700px){.ao-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(min-width:1040px){.ao-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
-.ao-card{position:relative;display:flex;flex-direction:column;gap:.9rem;min-width:0;padding:1.15rem;border-radius:20px;border:1px solid var(--line);background:linear-gradient(160deg,color-mix(in srgb,var(--a) 12%,transparent),transparent 45%),var(--card);color:var(--tx);overflow:hidden}
+.ao-card{position:relative;display:flex;flex-direction:column;gap:.9rem;min-width:0;padding:1.15rem;border-radius:20px;border:1px solid color-mix(in srgb,var(--a) 22%,#20264a);background:linear-gradient(150deg,color-mix(in srgb,var(--a) 16%,#0b0d1f),#0b0d1f 70%);color:var(--tx);isolation:isolate;transform:translateZ(0);-webkit-backface-visibility:hidden;backface-visibility:hidden}
 .ao-top{display:flex;align-items:center;gap:.85rem;min-width:0}
-.ao-ic{flex:none;display:grid;place-items:center;width:3.4rem;height:3.4rem;border-radius:17px;font-size:1.75rem;line-height:1;background:color-mix(in srgb,var(--a) 20%,transparent);border:1px solid color-mix(in srgb,var(--a) 48%,transparent);box-shadow:0 8px 20px color-mix(in srgb,var(--a) 24%,transparent)}
+.ao-ic{flex:none;display:grid;place-items:center;width:3.4rem;height:3.4rem;border-radius:17px;font-size:1.75rem;line-height:1;background:color-mix(in srgb,var(--a) 24%,#0b0d1f);border:1px solid color-mix(in srgb,var(--a) 50%,#0b0d1f);box-shadow:inset 0 1px 0 rgba(255,255,255,.18)}
 .ao-t{margin:0;min-width:0;font-size:1.1rem;line-height:1.45;font-weight:800;color:var(--tx);overflow-wrap:break-word;word-break:normal;text-wrap:balance}
 .ao-d{margin:0;font-size:.92rem;line-height:1.7;color:var(--mu);overflow-wrap:break-word;word-break:normal}
-.ao-foot{margin-top:auto;display:flex;flex-direction:column;gap:.85rem;padding-top:.95rem;border-top:1px dashed var(--line)}
+.ao-foot{margin-top:auto;display:flex;flex-direction:column;gap:.85rem;padding-top:.95rem;border-top:1px solid #232846}
 .ao-pr{font-size:.95rem;line-height:1.55;font-weight:600;color:var(--tx)}
 .ao-amt{margin:0 .12em;font-size:1.4rem;font-weight:800;color:var(--tx)}
-.ao-pr.neg{align-self:flex-start;padding:.32rem .85rem;border-radius:999px;font-size:.88rem;font-weight:700;background:color-mix(in srgb,var(--a) 16%,transparent);border:1px solid color-mix(in srgb,var(--a) 42%,transparent)}
-html body .ao-card .ao-btn{display:flex;align-items:center;justify-content:center;gap:.5rem;width:100%;min-height:48px;padding:.65rem 1rem;border:0;border-radius:14px;background:#0865FE;color:#fff;font:inherit;font-size:.95rem;font-weight:700;line-height:1.3;cursor:pointer;transition:background .2s,transform .1s}
-html body .ao-card .ao-btn:hover{background:#0A5CE0}
-html body .ao-card .ao-btn:active{transform:scale(.985)}
-html body .ao-card .ao-btn:focus-visible{outline:3px solid color-mix(in srgb,#0865FE 55%,#fff);outline-offset:2px}
-@media(prefers-reduced-motion:reduce){html body .ao-card .ao-btn{transition:none}}
+.ao-pr.neg{align-self:flex-start;padding:.32rem .85rem;border-radius:999px;font-size:.88rem;font-weight:700;background:color-mix(in srgb,var(--a) 22%,#0b0d1f);border:1px solid color-mix(in srgb,var(--a) 50%,#0b0d1f)}
+html body .ao-card .ao-btn{display:flex;align-items:center;justify-content:center;gap:.5rem;width:100%;min-height:48px;padding:.65rem 1rem;border:0;border-radius:14px;background:#0865FE;color:#fff;font:inherit;font-size:.95rem;font-weight:700;line-height:1.3;cursor:pointer;transition:none;-webkit-tap-highlight-color:transparent}
+html body .ao-card .ao-btn:active{background:#0A5CE0}
+@media(hover:hover){html body .ao-card .ao-btn:hover{background:#0A5CE0}}
+html body .ao-card .ao-btn:focus-visible{outline:3px solid #7fb0ff;outline-offset:2px}
 </style>
 </body></html>
