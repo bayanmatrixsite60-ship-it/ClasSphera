@@ -490,7 +490,7 @@ async function sendOtp(env,targets,code,ctx){
 
 /* ───────────── sessions ───────────── */
 function tokenOf(C){const a=C.req.headers.get('authorization')||'';if(/^Bearer /i.test(a))return a.slice(7).trim();if(C.b&&typeof C.b.token==='string'&&C.b.token)return C.b.token;const m=/(?:^|;\s*)cs_s=([^;]+)/.exec(C.req.headers.get('cookie')||'');return m?decodeURIComponent(m[1]):''}
-const revokedAt=(env,sub,ph)=>memo('rv:'+sub+':'+ph,8000,async()=>Math.max(+(await env.KV.get('sxr:'+sub))||0,+(await env.KV.get('sxu:'+sub+':'+ph))||0));
+const revokedAt=(env,sub,ph)=>memo('rv:'+sub+':'+ph,8000,async()=>Math.max(+(await env.KV.get('sxr:'+sub))||0,+(await env.KV.get('sxu:'+sub+':'+ph))||0,+(await env.KV.get('gxr'))||0));
 async function auth(C){
  if(C.sess!==undefined)return C.sess;
  const t=tokenOf(C),c=t?await verifyJWT(C.env,t):null;let ok=null;
@@ -553,6 +553,29 @@ async function devNotice(C,u,c){try{
  catch(e){console.warn('[ClasSphera] device notice failed: '+(e&&e.message))}}
 
 /* ───────────── workspace store: sections with revisions, atomic optimistic writes ───────────── */
+/* ───────────── credential hashes sealed at rest ─────────────
+   Each member's password hash (users[].p) is stored encrypted (AES-GCM) with a key made from the server secret and bound to the workspace and phone number, so a copy of
+   the database, an R2 snapshot or a KV backup alone is no longer enough to sign in with it. The Worker opens it when it reads the section, so nothing else changes.
+   PSEAL=off in the environment stops sealing NEW writes (already sealed rows are still opened). Rows saved before this update are sealed on the next save, the next Admin sign-in, or the sweep. */
+const PSEAL='s1.',sealOn=env=>String((env&&env.PSEAL)||'on').toLowerCase()!=='off',SK=new Map();
+async function sealKey(env){const raw=await hmac(env,'cs-pseal-v1');let k=SK.get(raw);if(!k){const b=new Uint8Array(32);for(let i=0;i<32;i++)b[i]=parseInt(raw.slice(i*2,i*2+2),16);k=await crypto.subtle.importKey('raw',b,'AES-GCM',false,['encrypt','decrypt']);SK.clear();SK.set(raw,k)}return k}
+async function pSeal(env,sub,uid,p){if(typeof p!=='string'||!FPRX.test(p))return p;
+ const iv=crypto.getRandomValues(new Uint8Array(12)),ct=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:u8('p|'+sub+'|'+uid)},await sealKey(env),u8(p)),o=new Uint8Array(12+ct.byteLength);o.set(iv);o.set(new Uint8Array(ct),12);return PSEAL+b64u(o)}
+async function pOpen(env,sub,uid,v){if(typeof v!=='string'||!v.startsWith(PSEAL))return v;
+ try{const a=unb64u(v.slice(PSEAL.length));return dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:a.slice(0,12),additionalData:u8('p|'+sub+'|'+uid)},await sealKey(env),a.slice(12)))}catch{return v}}
+async function usersSeal(env,sub,raw,force){if(!force&&!sealOn(env))return raw;let us;try{us=JSON.parse(raw)}catch{return raw}if(!Array.isArray(us))return raw;
+ for(const u of us)if(isO(u)&&typeof u.p==='string'&&FPRX.test(u.p))u.p=await pSeal(env,sub,String(u.email||''),u.p);return JSON.stringify(us)}
+async function usersOpen(env,sub,raw){if(typeof raw!=='string'||raw.indexOf('"p":"'+PSEAL)<0)return raw;let us;try{us=JSON.parse(raw)}catch{return raw}if(!Array.isArray(us))return raw;
+ for(const u of us)if(isO(u)&&typeof u.p==='string')u.p=await pOpen(env,sub,String(u.email||''),u.p);return JSON.stringify(us)}
+/* seals one workspace's stored members in place (same revision, so no client ever sees a conflict) */
+async function sealUsersInPlace(env,sub){try{if(!sealOn(env))return false;
+ const r=await sq(env,"SELECT rev,big,data FROM ws_parts WHERE sub=? AND k='users' AND deleted=0",sub).first();
+ if(!r||+r.big!==0||typeof r.data!=='string'||!/"p":"[0-9a-f]{64}"/.test(r.data))return false;
+ const nd=await usersSeal(env,sub,r.data);if(nd===r.data)return false;
+ const x=await sq(env,"UPDATE ws_parts SET data=?,size=? WHERE sub=? AND k='users' AND rev=? AND data=?",nd,nd.length,sub,r.rev,r.data).run();return !!(x.meta&&x.meta.changes)}
+ catch(e){console.error('[ClasSphera] seal failed for '+sub+': '+(e&&e.message));return false}}
+async function sealSweep(env){if(!sealOn(env))return;
+ const rows=((await sq(env,"SELECT sub FROM ws_parts WHERE k='users' AND deleted=0 AND big=0 AND data GLOB '*\"p\":\"[0-9a-f]*' LIMIT 40").all()).results)||[];for(const r of rows)await sealUsersInPlace(env,r.sub)}
 async function partMeta(env,sub,keys){const out=new Map();for(let i=0;i<keys.length;i+=80){const ks=keys.slice(i,i+80),r=await sq(env,`SELECT k,rev,big,deleted,CASE WHEN big=2 THEN data END AS dk FROM ws_parts WHERE sub=? AND k IN (${ks.map(()=>'?').join(',')})`,sub,...ks).all();for(const x of r.results||[])out.set(x.k,x)}return out}
 async function readParts(env,sub,keys){
  const out=new Map(),groups=[];if(keys){for(let i=0;i<keys.length;i+=80)groups.push(keys.slice(i,i+80))}else groups.push(null);
@@ -563,6 +586,7 @@ async function readParts(env,sub,keys){
   const big2=(r1.results||[]).filter(x=>!x.deleted&&+x.big===2),got=new Map();
   if(big2.length)await Promise.all(big2.map(async x=>got.set(x.k,await r2Part(env,sub,x.k,x.data))));
   for(const x of r1.results||[])out.set(x.k,{rev:x.rev,deleted:!!x.deleted,raw:x.deleted?null:(+x.big===2?got.get(x.k):(x.big?(ch.get(x.k)||[]).join(''):x.data))})}
+ {const ux=out.get('users');if(ux&&ux.raw)ux.raw=await usersOpen(env,sub,ux.raw)} /* password hashes are stored sealed; everything above this line sees them as before */
  return out}
 /* Large sections (above INLINE_MAX) live in R2 when it is connected, so the D1 database only keeps small rows and the 10 GB D1 limit is never the ceiling for big institutions. Every write goes to a brand-new R2 object first; only then does the atomic D1 commit switch the row to point at it, so a failed or conflicting save can never damage the data a reader sees. The previous object is removed afterwards. Without R2 the old chunked-in-D1 storage is used unchanged. */
 async function r2Part(env,sub,k,key){
@@ -580,6 +604,7 @@ const UPSERT='INSERT INTO ws_parts(sub,k,rev,big,deleted,size,data,updated) VALU
 /* parts: {key: json string}; del: [keys]; revs: {key: expected revision}. All-or-nothing. */
 async function commitParts(env,sub,o){
  const keys=[...Object.keys(o.parts),...o.del];if(!keys.length)return{ok:true,revs:{}};
+ if(typeof o.parts.users==='string')o={...o,parts:{...o.parts,users:await usersSeal(env,sub,o.parts.users)}}; /* password hashes are sealed on the way into storage */
  const cur=await partMeta(env,sub,keys),conf=[];
  for(const k of keys){const r=cur.get(k)?cur.get(k).rev:0;if(r!==(+o.revs[k]||0))conf.push(k)}
  if(conf.length)return{conflict:conf};
@@ -796,7 +821,7 @@ async function paidPlan(env,sub){
  return{name:r.item,gateway:r.gateway,status:'paid',ref:r.id,until:new Date(r.until).toISOString()}}
 
 /* student limit per plan, enforced on the server: Free (also after a plan ends) 100, Starter 500, Institution 1,500, Campus 4,000, Sovereign 10,000, Institution Pro 25,000 */
-const planTierOf=name=>{name=String(name||'');return /^institution pro/i.test(name)?5:/^sovereign/i.test(name)?4:/^campus/i.test(name)?3:/^institution/i.test(name)?2:/^starter/i.test(name)?1:0},PLAN_STU=[100,500,1500,4000,10000,25000],PLAN_AI=[30,300,1500,3000,6000,12000],planStuLimit=name=>PLAN_STU[planTierOf(name)];
+const planTierOf=name=>{name=String(name||'');return /^institution pro/i.test(name)?5:/^sovereign/i.test(name)?4:/^campus/i.test(name)?3:/^institution/i.test(name)?2:/^starter/i.test(name)?1:0},PLAN_STU=[100,500,1500,4000,10000,25000],PLAN_AI=[10,150,600,1500,4000,10000],planStuLimit=name=>PLAN_STU[planTierOf(name)];
 /* plan renewal reminders: a paid plan ends 31 days (monthly) or 366 days (annual) after its payment; for the last 7 days one e-mail a day goes to the institution administrator */
 async function planRemind(env,only){
  const now=Date.now(),day=iso().slice(0,10);let sent=0;
@@ -830,7 +855,7 @@ const DM=[
  if(typeof P.sn!=='number'||P.sn<m){P.sn=m;ch.add('sn')}}}];
 async function snapshotTenant(env,sub,reason){
  if(!env.R2)return null;const rows=await readParts(env,sub,null),f=[];
- for(const[k,x]of rows)if(!x.deleted&&x.raw)f.push(JSON.stringify(k)+':{"rev":'+x.rev+',"data":'+x.raw+'}');
+ for(const[k,x]of rows)if(!x.deleted&&x.raw)f.push(JSON.stringify(k)+':{"rev":'+x.rev+',"data":'+(k==='users'?await usersSeal(env,sub,x.raw,true):x.raw)+'}');
  const o='{"v":1,"sub":'+JSON.stringify(sub)+',"reason":'+JSON.stringify(reason)+',"at":'+JSON.stringify(iso())+',"parts":{'+f.join(',')+'}}',key=`snapshots/${sub}/${iso().replace(/[:.]/g,'-')}-${String(reason).replace(/[^a-z0-9-]/gi,'_').slice(0,30)}.json`;
  await env.R2.put(key,o,{httpMetadata:{contentType:'application/json'}});
  try{const l=await env.R2.list({prefix:`snapshots/${sub}/`,limit:1000}),ks=l.objects.map(x=>x.key).sort();for(const x of ks.slice(0,Math.max(0,ks.length-20)))await env.R2.delete(x)}catch{}
@@ -876,6 +901,10 @@ async function wsCreate(C){
  const{b,env,ip}=C,sub=String(b.sub||'');
  if(!(await turnstileOk(env,b.ts,ip)))throw new Err(403,'Security check failed. Reload the page and try again.');
  secret(env); /* fail BEFORE anything is written: a missing MASTER_KEY used to leave a half-created, 'taken' workspace */
+ const mig=b.migrate===true; /* moving an OLD (pre-server) workspace in: the only path that skips the sign-up rules, so it is narrow, rate-limited and can be switched off */
+ if(mig){
+  if(String(env.LEGACY_MIGRATION||'on').toLowerCase()==='off'||!(await legacyOpen(env)))throw new Err(403,'Moving an old workspace is switched off. Please contact support.');
+  if(hitMem('wm:'+ip,4,3600000)||await hit(env,'wm:'+ip,3,3600))throw new Err(429,'Too many attempts. Try again later.')}
  if(sub!==sub.toLowerCase()||!SUBRX.test(sub)||(b.migrate!==true&&SOVRX.test(sub))||RESERVED.includes(sub))throw new Err(400,'Invalid subdomain');
  if(hitMem('wc:'+ip,8,3600000)||await hit(env,'wc:'+ip,6,3600))throw new Err(429,'Too many workspaces created from this network. Try again later.');
  const w=b.ws;if(!isO(w))throw new Err(400,'Workspace data is missing');
@@ -904,6 +933,12 @@ async function wsCreate(C){
  if(qvOn(env)&&await qvHeld(env,sub))throw new Err(409,'taken'); /* QVMPXT is restoring the earlier account of this name */
  if(b.migrate!==true&&await sovSub(env,w.id))throw new Err(400,'Invalid workspace id'); /* an ID already belongs to someone */
  const ex=await dbInst(env,sub);let made=false;
+ if(mig){ /* a migration may only continue an OLD institution that really exists and has no server workspace yet. It can never create a fresh one, so it can no longer be used to skip the sign-up form, the plan lock or the one-administrator rule */
+  if(!ex)throw new Err(409,'No old workspace with this address was found. Create a new workspace instead.');
+  const nz=x=>String(x||'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,''); /* ownership check: the institution name saved with the old record must match (the old name is not published anywhere) */
+  if(!nz(ex.name)||nz(ex.name)!==nz(str(w.inst.name,120))){await alert(env,ip,'Old-workspace move refused: name does not match',sub).catch(()=>{});if(await hit(env,'lm:'+ip,2,86400))await emgBlock(env,ip,1440,'Guessing the name of an old workspace').catch(()=>{});throw new Err(403,'We could not confirm that this old workspace is yours. Please contact support to move it.')}
+  const own=await sovSub(env,w.id);if(own&&own!==sub)throw new Err(400,'Invalid workspace id'); /* the ID must be free, or already this institution's own */
+  await dbAudit(env,'Old workspace move',sub,ip)}
  if(ex){const claimed=await sq(env,'SELECT 1 AS x FROM ws_meta WHERE sub=?',sub).first();if(claimed||b.migrate!==true)throw new Err(409,'taken')}
  else{try{await sq(env,'INSERT INTO institutions(sub,name,itype,country,created_at) VALUES(?,?,?,?,?)',sub,str(w.inst.name,120),str(w.inst.type,40),str((w.inst.addr||{}).k,80),iso()).run();made=true}catch(e){if(/UNIQUE|PRIMARY KEY|constraint/i.test(String(e&&e.message)))throw new Err(409,'taken');throw e}}
  const parts={};for(const k of Object.keys(w)){const t=JSON.stringify(w[k]===undefined?null:w[k]);if(t.length>PART_MAX){if(made)await sq(env,'DELETE FROM institutions WHERE sub=?',sub).run().catch(()=>{});throw new Err(413,`Section ${k} is too large`)}parts[k]=t}
@@ -966,6 +1001,7 @@ async function wsLogin(C){
  const ok=pwOk;
  if(!ok){await env.KV.put(lk,String(fails+1),{expirationTtl:900});await fail(env,ip,'login '+sub);await dbAudit(env,'Login failed',sub,ip);bg(C,loginAlert(C,{sub,phone:phone0,mail,u,n:fails+1}));throw new Err(401,'Credentials do not match',{alerted:true})}
  await env.KV.delete(lk);
+ if(u.role==='Admin')bg(C,sealUsersInPlace(env,sub)); /* an older, not yet sealed workspace is sealed now */
  const net=netOf(C.req),fp0=String(b.fp0||'');
  let known=!!(await sq(env,'SELECT 1 AS x FROM trusted WHERE sub=? AND uid=? AND fp=?',sub,phone,fp).first());
  /* a device trusted under the old hardware-based id keeps its trust: it moves to the new fixed id */
@@ -1147,7 +1183,7 @@ async function wsAccount(C){
  if(users.some(u=>u&&u!==me&&u.email===phone))throw new Err(409,'This phone number is already used by another member');
  const nu=users.map(u=>u===me?{...u,email:phone,mail}:u),ce=checkUsers(nu);if(ce)throw new Err(400,ce);
  const bt=iso().replace(/[:.]/g,'-');
- try{await env.KV.put('acctbak:'+s.sub+':'+bt,JSON.stringify({at:iso(),users}))}catch{} /* no expiry: kept for good */
+ try{await env.KV.put('acctbak:'+s.sub+':'+bt,JSON.stringify({at:iso(),users:JSON.parse(await usersSeal(env,s.sub,JSON.stringify(users),true))}))}catch{} /* no expiry: kept for good */
  if(env.R2){try{const thRaw=await getJson(env,s.sub,'th');await env.R2.put(`account-backups/${s.sub}/${bt}.json`,JSON.stringify({at:iso(),users,th:thRaw}),{httpMetadata:{contentType:'application/json'}})}catch{}}
  const meta=await partMeta(env,s.sub,['users','th']),parts={users:JSON.stringify(nu)},revs={users:meta.get('users')?meta.get('users').rev:0};
  if(phone!==old&&meta.get('th')&&!meta.get('th').deleted){const th=await getJson(env,s.sub,'th');if(th&&typeof th==='object'){const t=JSON.stringify(thRename(th,old,phone));if(t.length<=PART_MAX){parts.th=t;revs.th=meta.get('th').rev}}}
@@ -1177,7 +1213,7 @@ async function wsPassword(C){
  if(!me||!FPRX.test(String(me.p||''))||!eq(proof,me.p)){await dbAudit(env,'Password change refused',s.sub,ip);throw new Err(401,'Current password is wrong')}
  if(eq(p,me.p))throw new Err(400,'Choose a different new password');
  const bt=iso().replace(/[:.]/g,'-');
- try{await env.KV.put('acctbak:'+s.sub+':'+bt,JSON.stringify({at:iso(),users}))}catch{}
+ try{await env.KV.put('acctbak:'+s.sub+':'+bt,JSON.stringify({at:iso(),users:JSON.parse(await usersSeal(env,s.sub,JSON.stringify(users),true))}))}catch{}
  let done=false;
  await mutatePart(env,s.sub,'users',us=>{if(!Array.isArray(us))throw new Err(404,'workspace not found');const a=us.find(x=>x&&x.role==='Admin'&&x.email===s.ph);if(!a)throw new Err(404,'administrator not found');a.salt=salt;a.p=p;if(wk)a.wk=wk;else delete a.wk;done=true;return us});
  if(!done)throw new Err(404,'workspace not found');
@@ -1456,11 +1492,15 @@ const MANUAL_GW=new Set(['bKash','Nagad','Rocket','Upay','SureCash','SSLCommerz'
 const PAY_NO=env=>String((env&&env.PAY_NO)||'01812410928');
 const bdtRate=env=>{const r=+(env&&env.BDT_RATE);return r>0&&r<1e4?r:122};
 const bdp=v=>{let d=String(v||'').replace(/\D/g,'');if(d.startsWith('880'))d=d.slice(2);if(d.length===10&&d[0]==='1')d='0'+d;return /^01[3-9]\d{8}$/.test(d)?d:''};
-const PLAN_USD={starter:35,institution:99,campus:179,sovereign:329,'institution pro':649};
+const PLAN_USD={starter:29,institution:89,campus:199,sovereign:399,'institution pro':799};
 const planUsd=item=>{const m=/^(starter|institution pro|institution|campus|sovereign) plan[^a-z]*(monthly|annual)/i.exec(String(item||''));return m?PLAN_USD[m[1].toLowerCase()]*(m[2].toLowerCase()==='annual'?10:1):null};
-const PLAN_BDT={starter:999,institution:2999,campus:5999,sovereign:11999,'institution pro':24999}; const planBdt=item=>{const m=/^(starter|institution pro|institution|campus|sovereign) plan[^a-z]*(monthly|annual)/i.exec(String(item||''));return m?PLAN_BDT[m[1].toLowerCase()]*(m[2].toLowerCase()==='annual'?10:1):null}; /* taka due for a stored payment: months are read from the amount recorded then, so older pending annual payments still match */
+const PLAN_BDT={starter:1499,institution:3999,campus:8999,sovereign:17999,'institution pro':34999}; const planBdt=item=>{const m=/^(starter|institution pro|institution|campus|sovereign) plan[^a-z]*(monthly|annual)/i.exec(String(item||''));return m?PLAN_BDT[m[1].toLowerCase()]*(m[2].toLowerCase()==='annual'?10:1):null}; /* taka due for a stored payment: months are read from the amount recorded then, so older pending annual payments still match */
 const rowBdt=r=>{const m=/^(starter|institution pro|institution|campus|sovereign) plan[^a-z]*(monthly|annual)/i.exec(String(r.item||''));if(!m)return null;const k=m[1].toLowerCase();return PLAN_BDT[k]*Math.round(r.usd/PLAN_USD[k])};
-const smsMatch=(o,x)=>(!o.sender||!x.sender||o.sender===x.sender)&&+o.amt>=x.taka-0.5;
+const smsMatch=(o,x)=>!!x.sender&&!!o.sender&&o.sender===x.sender&&+o.amt>=x.taka-0.5; /* sender, TrxID and amount must ALL match: an SMS without a readable sender number never confirms a payment by itself (it waits for a human check) */
+let PAYIDX=false;
+async function payIdx(env){if(PAYIDX)return;PAYIDX=true; /* one unique TrxID per open wallet payment, enforced by the database itself (skipped, and logged, if old duplicate rows stop it from being created) */
+ try{await env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS ux_pay_trx ON payments(substr(txid,1,instr(txid,'|')-1)) WHERE instr(txid,'|')>0 AND status IN ('pending','paid') AND gateway IN ('bKash','Nagad','Rocket','Upay','SureCash','SSLCommerz')").run()}
+ catch(e){console.error('[ClasSphera] TrxID unique index not created: '+(e&&e.message))}}
 async function checkout(C){
  const{b,env,ip}=C,gw=gateOf(b.gateway),loc=MANUAL_GW.has(gw),cur=loc?'BDT':'USD',usd=Math.round(+b.usd*100)/100,item=(str(b.item,100)+(cur==='USD'?'':' ['+cur+']')).trim(),taka=planBdt(item)||Math.round(usd*bdtRate(env));
  /* every check that can fail runs BEFORE anything is written, so a rejected payment costs no D1 write; the device keeps its own fallback record in localStorage */
@@ -1475,8 +1515,13 @@ async function checkout(C){
  if(/plan/i.test(item)&&!sub)throw new Err(401,'Sign in to your workspace to buy a plan');
  if(loc){let dup=null;try{dup=await sq(env,"SELECT id FROM payments WHERE txid LIKE ? AND status IN ('pending','paid') LIMIT 1",trx+'|%').first()}catch{}
   if(dup)throw new Err(409,'This TrxID was already submitted')}
- try{await sq(env,'INSERT INTO payments(id,sub,gateway,item,usd,txid,status,at) VALUES(?,?,?,?,?,?,?,?)',id,sub,gw,item,usd,txid,'pending',iso()).run()}
- catch(e){throw new Err(503,'The server could not record this payment right now. The details were kept on this device.',{fallback:'local'})}
+ if(loc)await payIdx(env);
+ let ins=null;
+ try{ins=loc /* wallet payments: check-and-insert is ONE statement, so two requests at the same moment can never both get in */
+   ?await sq(env,"INSERT INTO payments(id,sub,gateway,item,usd,txid,status,at) SELECT ?1,?2,?3,?4,?5,?6,'pending',?7 WHERE NOT EXISTS(SELECT 1 FROM payments WHERE txid LIKE ?8 AND status IN ('pending','paid'))",id,sub,gw,item,usd,txid,iso(),trx+'|%').run()
+   :await sq(env,'INSERT INTO payments(id,sub,gateway,item,usd,txid,status,at) VALUES(?,?,?,?,?,?,?,?)',id,sub,gw,item,usd,txid,'pending',iso()).run()}
+ catch(e){if(/UNIQUE/i.test(String(e&&e.message)))throw new Err(409,'This TrxID was already submitted');throw new Err(503,'The server could not record this payment right now. The details were kept on this device.',{fallback:'local'})}
+ if(loc&&!(ins&&ins.meta&&ins.meta.changes))throw new Err(409,'This TrxID was already submitted')
  if((gw==='Stripe'||gw==='Visa'||gw==='Mastercard')&&env.STRIPE_KEY){try{const r=await fetch('https://api.stripe.com/v1/checkout/sessions',{method:'POST',headers:{authorization:'Bearer '+env.STRIPE_KEY,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({mode:'payment','line_items[0][price_data][currency]':cur.toLowerCase(),'line_items[0][price_data][product_data][name]':item,'line_items[0][price_data][unit_amount]':String(Math.round(usd*100)),'line_items[0][quantity]':'1',success_url:C.u.origin+'/#dash',cancel_url:C.u.origin+'/#dash','metadata[payment_id]':id})});url=(await r.json()).url||null}catch{url=null}}
  /* the wallet SMS may have been forwarded before this form was submitted */
  let paid=false;
@@ -1512,7 +1557,7 @@ async function paySms(C){
  if(!/^[A-Z0-9]{8,14}$/.test(trx)||!(amt>0))throw new Err(400,'TrxID and amount not found');
  const r=scope?null:await sq(env,"SELECT id,txid,usd,item FROM payments WHERE txid LIKE ? AND status='pending' LIMIT 1",trx+'|%').first();
  if(r){if(smsMatch({sender,amt},{sender:String(r.txid).split('|')[1],taka:rowBdt(r)||Math.round(r.usd*bdtRate(env))})){await markPaid(C,r.id,'sms');return J({ok:true,matched:r.id})}
-  await tg(env,`⚠️ <b>Payment ${X(r.id)}</b>: SMS TrxID ${X(trx)} found but sender or amount differs (Tk ${amt}). Check it by hand.`);return J({ok:true,matched:false,reason:'mismatch'})}
+  await tg(env,`⚠️ <b>Payment ${X(r.id)}</b>: SMS TrxID ${X(trx)} found but sender or amount differs, or the SMS has no readable sender number (Tk ${amt}). Check it by hand.`);return J({ok:true,matched:false,reason:'mismatch'})}
  /* donations: a pending wallet donation whose sender number and amount match this SMS (and TrxID, when the donor gave one) is verified automatically */
  try{
   const subF=scope||(b.sub?wsn(b.sub):''),cs=((await sq(env,"SELECT id,sub,from_no,trx FROM donations WHERE status='pending' AND currency='BDT' AND adapter='manual' AND method_type IN ('bkash','nagad','rocket','upay') AND amount_minor=? ORDER BY at DESC LIMIT 30",Math.round(amt*100)).all()).results)||[];
@@ -1526,7 +1571,7 @@ async function paySms(C){
 async function markPaid(C,id,by){
  const env=C.env,r=await sq(env,'SELECT * FROM payments WHERE id=?',id).first();if(!r)return null;
  if(r.status==='paid')return r;
- await sq(env,"UPDATE payments SET status='paid' WHERE id=?",id).run();
+ {const up=await sq(env,"UPDATE payments SET status='paid' WHERE id=? AND status<>'paid'",id).run();if(!(up.meta&&up.meta.changes))return r} /* two confirmations at the same moment: only the first one switches the plan on */
  if(r.sub&&/plan/i.test(r.item)){const plan={name:r.item,gateway:r.gateway,status:'paid',ref:r.id,until:new Date(Date.now()+(/annual/i.test(r.item)?366:31)*864e5).toISOString()};try{const eff=await confirmedPlan(env,r.sub).catch(()=>null);await mutatePart(env,r.sub,'plan',()=>eff||plan)}catch{}}
  await tg(env,`✅ <b>Payment ${X(id)} confirmed</b> by ${X(by)}\n${X(r.item)} · ${X(r.sub||'-')}`);return r}
 async function fRemind(C){
@@ -2239,7 +2284,10 @@ async function aiReport(C){
 /* ───────────── founder telemetry and tools ───────────── */
 async function telegram(C){
  const{b,env,ip,req}=C;if(hitMem('tg:'+ip,40,3600000))throw new Err(429,'rate limited');
+ const sess=await auth(C).catch(()=>null); /* a signed-in session (cookie or token) is the only thing that makes a message trustworthy */
+ if(await hit(env,'tg:'+ip,sess?60:12,3600)||(!sess&&await spend(env,'tgu',1,150,3600)))throw new Err(429,'rate limited'); /* durable limits: per network, and one shared hourly budget for everybody who is not signed in */
  let type=str(b.type,60)||'EVENT';
+ if(!sess&&!/^(NEW_INSTITUTION|(THREAT|FEEDBACK|UNKNOWN_DEVICE)[A-Za-z0-9 _:.\-]{0,50})$/.test(type)&&!(b.name!=null&&b.size!=null))type='EVENT';
  if(!/^(THREAT|FEEDBACK|NEW_INSTITUTION|UNKNOWN_DEVICE)/.test(type)&&b.name!=null&&b.size!=null){b.itype=type;type='NEW_INSTITUTION'}
  if(type==='NEW_INSTITUTION'){
   const sub=wsn(b.sub);if(b.sub&&(!SUBRX.test(sub)||RESERVED.includes(sub)||sub!==String(b.sub)))throw new Err(400,'invalid subdomain');
@@ -2247,17 +2295,20 @@ async function telegram(C){
   /* wsCreate already writes the institution and sends the authoritative alert. This client copy is only forwarded when the workspace really exists and is brand new, so a stray or replayed call can neither invent an institution nor raise a false alarm. */
   const made=sub?await env.DB.prepare('SELECT created FROM ws_meta WHERE sub=?').bind(sub).first().catch(()=>null):null;
   if(!made||!(Date.now()-Date.parse(made.created)<15*60000))return J({ok:true,skipped:true});
+  if(await env.KV.get('tgni:'+sub))return J({ok:true,skipped:true});await env.KV.put('tgni:'+sub,'1',{expirationTtl:86400}); /* one notice per new institution: a replay sends nothing */
   await r2log(env,'NEW_INSTITUTION',`${sub} · ${b.name} · ${b.country}`,ip);
   const cf=req.cf||{},v=k=>X(String(b[k]??'-').slice(0,300)||'-');
   const msg=`🏛️ <b>NEW INSTITUTION REGISTERED</b>\n━━━━━━━━━━━━━━━━━━\n🏫 <b>${v('name')}</b> · ${v('itype')} · 👥 ${v('size')}\n🔗 ${v('url')}\n🆔 <code>${v('sub')}</code>\n\n🌍 <b>Country:</b> ${v('country')}\n📍 <b>Address:</b> ${v('address')}\n\n👤 <b>Founder / Principal:</b> ${v('founder')}\n✉️ ${v('email')}\n📱 ${v('phone')}\n\n📅 <b>UTC:</b> ${v('utc')}\n🌐 <b>IP:</b> ${X(ip)}${cf.country?' · '+X(cf.country):''}${cf.asn?' · AS'+X(cf.asn):''}\n🖥️ <b>Device:</b> <code>${v('fp')}</code>\n🧭 ${v('ua')}\n━━━━━━━━━━━━━━━━━━\n✅ ClasSphera v${X(b.v||APP_V)}`;
   return await tg(env,msg)?J({ok:true}):J({error:'telegram unavailable'},502)}
+ if(sess){for(const k of['institution','institutionId','subdomain','sub','mail','role'])delete b[k]}  /* who the message comes from is read from the session, never from the message */
+ const tag=sess?`✅ <b>signed in</b>: ${X(sess.sub)} · ${X(sess.role)}`:'⚠️ <b>UNVERIFIED</b>: sent without signing in; the details can be forged';
  const f=['institution','institutionId','subdomain','sub','mail','role','name','itype','size','topic','message','detail','note','fp','at','lang','tz','screen','webdriver','online','ua'];
  const icon=type.startsWith('THREAT')?'🚨':type==='FEEDBACK'?'📨':type==='UNKNOWN_DEVICE'?'📵':'🏫';
  const body=f.filter(k=>b[k]!==undefined&&b[k]!==null&&b[k]!=='').map(k=>`<b>${k==='itype'?'type':k}</b>: ${X(String(b[k]).slice(0,500))}`).join('\n');
  if(type.startsWith('THREAT')||type==='UNKNOWN_DEVICE'){await dbAudit(env,type,String(b.detail||b.note||b.sub||'').slice(0,300),ip);await r2log(env,type,String(b.detail||b.note||b.sub||''),ip)}
  /* events the phone kept in its outbox while offline arrive late: say so, so an old event is not mistaken for something happening now */
   const lag=Date.now()-Date.parse(String(b.at||'')),late=Number.isFinite(lag)&&lag>600000?`\n⏳ <b>delayed</b>: the device queued this ${lag>=48*36e5?Math.round(lag/864e5)+' days':lag>=36e5?Math.round(lag/36e5)+' hours':Math.round(lag/6e4)+' minutes'} before it reached the server`:'';
-  return await tg(env,`${icon} <b>${X(type)}</b>\nIP: ${X(ip)}${req.cf&&req.cf.country?' · '+X(req.cf.country):''}\n${body}${late}`)?J({ok:true}):J({error:'telegram unavailable'},502)}
+  return await tg(env,`${icon} <b>${X(type)}</b>\n${tag}\nIP: ${X(ip)}${req.cf&&req.cf.country?' · '+X(req.cf.country):''}\n${body}${late}`)?J({ok:true}):J({error:'telegram unavailable'},502)}
 async function fAlert(C){
  const{env,ip}=C;if(hitMem('fa:'+ip,12,3600000))return J({ok:true,limited:true},202);
  const p=envelope(C),kind=str(p.kind,40).replace(/[^A-Z0-9_a-z-]/g,'')||'CLIENT_ALERT',sub=SUBRX.test(String(p.sub||p.tenant||''))?String(p.sub||p.tenant):null;
@@ -2280,7 +2331,7 @@ async function fRestore(C){
  const keys=Object.keys(snap.parts).filter(k=>KEYRX.test(k)),cur=await partMeta(env,sub,keys),revs={},parts={};
  for(const k of keys){revs[k]=cur.get(k)?cur.get(k).rev:0;parts[k]=JSON.stringify(snap.parts[k].data)}
  const r=await commitParts(env,sub,{parts,del:[],revs});if(r.conflict)throw new Err(409,'Workspace changed during restore. Try again.');
- if(Array.isArray(snap.parts.users&&snap.parts.users.data)){const us=snap.parts.users.data;if(!checkUsers(us))await env.DB.batch(idxStmts(env,sub,us));await env.KV.put('sxr:'+sub,String(nowS()),{expirationTtl:90000})}
+ if(Array.isArray(snap.parts.users&&snap.parts.users.data)){const us=JSON.parse(await usersOpen(env,sub,JSON.stringify(snap.parts.users.data)));if(!checkUsers(us))await env.DB.batch(idxStmts(env,sub,us));await env.KV.put('sxr:'+sub,String(nowS()),{expirationTtl:90000})}
  await alert(env,ip,'Workspace restored',`${sub} from ${key}`);return J({ok:true,restored:keys.length})}
 
 /* ───────────── OAuth (Google redirect flow) ───────────── */
@@ -3354,7 +3405,7 @@ const HERO='One Platform. Complete Control of Your Institution.';
 const INTRO='One workspace for enrollment, attendance, marks, fees and guardian communication. Every institution gets its own isolated subdomain and starts completely empty.';
 const PAYTXT='Pay with bKash, Nagad, Rocket, SSLCommerz, Visa, Mastercard, Stripe, PayPal, Bitcoin or USDT Vault.';
 const PRODS=[['Enrollment','Admissions, student profiles and guardian records.'],['Attendance Support','ID-card scan logs for students and ustads, with guardian alerts.'],['Learning Management','Routines, homework diaries and teacher feedback.'],['Assessment','Digital marksheets and instant merit lists.'],['Connected Intelligence','AI question papers, syllabus outlines and lesson plans.'],['Analytics and Insights','Progress graphs and class averages.'],['Finance Vault','Encrypted ledger, fee collection and receipts.'],['Secure Messaging','Guardian to teacher conversations.'],['Staff Management','Ustad records, salaries and credentials.'],['Security Center','Role-based access, tamper detection and threat alerts.']];
-const PLANS=[['Free','Up to 100 students',0,['Student and staff registers','Attendance with automatic guardian updates','Marksheets, fee collection and numbered receipts','Online donation page with QR code and live verification','Real-time guardian chat and alerts','Student and guardian portals','Digital ID cards and notices','Homework, timetable, library, MCQ exams and Hifz log','Exams: schedules, halls and invigilators','Online admission page and application inbox','Notes, department filter, module configurator and backup','30 AI generations a month','Isolated workspace, passkeys, MFA and four roles','Your data stays yours: Excel, CSV and PDF export','Community support']],['Starter','Up to 500 students: small schools, madrasas and coaching centres',35,['Everything in Free','Automatic daily overdue-fee reminders in the guardian portal','Donor receipts: numbered and printable for every donation','Staff leave approval and monthly payroll with printable payslips','Admissions: applications, test results, seats and one-tap enrolment','Sadaqah and Zakat vault with donor receipts','Public website builder','Your logo and colours across the workspace','GPA report cards and parent-teacher meeting scheduler','Transport routes, hostel rooms, monthly bills, meals, boarding leave and night roll call','Printable certificates (Bangla or English) and a reports center with CSV','Assessment grading and batch or shift setup','AI report assistant and 300 AI generations a month','Email support, reply within 2 working days']],['Institution','Up to 1,500 students: growing schools, madrasas and colleges',99,['Everything in Starter','Inventory with stock in and out, low-stock warnings and asset value','Alumni directory, donations and reunion events','Credit hours, GPA, transcripts and thesis tracking','Enterprise Suite: version history with rollback and custom field builder','1,500 AI generations a month','Brand Studio: your logo, colour band, watermark and footer line (address, EIIN, registration, contact) on every receipt, fee slip, report card, admit card and payslip','Tamper-proof QR on documents: guardians scan to confirm the paper is genuine','Brand kits for madrasa, school, college, Hifz and coaching: colours, motto and wording arrange themselves','Bismillah header, motto line and Hijri date option on all documents','Public links (Facebook, YouTube, WhatsApp, map), welcome message, Bangla or English digits and default language','Institution name signature on every SMS and alert','Brand score with a live preview of your receipt and report card','Priority email and WhatsApp support, reply within 1 working day','One-time guided import of your Excel records']],['Campus','Up to 4,000 students, multi-campus: large schools, colleges and madrasa networks',179,['Everything in Institution','Multi-campus dashboard and branch analytics','Up to 4,000 students','Branch reports: attendance, results, income and salary cost by campus','Bulk print: certificates, admit cards and payslips for a whole class','Full Enterprise Suite: every module unlocked','3,000 AI generations a month','3 ID card designs (Classic, Modern, Madrasa) with one-tap automatic printing for a whole class','Certificate templates: Hifz completion, scholarship and best student, with QR verification','Arabic and Bangla calligraphy fonts for your institution\'s name','Automatic welcome, birthday, Eid and holiday greetings in a formal, friendly or religious tone, signed by your principal','Priority support, reply within 24 hours','Online staff training session for your team']],['Sovereign','Up to 10,000 students, multi-campus: universities and large networks',329,['Everything in Campus','Up to 10,000 students','Leadership dashboard: 6-month trends, students needing attention and WhatsApp to guardians','6,000 AI generations a month','Live CCTV rooms with your own camera streams','Custom domain, set up by the ClasSphera team','Your own sign-in page: background picture, welcome message and motto','Your own app: home-screen icon and splash screen with your logo','Dark and light mode in your institution\'s colours','Dedicated account manager','Priority support, reply within 4 working hours']],['Institution Pro','Up to 25,000 students, multi-campus: national-scale institutions',649,['Everything in Sovereign','Up to 25,000 students','Data health audit with a score and fix list','One-tap printable annual report','12,000 AI generations a month','Dedicated onboarding and full data migration from Excel','Staff training for every role','Quarterly review with the ClasSphera team','Highest priority support and feature requests']]]; const SOLS=[['Schools','Class routines, homework diaries, guardian alerts and report cards.'],['Madrassas','Hostel and meal tracking, Quran progress, Sadaqah ledger and ustad records.'],['Coaching centers','Batch attendance, mock tests and recurring fees.'],['Colleges','Departments, semester results, fee collection and staff payroll.'],['Universities','Faculty, department, program and batch hierarchy at large scale.']];
+const PLANS=[["Free", "Up to 100 students: try ClasSphera with your real class", 0, ["Student and staff registers (up to 100 students)", "Attendance with automatic guardian updates", "Marksheets, fee collection and numbered receipts", "Student and guardian portals with notices", "Digital ID cards", "Real-time guardian chat and alerts", "10 AI generations a month", "Isolated workspace, passkeys and MFA", "Your data stays yours: Excel, CSV and PDF export", "Community support"]], ["Starter", "Up to 500 students: small schools, madrasas and coaching centres", 29, ["Everything in Free", "Finance Vault Pro: 2-year history, dues reminders, reports and CSV, budget planner, premium receipts", "Automatic daily overdue-fee reminders in the guardian portal", "Online donation page with QR code and live verification", "Donor receipts: numbered and printable for every donation", "Staff leave approval and monthly payroll with printable payslips", "Admissions: applications, test results, seats and one-tap enrolment", "Sadaqah and Zakat vault with donor receipts", "Public website builder", "Your logo and colours across the workspace", "GPA report cards and parent-teacher meeting scheduler", "Transport facility (negotiable): we supply buses and vans on rent or for sale, with routes, rider fees and billing in the app", "Hostel rooms, monthly bills, meals, boarding leave and night roll call", "Printable certificates (Bangla or English) and a reports center with CSV", "Assessment grading and batch or shift setup", "AI report assistant and 150 AI generations a month", "Email support, reply within 2 working days"]], ["Institution", "Up to 1,500 students: growing schools, madrasas and colleges", 89, ["Everything in Starter", "Inventory with stock in and out, low-stock warnings and asset value", "Alumni directory, donations and reunion events", "Credit hours, GPA, transcripts and thesis tracking", "Enterprise Suite: version history with rollback and custom field builder", "600 AI generations a month", "Brand Studio: your logo, colour band, watermark and footer line (address, EIIN, registration, contact) on every receipt, fee slip, report card, admit card and payslip", "Tamper-proof QR on documents: guardians scan to confirm the paper is genuine", "Brand kits for madrasa, school, college, Hifz and coaching: colours, motto and wording arrange themselves", "Bismillah header, motto line and Hijri date option on all documents", "Public links (Facebook, YouTube, WhatsApp, map), welcome message, Bangla or English digits and default language", "Institution name signature on every SMS and alert", "Brand score with a live preview of your receipt and report card", "Priority email and WhatsApp support, reply within 1 working day", "One-time guided import of your Excel records"]], ["Campus", "Up to 4,000 students, multi-campus: large schools, colleges and madrasa networks", 199, ["Everything in Institution", "Multi-campus dashboard and branch analytics", "Up to 4,000 students", "Branch reports: attendance, results, income and salary cost by campus", "Bulk print: certificates, admit cards and payslips for a whole class", "Full Enterprise Suite: every module unlocked", "1,500 AI generations a month", "3 ID card designs (Classic, Modern, Madrasa) with one-tap automatic printing for a whole class", "Certificate templates: Hifz completion, scholarship and best student, with QR verification", "Arabic and Bangla calligraphy fonts for your institution's name", "Automatic welcome, birthday, Eid and holiday greetings in a formal, friendly or religious tone, signed by your principal", "10% off every add-on below", "Priority support, reply within 24 hours", "Online staff training session for your team"]], ["Sovereign", "Up to 10,000 students, multi-campus: universities and large networks", 399, ["Everything in Campus", "Up to 10,000 students", "Leadership dashboard: 6-month trends, students needing attention and WhatsApp to guardians", "4,000 AI generations a month", "Live CCTV rooms with your own camera streams", "Custom domain, set up by the ClasSphera team", "Your own sign-in page: background picture, welcome message and motto", "Your own app: home-screen icon and splash screen with your logo", "Dark and light mode in your institution's colours", "Transport planning: route design and GPS-tracking quote for your whole fleet", "15% off every add-on below", "Dedicated account manager", "Priority support, reply within 4 working hours"]], ["Institution Pro", "Up to 25,000 students, multi-campus: national-scale institutions", 799, ["Everything in Sovereign", "Up to 25,000 students", "Data health audit with a score and fix list", "One-tap printable annual report", "10,000 AI generations a month", "Dedicated onboarding and full data migration from Excel", "Staff training for every role", "Quarterly review with the ClasSphera team", "20% off every add-on below", "Highest priority support and feature requests"]]]; const SOLS=[['Schools','Class routines, homework diaries, guardian alerts and report cards.'],['Madrassas','Hostel and meal tracking, Quran progress, Sadaqah ledger and ustad records.'],['Coaching centers','Batch attendance, mock tests and recurring fees.'],['Colleges','Departments, semester results, fee collection and staff payroll.'],['Universities','Faculty, department, program and batch hierarchy at large scale.']];
 const ALLSOL=[['Student records','Profiles, guardians, residence and results.'],['Staff management','Credentials, salaries and joining dates.'],['Financial ledgers','Income, expenses, dues, loans and receipts.'],['Institutional hierarchies','Campus, faculty, department, class and batch.']];
 const OSL=[['Data layer','One isolated workspace per institution, stored under its own subdomain.'],['Identity layer','Four roles with separate permissions and token sessions that end on inactivity.'],['Intelligence layer','AI papers, lesson plans, merit lists and progress analytics.'],['Communication layer','Guardian alerts under your branded sender name and secure messaging.']];
 const HELP=[['Set up your institution','Sign up, choose a subdomain, and save the recovery code shown once at the end.'],['Add team members','Settings and team: add teachers and accountants and choose what each can open.'],['Add students and staff','Lists start empty. Press Add on Students or Staff.'],['Enter marks','Marksheets: type a subject, enter scores, and the merit list updates.'],['Collect fees','Finance vault lists students with a fee set. Press Collect to log it and print a receipt.'],['Locked out?','Contact the QVMPXT founder. A master key regenerates the administrator password.']];
@@ -3388,7 +3439,7 @@ const PAGES=[
  ...ENT.map(x=>pg('/enterprise/'+x[0],'enterprise','enterprise:'+x[0],x[1],x[1],`${BRAND} Enterprise Suite: ${x[2]}`,()=>`${H1(x[1])}<p class="max-w-2xl">${E(x[2])}</p><p class="mt-4"><a href="/enterprise">All Enterprise Suite modules</a></p>`,'0.7','monthly')),
  pg('/products','products','','Products','Products','Ten connected ClasSphera modules: enrollment, attendance, learning management, assessment, AI tools, analytics, finance vault, messaging, staff and security.',()=>`${H1('Products')}${grid(PRODS,'sm:grid-cols-2 lg:grid-cols-3')}`,'0.9'),
  pg('/solutions','sol','','Solutions','Solutions for every institution','ClasSphera fits schools, madrasahs, coaching centers, colleges and universities with student records, staff management, financial ledgers and institutional hierarchies.',()=>`${H1('Solutions')}${grid(SOLS,'md:grid-cols-2 lg:grid-cols-3')}${H2('Included in every solution')}${grid(ALLSOL,'sm:grid-cols-2 lg:grid-cols-4')}`,'0.9'),
- pg('/pricing','price','','Pricing','Pricing','ClasSphera Free plan up to 100 student records, then Starter $35, Institution $99, Campus $179, Sovereign $329 and Institution Pro $649 per month (from ৳999 a month in Bangladesh). Pay with bKash, Nagad, Rocket, SSLCommerz, cards, PayPal, Bitcoin or USDT.',()=>`${H1('Pricing')}${plans()}`,'0.9'),
+ pg('/pricing','price','','Pricing','Pricing','ClasSphera Free plan up to 100 student records, then Starter $29, Institution $89, Campus $199, Sovereign $399 and Institution Pro $799 per month (from ৳1,499 a month in Bangladesh). Pay with bKash, Nagad, Rocket, SSLCommerz, cards, PayPal, Bitcoin or USDT.',()=>`${H1('Pricing')}${plans()}`,'0.9'),
  pg('/connected-os','os','','Connected OS','Connected OS','The ClasSphera Connected OS: data, identity, intelligence and communication layers working together for every institution.',()=>`${H1('Connected OS')}${grid(OSL)}`,'0.7'),
  pg('/help','help','','Help & Support','Your plan and support','Sign in to ClasSphera to see your institution plan, everything it includes, your usage and how to reach support.',()=>`${H1('Your plan and support')}<p class="text-sm mu">Sign in to your workspace to see your current plan and everything it includes.</p><p class="mt-3"><a href="mailto:${FOUNDER_MAIL}">${FOUNDER_MAIL}</a> · <a href="tel:${FOUNDER_PHONE}">${FOUNDER_PHONE}</a></p>`,'0.6'),
  pg('/feedback','fb','','Feedback Portal','Feedback portal','Send ideas, problems or praise privately to the ClasSphera founder together with your institution’s details.',()=>`${H1('Feedback portal')}<p class="text-sm mb-4 mu">Sent privately to the founder with your institution’s details.</p>`,'0.3','yearly'),
@@ -3691,13 +3742,16 @@ window.addEventListener('pagehide',function(){if(M)draft()});
 D.addEventListener('visibilitychange',function(){if(D.hidden&&M)draft()});
 })();
 </script>`; /* guardian / student fee cards, Pay Now modal, draft recovery, receipts; staff Payment Approvals */
-const htmlHeaders=(main,more={})=>({'content-type':'text/html; charset=utf-8','cache-control':'public, max-age=0, must-revalidate','x-content-type-options':'nosniff','x-frame-options':'DENY','referrer-policy':'strict-origin-when-cross-origin','strict-transport-security':'max-age=31536000','permissions-policy':'camera=(), microphone=(self), geolocation=()',...(main?{}:{'x-robots-tag':'noindex, nofollow'}),...more});
+/* Content-Security-Policy for the app page. The app is one big page with inline scripts and handlers, so 'unsafe-inline' (and 'unsafe-eval' for the in-app code editor) cannot be dropped without a rewrite; everything else is pinned: no plug-ins, no <base> hijack, no framing, forms only to this site, scripts only from this site and the few hosts the app really loads. CSP_MODE=report in the environment sends it as report-only (for a safe first look in the browser console); CSP_MODE=off removes it. */
+const APP_CSP=["default-src 'self'","script-src 'self' 'unsafe-inline' 'unsafe-eval' https://challenges.cloudflare.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://accounts.google.com","style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com https://fonts.maateen.me","font-src 'self' data: https:","img-src 'self' data: blob: https:","media-src 'self' data: blob: https:","connect-src 'self' https: wss: blob: data:","frame-src 'self' https: blob: data:","worker-src 'self' blob:","manifest-src 'self'","object-src 'none'","base-uri 'self'","form-action 'self'","frame-ancestors 'none'"].join('; ');
+const cspHdr=env=>{const m=String((env&&env.CSP_MODE)||'on').toLowerCase();return m==='off'?{}:m==='report'?{'content-security-policy-report-only':APP_CSP}:{'content-security-policy':APP_CSP}};
+const htmlHeaders=(main,more={},env)=>({'content-type':'text/html; charset=utf-8','cache-control':'public, max-age=0, must-revalidate','x-content-type-options':'nosniff','x-frame-options':'DENY','referrer-policy':'strict-origin-when-cross-origin','strict-transport-security':'max-age=31536000','permissions-policy':'camera=(), microphone=(self), geolocation=()',...cspHdr(env),...(main?{}:{'x-robots-tag':'noindex, nofollow'}),...more});
 const file=(body,type,main,ttl=3600,more={})=>new Response(body,{headers:{'content-type':type+'; charset=utf-8','cache-control':ttl?'public, max-age='+ttl:'no-cache','x-content-type-options':'nosniff',...(main?{}:{'x-robots-tag':'noindex, nofollow'}),...more}});
 const notFound=()=>new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Page not found | ClasSphera</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#070812;color:#e6e9f5;font-family:Inter,system-ui,sans-serif;text-align:center;padding:1rem}a{color:#34d399}</style></head><body><main><h1>Page not found</h1><p><a href="/">Back to ClasSphera</a></p></main></body></html>',{status:404,headers:htmlHeaders(false,{'cache-control':'no-store'})});
 function tenantSub(host){for(const r of ROOTS){if(host.endsWith('.'+r)){const s=host.slice(0,-(r.length+1));if(SUBRX.test(s)&&!RESERVED.includes(s))return s}}return null}
 async function page(req,env,ctx,u,main,p,o){
  o=o||{};const host=o.host||u.hostname,cache=typeof caches!=='undefined'?caches.default:null,ck=new Request('https://cache.classphera.invalid/'+APP_V+'/'+host+p.path+(o.sub?'?t='+o.sub+'&n='+encodeURIComponent(o.title||''):''));
- if(cache){const h=await cache.match(ck);if(h)return new Response(h.body,{status:200,headers:htmlHeaders(main)})}
+ if(cache){const h=await cache.match(ck);if(h)return new Response(h.body,{status:200,headers:htmlHeaders(main,{},env)})}
  const base=await env.ASSETS.fetch(new Request(u.origin+'/'));if(!base.ok)return base;
  const url=o.sub?`https://${host}/`:SITE+(p.path==='/'?'/':p.path),T=o.sub?{title:o.title,desc:o.desc}:p,SD=o.sub?T.desc:T.desc+BN_DESC,set=(a,v)=>({element(e){e.setAttribute(a,v)}});
  const rw=new HTMLRewriter()
@@ -3714,7 +3768,7 @@ async function page(req,env,ctx,u,main,p,o){
   .on('body',{element(e){e.append(CLIENT_PATCH+FEE_PAY_PATCH+QV_LIMIT_PATCH+QV_GONE_PATCH.replace('__QVROOTS__',JSON.stringify(ROOTS)),{html:true})}}).transform(base);
  const buf=await out.arrayBuffer();
  if(cache&&ctx&&ctx.waitUntil)ctx.waitUntil(cache.put(ck,new Response(buf,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'public, max-age=120'}})).catch(()=>{}));
- return new Response(buf,{status:200,headers:htmlHeaders(main)})}
+ return new Response(buf,{status:200,headers:htmlHeaders(main,{},env)})}
 async function tenantApp(env,sub,path){
  const f={'/app-icon-192.png':'a','/app-icon-512.png':'b','/app-icon-mask.png':'m','/apple-touch-icon.png':'a'}[path];
  if(!f&&path!=='/manifest.webmanifest')return null;
@@ -3767,6 +3821,7 @@ async function maintenance(env){
  const mrs=await env.DB.batch([sq(env,"DELETE FROM events WHERE at<? AND kind IN ('audit','sync')",d90),sq(env,'DELETE FROM alerts WHERE at<?',d90),sq(env,'DELETE FROM kvx WHERE exp>0 AND exp<?',Math.floor(Date.now()/1000)),sq(env,'DELETE FROM portal_inbox WHERE at<?',Date.now()-90*864e5),sq(env,'DELETE FROM portal_out WHERE at<?',Date.now()-90*864e5),sq(env,'DELETE FROM portal_file WHERE at<? AND rk IS NULL',Date.now()-90*864e5),sq(env,'DELETE FROM trusted WHERE last_seen<?',d180),sq(env,'DELETE FROM dev_info WHERE last_seen<?',d180),sq(env,'DELETE FROM audit WHERE at<?',new Date(Date.now()-365*864e5).toISOString())]);
  await chatFileDrop(env,((await sq(env,'SELECT sub,sid,fid,rk FROM portal_file WHERE at<? AND i=0 LIMIT 20',Date.now()-90*864e5).all().catch(()=>null))||{}).results||[]).catch(e=>console.error('chat file cleanup',e&&e.message));
  await planRemind(env).catch(e=>console.error('plan reminders',e&&e.message));
+ await sealSweep(env).catch(e=>console.error('seal sweep',e&&e.message));
  /* early warning: the founder is told well before the D1 database (10 GB limit) fills up */
  try{const m=mrs&&mrs.length?mrs[mrs.length-1].meta:null,mb=Math.round(((m&&m.size_after)||0)/1048576);if(mb>=4000)await sysAlert(env,'DB_CAPACITY',`The D1 database is about ${mb} MB of its 10 GB limit${env.R2?'':' and R2 is NOT connected, so large sections still live inside D1. Connect R2 now.'}. Plan the next storage step before it fills.`,{key:'dbcap',ttl:86400})}catch(e){console.error('capacity check',e&&e.message)}}
 
@@ -4103,7 +4158,7 @@ async function qvFlush(env) {
   if (QV.sec.length) { const events = QV.sec.splice(0, 25); try { await qvApi(env, 'security', { method: 'POST', body: JSON.stringify({ events }) }); } catch {} }
   if (Date.now() - QV.tel > 30000 && !QV.busy) {
     QV.busy = true; QV.tel = Date.now();
-    try { await qvApi(env, 'telemetry', { method: 'POST', body: JSON.stringify(await QV_COLLECT(env)) }); } catch {} finally { QV.busy = false; }
+    try { await qvApi(env, 'telemetry', { method: 'POST', body: JSON.stringify(Object.assign(await QV_COLLECT(env), { emergency: emgSummary() })) }); } catch {} finally { QV.busy = false; }
   }
   if (QV.act.length) { const events = QV.act.splice(0, 25); try { await qvApi(env, 'activity', { method: 'POST', body: JSON.stringify({ events }) }); } catch {} }   /* after telemetry, so a new sign-up already exists there */
 }
@@ -4848,6 +4903,7 @@ function qvBridge(app) {
    Enforced here: ai_generation (AI routes), parent_portal (guardian/student sign-in and their requests), reports (AI report and Reports center records),
    mobile_app (no install manifest on the institution sub-domain). bulk_import, custom_domain and api_access have no matching server feature. ---- */
 async function qvGuard(C, sub, feature) {      /* throws when the institution is banned / kicked / suspended / feature-locked; does nothing while the bridge is off */
+  emgGuardSub(sub);   /* Emergency Shield: a frozen institution is closed whether or not the control room is connected */
   if (!sub || !qvOn(C.env)) return;
   const r = await qvCheckOrg(C.env, sub, feature); if (!r) return;
   let m = 'Blocked by QVMPXT High-Command', code = 'qvmpxt'; try { const j = await r.json(); m = j.error || m; code = j.code || code; } catch {}
@@ -4931,4 +4987,205 @@ async function qvSyncPlan(env, sub) {   /* writes the effective plan into the wo
   } catch (e) { console.error('[ClasSphera] plan sync failed: ' + (e && e.message)); }
 }
 
-export default qvBridge(csApp);
+/* =====================================================================================================================
+   EMERGENCY SHIELD · instant response to a hack or any other problem. Works with or without the QVMPXT control room.
+   It is the outermost layer: every request passes it first, and it keeps working while the rest of the app is locked.
+   What it can do (each one takes effect within about 4 seconds on every server, at once on the server that received it):
+     mode guard     sign-in, sign-up, recovery, payments and account-security changes pause. People already signed in keep working.
+     mode lockdown  the whole site answers "temporarily locked". Only the control room's emergency call and /api/health still work.
+     revoke_all     every signed-in session (staff and guardians) ends now.      revoke_sub   the same for one institution.
+     freeze / unfreeze   one institution is closed (sessions ended, guardian links removed, nothing opens) / opened again.
+     block_ip / unblock_ip   one network is shut out for N minutes.
+     panic          lockdown + revoke_all in one call.     clear   back to normal (blocks and freezes removed, sessions stay ended).
+     migration      switch the old-workspace move on or off.
+   Who can call it: POST /api/qv/emergency with  Authorization: Bearer <EMERGENCY_KEY or QVMPXT_SYNC_KEY>  (32+ characters) and a JSON body
+     { "action": "status" | "guard" | "lockdown" | "normal" | "panic" | "clear" | "revoke_all" | "revoke_sub" | "freeze" | "unfreeze"
+                 | "block_ip" | "unblock_ip" | "migration",  "minutes": 30, "sub": "abc", "ip": "1.2.3.4", "on": true, "reason": "text" }
+   Safety net that needs no database: set the Worker variable EMERGENCY_MODE = guard | lockdown (and/or EMERGENCY_BLOCK_IPS = ip,ip) in the
+   Cloudflare dashboard; it applies on the next request and is removed by deleting the variable.
+   Automatic defence (switch off with EMG_AUTO=off): a network that probes with attack strings or fails many sign-ins is blocked for a while; a
+   wave of failed sign-ins from many networks puts the site in guard mode for 20 minutes by itself. Every automatic block expires on its own.
+   Every action is written to the audit log, the R2 log and the founder's Telegram/e-mail, and is reported to the control room.
+   ===================================================================================================================== */
+const EMG = { s: null, at: 0, crit: new Map(), fails: new Map(), wave: { t: 0, ips: new Set() } };
+const EMG_KEY = 'emg:s', EMG_IPS = 500, EMG_SUBS = 200, EMG_RANK = { normal: 0, guard: 1, lockdown: 2 };
+const emgBlank = () => ({ v: 1, mode: 'normal', until: 0, ips: {}, subs: {}, at: 0, by: '', why: '' });
+const emgKeyOf = (env) => { const k = String(env.EMERGENCY_KEY || env.QVMPXT_SYNC_KEY || ''); return k.length >= 32 ? k : ''; };
+function emgClean(s, now) {   /* expired modes, blocks and freezes drop out by themselves */
+  if (!s || typeof s !== 'object') s = emgBlank();
+  if (!(s.mode in EMG_RANK)) s.mode = 'normal';
+  if (s.until && s.until < now) { s.mode = 'normal'; s.until = 0; }
+  if (s.mode === 'normal') s.until = 0;
+  for (const k of ['ips', 'subs']) { if (!s[k] || typeof s[k] !== 'object') s[k] = {}; for (const x of Object.keys(s[k])) if (s[k][x].u && s[k][x].u < now) delete s[k][x]; }
+  return s;
+}
+async function emgLoad(env, force) {
+  const now = Date.now();
+  if (!force && EMG.s && now - EMG.at < 4000) return EMG.s;
+  let s = EMG.s;
+  if (env.DB) { try { const t = await withKV(env).KV.get(EMG_KEY); s = t ? JSON.parse(t) : emgBlank(); } catch { /* storage hiccup: the last known state stays in force */ } }
+  EMG.s = emgClean(s || emgBlank(), now); EMG.at = now; return EMG.s;
+}
+async function emgMutate(env, fn) {   /* read the newest state, change it, save it */
+  if (!env.DB) return null;
+  const s = await emgLoad(env, true), now = Date.now(); fn(s, now); s.at = now;
+  for (const [k, max] of [['ips', EMG_IPS], ['subs', EMG_SUBS]]) { const ks = Object.keys(s[k]); if (ks.length > max) ks.sort((a, b) => (s[k][a].u || 9e15) - (s[k][b].u || 9e15)).slice(0, ks.length - max).forEach((x) => delete s[k][x]); }
+  await withKV(env).KV.put(EMG_KEY, JSON.stringify(s));
+  EMG.s = s; EMG.at = now; return s;
+}
+const emgOf = (env, s) => {   /* the saved state plus the dashboard variables (which work even when the database does not) */
+  const m = String(env.EMERGENCY_MODE || '').toLowerCase(), mode = EMG_RANK[m] > EMG_RANK[s.mode] ? m : s.mode;
+  const ips = String(env.EMERGENCY_BLOCK_IPS || '').split(',').map((x) => x.trim()).filter(Boolean);
+  return { mode, until: s.until, ips: s.ips, envIps: ips, subs: s.subs };
+};
+function emgGuardSub(sub) {   /* called from qvGuard: every session check and every new sign-in of an institution passes here */
+  const f = sub && EMG.s && EMG.s.subs[String(sub)];
+  if (f && (!f.u || f.u > Date.now())) throw new Err(423, 'This institution is closed for a short time to protect its data. Please try again soon or contact support.', { code: 'emg_frozen' });
+}
+function emgSummary() {
+  const s = EMG.s; if (!s) return { mode: 'unknown' };
+  return { mode: s.mode, until: s.until || 0, blocked_ips: Object.keys(s.ips).length, frozen: Object.keys(s.subs), at: s.at || 0, by: s.by || '', why: s.why || '' };
+}
+async function emgNote(env, ctx, kind, detail, ip, sev) {   /* audit log + R2 log + founder alert + control room, never allowed to fail the action itself */
+  const e = withKV(env), run = (async () => {
+    await dbAudit(e, 'EMERGENCY ' + kind, detail, ip || '');
+    await r2log(e, 'EMERGENCY ' + kind, detail, ip || '');
+    await alert(e, ip || '', '🛡️ EMERGENCY SHIELD · ' + kind, detail);
+  })().catch((x) => console.error('[ClasSphera] emergency note failed: ' + (x && x.message)));
+  try { qvReport(env, ip || 'system', 'emergency', kind + ': ' + detail, sev || 'critical', ''); } catch {}
+  if (ctx && ctx.waitUntil) ctx.waitUntil(run); else await run;
+}
+async function emgBlock(env, ip, minutes, why, ctx) {   /* also used by the automatic defence and by the old-workspace guard */
+  if (!ip || ip === 'unknown') return;
+  const u = Date.now() + Math.max(1, Math.min(+minutes || 30, 43200)) * 60000;
+  await emgMutate(env, (s) => { const o = s.ips[ip]; s.ips[ip] = { u: Math.max(u, (o && o.u) || 0), w: String(why || '').slice(0, 120) }; });
+  await emgNote(env, ctx, 'IP blocked', `${ip} for ${Math.round(minutes)} min · ${why}`, ip, 'high');
+}
+async function emgRevokeAll(env) {
+  const now = nowS(), e = withKV(env);
+  await e.KV.put('gxr', String(now + 1), { expirationTtl: 90000 });   /* every older token is now invalid */
+  for (const k of [...MEM.keys()]) if (k.startsWith('rv:')) MEM.delete(k);
+  await e.DB.prepare("DELETE FROM kvx WHERE k LIKE 'gt:%'").run().catch(() => {});   /* guardian / student links */
+}
+async function emgRevokeSub(env, sub) {
+  const e = withKV(env);
+  await e.KV.put('sxr:' + sub, String(nowS() + 1), { expirationTtl: 90000 }); memoDel('rv:' + sub + ':');
+  for (const k of [...MEM.keys()]) if (k.startsWith('rv:' + sub + ':')) MEM.delete(k);
+  await e.DB.prepare("DELETE FROM kvx WHERE k LIKE 'gt:%' AND CASE WHEN json_valid(v) THEN json_extract(v,'$.sub') END=?").bind(sub).run().catch(() => {});
+}
+async function legacyShut(env) { try { return !!(await withKV(env).KV.get('legacy:off')); } catch { return false; } }
+async function legacyOpen(env) {   /* the old-workspace move is open only while an old institution still waits for it, and only if the founder has not shut it */
+  try {
+    if (await env.KV.get('legacy:off')) return false;
+    return !!(await env.DB.prepare('SELECT 1 AS x FROM institutions i WHERE NOT EXISTS(SELECT 1 FROM ws_meta m WHERE m.sub=i.sub) LIMIT 1').first());
+  } catch { return false; }   /* when in doubt it stays closed */
+}
+const emgJ = (o, s) => new Response(JSON.stringify(o), { status: s || 200, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' } });
+const emgStatus = (env, s, legacyOff) => { const v = emgOf(env, s); return { ok: true, migration_closed: !!legacyOff || String(env.LEGACY_MIGRATION || 'on').toLowerCase() === 'off', mode: v.mode, until: v.until, blocked_ips: Object.keys(v.ips).map((k) => ({ ip: k, until: v.ips[k].u, why: v.ips[k].w })).concat(v.envIps.map((k) => ({ ip: k, until: 0, why: 'EMERGENCY_BLOCK_IPS' }))), frozen: Object.keys(v.subs).map((k) => ({ sub: k, until: v.subs[k].u, why: v.subs[k].w })), by: s.by, why: s.why, at: s.at, env_mode: String(env.EMERGENCY_MODE || ''), auto: String(env.EMG_AUTO || 'on').toLowerCase() !== 'off' }; };
+
+async function emgRoute(req, env, ctx, ip) {
+  if (req.method !== 'POST') return emgJ({ error: 'not found' }, 404);
+  const key = emgKeyOf(env); if (!key) return emgJ({ error: 'Emergency control is not configured: set EMERGENCY_KEY or QVMPXT_SYNC_KEY (32+ characters).' }, 503);
+  const got = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  if (!eq(got, key)) {   /* a wrong key is an attack on the strongest door: five tries and the network is shut out for a day */
+    if (qvTick(EMG.fails, 'k:' + ip, 600000) >= 5) await emgBlock(env, ip, 1440, 'Wrong emergency key five times', ctx).catch(() => {});
+    return emgJ({ error: 'rejected' }, 403);
+  }
+  const raw = await req.text(); if (raw.length > 4000) return emgJ({ error: 'too large' }, 413);
+  let b; try { b = JSON.parse(raw || '{}'); } catch { return emgJ({ error: 'invalid json' }, 400); }
+  if (!b || typeof b !== 'object') return emgJ({ error: 'invalid json' }, 400);
+  const act = String(b.action || 'status'), why = String(b.reason || '').slice(0, 200), mins = Math.max(1, Math.min(Math.floor(+b.minutes) || 0, 43200)), who = 'control room';
+  const sub = String(b.sub || '').trim().toLowerCase(), bip = String(b.ip || '').trim();
+  const needSub = () => { if (!SUBRX.test(sub)) throw new Err(400, 'invalid sub'); };
+  try {
+    if (!env.DB) throw new Err(503, 'no database');
+    if (act === 'status') return emgJ(emgStatus(env, await emgLoad(env, true), await legacyShut(env)));
+    if (act === 'guard' || act === 'lockdown') {
+      await emgMutate(env, (s, now) => { s.mode = act; s.until = mins ? now + mins * 60000 : 0; s.by = who; s.why = why; });
+      await emgNote(env, ctx, act.toUpperCase() + ' ON', `${mins ? mins + ' min' : 'until switched off'} · ${why || 'no reason given'}`, ip);
+    } else if (act === 'normal') {
+      await emgMutate(env, (s) => { s.mode = 'normal'; s.until = 0; s.by = who; s.why = why; });
+      await emgNote(env, ctx, 'BACK TO NORMAL', why || 'no reason given', ip, 'medium');
+    } else if (act === 'panic') {
+      await emgMutate(env, (s, now) => { s.mode = 'lockdown'; s.until = mins ? now + mins * 60000 : 0; s.by = who; s.why = why || 'panic'; });
+      await emgRevokeAll(env);
+      await emgNote(env, ctx, 'PANIC: lockdown + every session ended', why || 'no reason given', ip);
+    } else if (act === 'clear') {
+      await emgMutate(env, (s) => { s.mode = 'normal'; s.until = 0; s.ips = {}; s.subs = {}; s.by = who; s.why = why; });
+      await emgNote(env, ctx, 'CLEARED: normal mode, blocks and freezes removed', why || 'no reason given', ip, 'medium');
+    } else if (act === 'revoke_all') {
+      await emgRevokeAll(env); await emgNote(env, ctx, 'ALL SESSIONS ENDED', why || 'no reason given', ip);
+    } else if (act === 'revoke_sub') {
+      needSub(); await emgRevokeSub(env, sub); await emgNote(env, ctx, 'SESSIONS ENDED for ' + sub, why || 'no reason given', ip);
+    } else if (act === 'freeze') {
+      needSub(); await emgMutate(env, (s, now) => { s.subs[sub] = { u: mins ? now + mins * 60000 : 0, w: why.slice(0, 120) }; }); await emgRevokeSub(env, sub);
+      await emgNote(env, ctx, 'INSTITUTION FROZEN: ' + sub, `${mins ? mins + ' min' : 'until opened'} · ${why || 'no reason given'}`, ip);
+    } else if (act === 'unfreeze') {
+      needSub(); await emgMutate(env, (s) => { delete s.subs[sub]; }); await emgNote(env, ctx, 'INSTITUTION OPENED: ' + sub, why || 'no reason given', ip, 'medium');
+    } else if (act === 'block_ip') {
+      if (!/^[0-9a-fA-F:.]{3,45}$/.test(bip)) throw new Err(400, 'invalid ip'); await emgBlock(env, bip.toLowerCase(), mins || 1440, why || 'blocked from the control room', ctx);
+    } else if (act === 'unblock_ip') {
+      await emgMutate(env, (s) => { delete s.ips[bip.toLowerCase()]; }); await emgNote(env, ctx, 'IP UNBLOCKED: ' + bip, why || 'no reason given', ip, 'medium');
+    } else if (act === 'migration') {
+      const on = b.on === true, kv = withKV(env).KV; if (on) await kv.delete('legacy:off'); else await kv.put('legacy:off', '1');
+      await emgNote(env, ctx, 'OLD-WORKSPACE MOVE ' + (on ? 'ALLOWED' : 'CLOSED'), why || 'no reason given', ip, 'medium');
+    } else return emgJ({ error: 'unknown action' }, 400);
+    return emgJ(emgStatus(env, await emgLoad(env, true), await legacyShut(env)));
+  } catch (e) { return emgJ({ error: e instanceof Err ? e.message : 'server error' }, e instanceof Err ? e.status : 500); }
+}
+
+const EMG_GUARD_POST = new Set(['/api/ws/salt', '/api/ws/login', '/api/ws/recover', '/api/ws/recover/enroll', '/api/ws/create', '/api/oauth/claim', '/api/otp/verify', '/api/passkey/challenge', '/api/passkey/verify', '/api/passkey/register',
+  '/api/mfa/totp/verify', '/api/mfa/totp/enable', '/api/g/login', '/api/g/otp', '/api/g/quick', '/api/devices/approve', '/api/qv/admin-reset', '/api/checkout', '/api/checkout/verify', '/api/pay/sms']);
+const EMG_GUARD_GET = new Set(['/api/oauth/google/start', '/api/oauth/google/callback', '/auth/callback']);
+const emgSay = (api, code, status, msg) => api
+  ? new Response(JSON.stringify({ error: msg, code }), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'retry-after': '300' } })
+  : new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>ClasSphera</title><body style="font-family:Arial,sans-serif;background:#05060f;color:#e6e9f5;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0;padding:20px;text-align:center"><div><h1>🛡️ Temporarily locked</h1><p>${msg}</p></div>`, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'retry-after': '300', 'x-robots-tag': 'noindex' } });
+
+/* automatic defence: only blocks networks, never users, and every block expires by itself */
+function emgWatch(env, ctx, req, url, ip, res) {
+  if (String(env.EMG_AUTO || 'on').toLowerCase() === 'off' || !ip || ip === 'unknown') return;
+  const p = url.pathname, signin = req.method === 'POST' && QV_SIGNIN_ALL.concat(['/api/ws/recover', '/api/qv/admin-reset']).includes(p);
+  if (signin && (res.status === 401 || res.status === 403 || res.status === 429)) {
+    const n = qvTick(EMG.fails, 'f:' + ip, 600000);
+    if (n === 20) ctx.waitUntil(emgBlock(env, ip, 30, '20 failed sign-ins in 10 minutes', ctx));
+    else if (n === 60) ctx.waitUntil(emgBlock(env, ip, 1440, '60 failed sign-ins in 10 minutes', ctx));
+    const w = EMG.wave, now = Date.now(); if (now - w.t > 300000) { w.t = now; w.ips = new Set(); } w.ips.add(ip);   /* a wave: many different networks failing together */
+    if (w.ips.size === 10) ctx.waitUntil((async () => {
+      if (await hit(withKV(env), 'emg:wave', 80, 300)) {
+        const s = await emgLoad(env, true);
+        if (s.mode === 'normal') { await emgMutate(env, (x, t) => { x.mode = 'guard'; x.until = t + 20 * 60000; x.by = 'automatic'; x.why = 'wave of failed sign-ins from many networks'; }); await emgNote(env, ctx, 'GUARD ON (automatic, 20 min)', 'A wave of failed sign-ins from many networks (credential-stuffing pattern).', ip); }
+      }
+    })().catch(() => {}));
+  }
+}
+function emgProbe(env, ctx, req, url, ip) {   /* attack strings in the address itself */
+  if (String(env.EMG_AUTO || 'on').toLowerCase() === 'off' || !ip || ip === 'unknown') return;
+  if (!QV_SQLI.test(qvDecode(url.pathname + url.search).slice(0, 2000))) return;
+  const n = qvTick(EMG.crit, ip, 3600000);
+  if (n === 1) ctx.waitUntil(emgBlock(env, ip, 30, 'Attack string in the address: ' + url.pathname.slice(0, 80), ctx));
+  else if (n === 3) ctx.waitUntil(emgBlock(env, ip, 1440, 'Repeated attack strings', ctx));
+}
+async function emgSweep(env) { try { const s = await emgLoad(env, true); if (env.DB && (s.at || Object.keys(s.ips).length || Object.keys(s.subs).length)) await emgMutate(env, () => {}); } catch {} }
+
+function emgShield(app) {
+  return {
+    ...app,
+    async scheduled(ev, env, ctx) { ctx.waitUntil(emgSweep(env)); return app.scheduled(ev, env, ctx); },
+    async fetch(req, env, ctx) {
+      const url = new URL(req.url), p = url.pathname, ip = req.headers.get('cf-connecting-ip') || 'unknown', isApi = p.startsWith('/api/');
+      if (p === '/api/qv/emergency') return emgRoute(req, env, ctx, ip);   /* the one door that is never closed */
+      let s; try { s = await emgLoad(env); } catch { s = EMG.s || emgBlank(); }
+      const v = emgOf(env, s), blk = v.ips[ip];
+      if ((blk && (!blk.u || blk.u > Date.now())) || v.envIps.includes(ip)) return emgSay(isApi, 'emg_blocked', 403, 'Your network is blocked for security reasons. If this is a mistake, please contact support.');
+      if (v.mode === 'lockdown' && !(p === '/api/health' && !url.searchParams.get('deep'))) return emgSay(isApi, 'emg_lockdown', 503, 'ClasSphera is locked for a short time to protect your data. Please come back soon.');
+      if (v.mode === 'guard' && ((req.method === 'POST' && EMG_GUARD_POST.has(p)) || (req.method === 'GET' && EMG_GUARD_GET.has(p)))) return emgSay(isApi, 'emg_guard', 503, 'Sign-in and account changes are paused for a short time for your security. People who are already signed in can keep working. Please try again soon.');
+      const t = tenantSub(url.hostname.toLowerCase()), f = t && v.subs[t];
+      if (f && (!f.u || f.u > Date.now())) return emgSay(isApi, 'emg_frozen', 423, 'This institution is closed for a short time to protect its data. Please try again soon or contact support.');
+      emgProbe(env, ctx, req, url, ip);
+      const res = await app.fetch(req, env, ctx);
+      emgWatch(env, ctx, req, url, ip, res);
+      return res;
+    },
+  };
+}
+export default emgShield(qvBridge(csApp));
