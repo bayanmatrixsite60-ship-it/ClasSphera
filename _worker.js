@@ -5007,7 +5007,7 @@ async function qvSyncPlan(env, sub) {   /* writes the effective plan into the wo
    wave of failed sign-ins from many networks puts the site in guard mode for 20 minutes by itself. Every automatic block expires on its own.
    Every action is written to the audit log, the R2 log and the founder's Telegram/e-mail, and is reported to the control room.
    ===================================================================================================================== */
-const EMG = { s: null, at: 0, crit: new Map(), fails: new Map(), wave: { t: 0, ips: new Set() } };
+const EMG = { s: null, at: 0, crit: new Map(), brow: new Map(), fails: new Map(), wave: { t: 0, ips: new Set() } };
 const EMG_KEY = 'emg:s', EMG_IPS = 500, EMG_SUBS = 200, EMG_RANK = { normal: 0, guard: 1, lockdown: 2 };
 const emgBlank = () => ({ v: 1, mode: 'normal', until: 0, ips: {}, subs: {}, at: 0, by: '', why: '' });
 const emgKeyOf = (env) => { const k = String(env.EMERGENCY_KEY || env.QVMPXT_SYNC_KEY || ''); return k.length >= 32 ? k : ''; };
@@ -5158,12 +5158,35 @@ function emgWatch(env, ctx, req, url, ip, res) {
     })().catch(() => {}));
   }
 }
+/* A real person's browser always sends the full Sec-Fetch set, a web page cannot add, change or hide those headers, and scanner tools normally send none of them.
+   ANOTHER website can make a visitor's browser request an attack-looking address (an image or a link on that site), and that visitor may share one IP with a whole
+   school. So a request that looks like a real browser is recorded and reported but never blocked. Everything else is blocked exactly as before. */
+function emgBrowserLike(req) {
+  const h = (k) => String(req.headers.get(k) || '').toLowerCase();
+  return ['cross-site', 'same-site', 'same-origin', 'none'].includes(h('sec-fetch-site')) && ['navigate', 'no-cors', 'cors', 'same-origin', 'websocket'].includes(h('sec-fetch-mode'))
+    && h('sec-fetch-dest') !== '' && h('user-agent').includes('mozilla/');
+}
 function emgProbe(env, ctx, req, url, ip) {   /* attack strings in the address itself */
   if (String(env.EMG_AUTO || 'on').toLowerCase() === 'off' || !ip || ip === 'unknown') return;
-  if (!QV_SQLI.test(qvDecode(url.pathname + url.search).slice(0, 2000))) return;
+  const hit = qvDecode(url.pathname + url.search).slice(0, 2000).match(QV_SQLI); if (!hit) return;
+  /* say exactly what was seen: the match is very often in the query part (after the ?), so the alert shows path AND query, plus what matched, method, country and browser */
+  const cl = (v, m) => String(v == null ? '' : v).replace(/[\x00-\x1f\x7f]+/g, ' ').slice(0, m);
+  const seen = `${req.method} ${cl(url.pathname + url.search, 110)} · matched "${cl(hit[0], 30)}" · ${cl(req.headers.get('cf-ipcountry') || '??', 3)} · ${cl(req.headers.get('user-agent') || 'no user-agent', 70)}`;
+  if (emgBrowserLike(req)) {   /* looks like a real person: report it, never block it (the visitor may have been sent here by another website) */
+    const m = qvTick(EMG.brow, ip, 3600000);   /* its own counter: these hits never add up toward a block */
+    let from = ''; try { const r = req.headers.get('origin') || req.headers.get('referer'); if (r) from = new URL(r).origin; } catch {}
+    const note = `${seen} · ${cl(req.headers.get('sec-fetch-site'), 12)} from ${cl(from || 'no referrer', 70)}`;
+    if (m === 1) {
+      const e = withKV(env);
+      ctx.waitUntil((async () => { await dbAudit(e, 'EMERGENCY Attack string (real browser, NOT blocked)', note, ip); await r2log(e, 'EMERGENCY Attack string (real browser, NOT blocked)', note, ip); })().catch(() => {}));
+      try { qvReport(env, ip, 'emergency', 'Attack string (real browser, NOT blocked): ' + note, 'medium', ''); } catch {}
+    } else if (m === 10) ctx.waitUntil(emgNote(env, ctx, 'Attack strings keep coming from a real browser · NOT blocked', `10 times in an hour: ${note} · another website may be sending visitors here. Block from the Control Room only if you decide to.`, ip, 'high'));
+    return;
+  }
   const n = qvTick(EMG.crit, ip, 3600000);
-  if (n === 1) ctx.waitUntil(emgBlock(env, ip, 30, 'Attack string in the address: ' + url.pathname.slice(0, 80), ctx));
-  else if (n === 3) ctx.waitUntil(emgBlock(env, ip, 1440, 'Repeated attack strings', ctx));
+  const seenAll = 'Attack string in the address: ' + seen;
+  if (n === 1) ctx.waitUntil(emgBlock(env, ip, 30, seenAll, ctx));
+  else if (n === 3) ctx.waitUntil(emgBlock(env, ip, 1440, 'Repeated attack strings (3 in an hour): ' + seen, ctx));
 }
 async function emgSweep(env) { try { const s = await emgLoad(env, true); if (env.DB && (s.at || Object.keys(s.ips).length || Object.keys(s.subs).length)) await emgMutate(env, () => {}); } catch {} }
 
