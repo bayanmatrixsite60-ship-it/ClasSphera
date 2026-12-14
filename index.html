@@ -1615,15 +1615,15 @@ html body main#app#app .fxv :is(.fxv-head h2,.fx-h h3,.fx-row .b b,.fx-ringw .t>
 html body main#app#app .fxv :is(.fx-h small,.fx-row .b small,.fx-ringw .t span,.fx-ringw .t small,.fxn-k,.fxn-d,.fx-tiles small,.fx-sum small,.fx-count,.fx-fold>summary small,.fx-fold>summary em,.fz-tt small,.fz-ct small,.fz-cs small,.fz-c em,.fx-spanl,.fx-bk small,.fx-ban small,.fx-leg,.fx-empty,.fx-note,.mu){color:var(--mu)}
 html body main#app#app .fxv .fx-chart text{fill:var(--mu)}
 html body main#app#app .fxv .fx-chart line{stroke:var(--line)}
-html body main#app#app .fxv .fx-chip{background:#fff;border-color:var(--line);color:var(--mu)}
-html body main#app#app .fxv .fx-chip.g{background:#e6f4ee;border-color:#bfe0d1;color:var(--in)}
-html body main#app#app .fxv .fx-chip.p{background:#fdf3dc;border-color:#ecd49a;color:var(--wn)}
-html body main#app#app .fxv .fxn-eye{background:#fff;border-color:var(--line);color:var(--tx)}
+html body main#app#app .fxv .fx-chip{background:var(--card);border-color:var(--line);color:var(--mu)}
+html body main#app#app .fxv .fx-chip.g{background:var(--inbg);border-color:var(--inbd);color:var(--in)}
+html body main#app#app .fxv .fx-chip.p{background:var(--wnbg);border-color:var(--wnbd);color:var(--wn)}
+html body main#app#app .fxv .fxn-eye{background:var(--card);border-color:var(--line);color:var(--tx)}
 /* tabs: scroll on phones, all visible on wide screens */
-html body main#app#app .fxv .fx-tabs{background:#f3f6f5;padding:.35rem 0}
-html body main#app#app .fxv .fx-tabs .fx-t{background:#fff;border:1px solid var(--line);color:var(--mu)}
-html body main#app#app .fxv .fx-tabs .fx-t.on{background:var(--ac);border-color:var(--ac);color:#fff;box-shadow:none}
-html body main#app#app .fxv .fx-tabs .fx-t.on i{background:#fff;color:var(--ac)}
+html body main#app#app .fxv .fx-tabs{background:var(--bg);padding:.35rem 0}
+html body main#app#app .fxv .fx-tabs .fx-t{background:var(--card);border:1px solid var(--line);color:var(--mu)}
+html body main#app#app .fxv .fx-tabs .fx-t.on{background:var(--ac);border-color:var(--ac);color:var(--onac);box-shadow:none}
+html body main#app#app .fxv .fx-tabs .fx-t.on i{background:var(--card);color:var(--ac)}
 @media(min-width:800px){html body main#app#app .fxv .fx-tabs{flex-wrap:wrap;overflow:visible;position:static}}
 /* one card shape everywhere */
 html body main#app#app .fxv :is(.fx-card,.fxn-kpi,.fx-tiles>div,.fx-sum>div,.fx-fold,.fz-c,.fx-bk,.fx-ban){background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:0 1px 2px #1028200d;color:var(--tx)}
@@ -1631,104 +1631,88 @@ html body main#app#app .fxv .fx-card:has(>.fx-qa){background:none;border:0;box-s
 html body main#app#app .fxv :is(.fxn-kpi,.fx-sum>div,.fx-tiles>div):before{display:none}
 html body main#app#app .fxv :is(.fxn-kpi,.fx-sum>div,.fx-tiles>div){padding:.85rem .8rem;min-height:5.6rem}
 html body main#app#app .fxv .fxn-v{font-size:clamp(1.05rem,5vw,1.4rem)}
-html body main#app#app .fxv .fx-card .fx-card,html body main#app#app .fxv .fx-card .fx-sum>div{box-shadow:none;background:#f8faf9}
+html body main#app#app .fxv .fx-card .fx-card,html body main#app#app .fxv .fx-card .fx-sum>div{box-shadow:none;background:var(--card2)}
 html body main#app#app .fxv :is(b,strong,td,.fxn-v){font-variant-numeric:tabular-nums}
 html body main#app#app .fxv .fx-in,html body main#app#app .fxv .fxn-d.up{color:var(--in)}
 html body main#app#app .fxv .fx-out,html body main#app#app .fxv .fxn-d.dn{color:var(--out)}
 html body main#app#app .fxv .fx-sum b:not([class]){color:var(--tx)}
 /* statement: the one dark card */
-html body main#app#app .fxv .fx-hero.fx-stm{background:linear-gradient(135deg,#1a2438,#111827 70%);border:1px solid #2c374d;border-top:3px solid #d7b46a;border-radius:18px;box-shadow:0 10px 24px #0b12201f;padding:1.15rem 1.1rem;min-height:0;margin:0;color:#eef1f6}
-html body main#app#app .fxv .fx-stm:after,html body main#app#app .fxv .fx-stm:before{display:none}
-html body main#app#app .fxv .fx-stm .fxn-bal small,html body main#app#app .fxv .fx-stm .st-h{color:#a9b3c7;font-size:.8rem;font-weight:600}
-html body main#app#app .fxv .fx-stm .fxn-big{color:#f1d799;font-size:clamp(2.1rem,11vw,3rem)}
-html body main#app#app .fxv .fx-stm .fxn-big.neg{color:#ffb0a3}
-html body main#app#app .fxv .st-h{margin-top:1rem;padding-top:.8rem;border-top:1px solid #2c374d}
-html body main#app#app .fxv .st-l{display:flex;justify-content:space-between;align-items:baseline;gap:.8rem;padding:.42rem 0;font-size:.92rem;border-bottom:1px dashed #2c374d}
-html body main#app#app .fxv .st-l span{color:#c4ccdc}
-html body main#app#app .fxv .st-l b{white-space:nowrap;color:#eef1f6;font-size:1rem}
-html body main#app#app .fxv .st-l.in b{color:#6fdcb1}
-html body main#app#app .fxv .st-l.out b{color:#ff9f90}
-html body main#app#app .fxv .st-l.end{border:0;border-top:2px solid #d7b46a;margin-top:.25rem;padding-top:.65rem}
-html body main#app#app .fxv .st-l.end span{color:#fff;font-weight:700}
-html body main#app#app .fxv .st-l.end b{color:#f1d799;font-size:1.15rem}
-html body main#app#app .fxv .st-due{display:flex;width:100%;justify-content:space-between;align-items:center;gap:.6rem;margin-top:.7rem;padding:.6rem .75rem;border-radius:12px;border:1px solid #6b5327;background:#d7b46a14;color:#f1d799;font:600 .82rem/1.4 inherit;text-align:start;cursor:pointer}
-@media(min-width:900px){html body main#app#app .fxv .fx-stm{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);column-gap:1.8rem;align-items:center}html body main#app#app .fxv .fx-stm .st-h{margin:0;padding:0;border:0}}
 /* buttons and fields */
-html body main#app#app .fxv .fx-qa button{background:#fff;border:1px solid var(--line);color:var(--tx);border-radius:14px}
+html body main#app#app .fxv .fx-qa button{background:var(--card);border:1px solid var(--line);color:var(--tx);border-radius:14px}
 html body main#app#app .fxv .fx-qa button:hover{border-color:var(--ac)}
-html body main#app#app .fxv .fx-qa i{background:#e8f3ee;border:0}
+html body main#app#app .fxv .fx-qa i{background:var(--acbg);border:0}
 html body main#app#app .fxv .fx-qa i svg{stroke:var(--ac)}
-html body main#app#app .fxv .fx-qa button:first-child{background:var(--ac);border-color:var(--ac);color:#fff}
+html body main#app#app .fxv .fx-qa button:first-child{background:var(--ac);border-color:var(--ac);color:var(--onac)}
 html body main#app#app .fxv .fx-qa button:first-child i{background:#ffffff26}
-html body main#app#app .fxv .fx-qa button:first-child i svg{stroke:#fff}
-html body main#app#app .fxv :is(.fx-go,.btn.pri){background:var(--ac)!important;color:#fff!important;border:0!important;box-shadow:none}
+html body main#app#app .fxv .fx-qa button:first-child i svg{stroke:var(--onac)}
+html body main#app#app .fxv :is(.fx-go,.btn.pri){background:var(--ac)!important;color:var(--onac)!important;border:0!important;box-shadow:none}
 html body main#app#app .fxv .fx-go.red{background:var(--out)!important}
-html body main#app#app .fxv .fx-go svg{stroke:#fff}
-html body main#app#app .fxv :is(.fx-bt,.fx-pills button,.fx-span button){background:#fff;border:1px solid #cfdad6;color:var(--tx)}
-html body main#app#app .fxv :is(.fx-pills button.on,.fx-span button.on){background:var(--ac);border-color:var(--ac);color:#fff;box-shadow:none}
-html body main#app#app .fxv .fx-bt.del{color:var(--out)!important;border-color:#e8b4ab!important;background:#fdf0ee!important}
-html body main#app#app .fxv :is(input,select,textarea):not([type=checkbox]):not([type=radio]){background:#fff;color:var(--tx);border:1px solid #cfdad6}
-html body main#app#app .fxv option{background:#fff;color:var(--tx)}
-html body main#app#app .fxv .fx-rep{background:#fdf3dc;border-color:#d9bd77;color:var(--wn)}
+html body main#app#app .fxv .fx-go svg{stroke:var(--onac)}
+html body main#app#app .fxv :is(.fx-bt,.fx-pills button,.fx-span button){background:var(--card);border:1px solid var(--bd);color:var(--tx)}
+html body main#app#app .fxv :is(.fx-pills button.on,.fx-span button.on){background:var(--ac);border-color:var(--ac);color:var(--onac);box-shadow:none}
+html body main#app#app .fxv .fx-bt.del{color:var(--out)!important;border-color:var(--outbd)!important;background:var(--outbg)!important}
+html body main#app#app .fxv :is(input,select,textarea):not([type=checkbox]):not([type=radio]){background:var(--card);color:var(--tx);border:1px solid var(--bd)}
+html body main#app#app .fxv option{background:var(--card);color:var(--tx)}
+html body main#app#app .fxv .fx-rep{background:var(--wnbg);border-color:var(--wnbd);color:var(--wn)}
 /* lists, badges, avatars */
-html body main#app#app .fxv .fx-row{background:#fff;border:1px solid var(--line);border-radius:14px;color:var(--tx)}
+html body main#app#app .fxv .fx-row{background:var(--card);border:1px solid var(--line);border-radius:14px;color:var(--tx)}
 html body main#app#app .fxv .fx-list{gap:.45rem}
-html body main#app#app .fxv :is(.fx-av,.fz-ci){background:#e8f3ee;color:var(--ac);border:1px solid #cbe3d8}
-html body main#app#app .fxv .fx-ic{background:#e6f4ee;color:var(--in);border:1px solid #c5e2d5}
-html body main#app#app .fxv .fx-ic.o{background:#fdeeeb;color:var(--out);border-color:#f2cbc4}
-html body main#app#app .fxv .fx-ic.d{background:#fdf3dc;color:var(--wn);border-color:#ecd49a}
-html body main#app#app .fxv .fx-fold>summary i{background:color-mix(in srgb,var(--c) 14%,#fff);color:color-mix(in srgb,var(--c) 45%,#10201b);border-color:color-mix(in srgb,var(--c) 35%,#fff)}
+html body main#app#app .fxv :is(.fx-av,.fz-ci){background:var(--acbg);color:var(--ac);border:1px solid var(--acbd)}
+html body main#app#app .fxv .fx-ic{background:var(--inbg);color:var(--in);border:1px solid var(--acbd)}
+html body main#app#app .fxv .fx-ic.o{background:var(--outbg);color:var(--out);border-color:var(--outbd)}
+html body main#app#app .fxv .fx-ic.d{background:var(--wnbg);color:var(--wn);border-color:var(--wnbd)}
+html body main#app#app .fxv .fx-fold>summary i{background:color-mix(in srgb,var(--c) 14%,var(--card));color:color-mix(in srgb,var(--c) 45%,var(--tx));border-color:color-mix(in srgb,var(--c) 35%,var(--card))}
 html body main#app#app .fxv .fx-fold>.in{border-top-color:var(--line)}
-html body main#app#app .fxv .fx-bd.paid{color:var(--in);background:#e6f4ee;border-color:#bfe0d1}
-html body main#app#app .fxv :is(.fx-bd.part,.fx-bd.due){color:var(--wn);background:#fdf3dc;border-color:#ecd49a}
-html body main#app#app .fxv .fx-bd.vd{color:var(--out);background:#fdeeeb;border-color:#f2cbc4}
+html body main#app#app .fxv .fx-bd.paid{color:var(--in);background:var(--inbg);border-color:var(--inbd)}
+html body main#app#app .fxv :is(.fx-bd.part,.fx-bd.due){color:var(--wn);background:var(--wnbg);border-color:var(--wnbd)}
+html body main#app#app .fxv .fx-bd.vd{color:var(--out);background:var(--outbg);border-color:var(--outbd)}
 html body main#app#app .fxv .fx-bd.none{color:var(--mu);background:var(--soft);border-color:var(--line)}
-html body main#app#app .fxv .fx-mm i{background:#fdf3dc;border-color:#ecd49a;color:var(--wn)}
+html body main#app#app .fxv .fx-mm i{background:var(--wnbg);border-color:var(--wnbd);color:var(--wn)}
 html body main#app#app .fxv .fz-lnk{color:var(--tx);text-decoration-color:#0b6e4f66}
-html body main#app#app .fxv .fz-add{background:#eef7f3;border-color:#7fb8a2;color:var(--ac)}
-html body main#app#app .fxv .fx-bk i{background:color-mix(in srgb,var(--c) 14%,#fff);color:color-mix(in srgb,var(--c) 45%,#10201b);border-color:color-mix(in srgb,var(--c) 35%,#fff)}
+html body main#app#app .fxv .fz-add{background:var(--card2);border-color:var(--ac);color:var(--ac)}
+html body main#app#app .fxv .fx-bk i{background:color-mix(in srgb,var(--c) 14%,var(--card));color:color-mix(in srgb,var(--c) 45%,var(--tx));border-color:color-mix(in srgb,var(--c) 35%,var(--card))}
 html body main#app#app .fxv .fx-bk b{color:var(--tx)}
-html body main#app#app .fxv .fx-bk em{background:#fdf3dc;color:var(--wn)}
+html body main#app#app .fxv .fx-bk em{background:var(--wnbg);color:var(--wn)}
 html body main#app#app .fxv .fx-day{color:var(--ac)}
 /* charts, bars, tables, notes */
 html body main#app#app .fxv .fx-ring .tr{stroke:var(--soft)}
-html body main#app#app .fxv .fx-ringw .fx-ring .pg{stroke:#12855f;filter:none}
+html body main#app#app .fxv .fx-ringw .fx-ring .pg{stroke:var(--bar1);filter:none}
 html body main#app#app .fxv .fx-ring b{color:var(--tx)}
 html body main#app#app .fxv :is(.fx-bar .k,.fz-bar){background:var(--soft)}
-html body main#app#app .fxv :is(.fx-bar .k i,.fz-bar u){background:#12855f}
-html body main#app#app .fxv :is(.fx-bar.o .k i,.fx-bar.w .k i){background:#c2483a}
+html body main#app#app .fxv :is(.fx-bar .k i,.fz-bar u){background:var(--bar1)}
+html body main#app#app .fxv :is(.fx-bar.o .k i,.fx-bar.w .k i){background:var(--bar2)}
 html body main#app#app .fxv .fx-bar[style] .k i{background:var(--c)}
 html body main#app#app .fxv .fx-tbl th{background:var(--soft);color:var(--mu)}
 html body main#app#app .fxv .fx-tbl td{border-bottom-color:var(--line);color:var(--tx)}
-html body main#app#app .fxv .fx-tbl tr.t td{background:#e8f3ee;color:var(--tx)}
+html body main#app#app .fxv .fx-tbl tr.t td{background:var(--acbg);color:var(--tx)}
 html body main#app#app .fxv .fx-tbl td.fx-in{color:var(--in)}html body main#app#app .fxv .fx-tbl td.fx-out{color:var(--out)}
-html body main#app#app .fxv .fx-tot{background:#eef7f3;border-color:#bfe0d1;color:var(--tx)}
+html body main#app#app .fxv .fx-tot{background:var(--card2);border-color:var(--inbd);color:var(--tx)}
 html body main#app#app .fxv .fx-tot .g{color:var(--in)}
-html body main#app#app .fxv .fx-empty{background:#fafcfb;border-color:#cfdad6}
+html body main#app#app .fxv .fx-empty{background:var(--card2);border-color:var(--bd)}
 html body main#app#app .fxv .fx-empty svg{stroke:var(--ac)}
-html body main#app#app .fxv p.fx-note{background:#fdf6e6;border-color:#ecd49a;color:var(--wn)}
-html body main#app#app .fxv .fx-lock{background:#fdf6e6;border-color:#ecd49a;color:var(--tx)}
+html body main#app#app .fxv p.fx-note{background:var(--wnbg);border-color:var(--wnbd);color:var(--wn)}
+html body main#app#app .fxv .fx-lock{background:var(--wnbg);border-color:var(--wnbd);color:var(--tx)}
 html body main#app#app .fxv .fx-lock :is(b,p){color:var(--tx)}
-html body main#app#app .fxv .fx-ban i{background:#fdf3dc;border-color:#ecd49a;color:var(--wn)}
+html body main#app#app .fxv .fx-ban i{background:var(--wnbg);border-color:var(--wnbd);color:var(--wn)}
 html body main#app#app .fxv .fx-ban em{color:var(--wn)}
 html body main#app#app .fxv :is(.fxv-head h2,.fx-h h3,.fx-card h3,.fx-card h4){color:var(--tx)!important;-webkit-text-fill-color:var(--tx)!important;text-shadow:none}
 html body main#app#app .fxv label{color:var(--mu)!important}
-html body main#app#app .fxv :is(.fx-flt,.fx-f,.px-pick) :is(input,select,textarea),html body main#app#app .fxv :is(input,select,textarea).inp,html body main#app#app .fxv .fx-flt .s input{background:#fff!important;color:var(--tx)!important;-webkit-text-fill-color:var(--tx)!important;border:1px solid #cfdad6!important}
+html body main#app#app .fxv :is(.fx-flt,.fx-f,.px-pick) :is(input,select,textarea),html body main#app#app .fxv :is(input,select,textarea).inp,html body main#app#app .fxv .fx-flt .s input{background:var(--card)!important;color:var(--tx)!important;-webkit-text-fill-color:var(--tx)!important;border:1px solid var(--bd)!important}
 html body main#app#app .fxv ::placeholder{color:#6b7a75!important;-webkit-text-fill-color:#6b7a75!important}
-html body main#app#app .fxv .fx-bt.ic{background:#fff!important;color:var(--tx)!important;border:1px solid #cfdad6!important;box-shadow:none!important}
-html body main#app#app .fxv .fx-chart rect[fill="url(#fxa)"]{fill:#12855f}
-html body main#app#app .fxv .fx-chart rect[fill="url(#fxb)"]{fill:#c2483a}
-html body main#app#app .fxv .fx-leg span:first-child i{background:#12855f!important}
-html body main#app#app .fxv .fx-leg span:last-child i{background:#c2483a!important}
+html body main#app#app .fxv .fx-bt.ic{background:var(--card)!important;color:var(--tx)!important;border:1px solid var(--bd)!important;box-shadow:none!important}
+html body main#app#app .fxv .fx-chart rect[fill="url(#fxa)"]{fill:var(--bar1)}
+html body main#app#app .fxv .fx-chart rect[fill="url(#fxb)"]{fill:var(--bar2)}
+html body main#app#app .fxv .fx-leg span:first-child i{background:var(--bar1)!important}
+html body main#app#app .fxv .fx-leg span:last-child i{background:var(--bar2)!important}
 html body main#app#app .fxv[data-tab="led"] .fx-tiles:has(>div:nth-child(4)){grid-template-columns:repeat(2,minmax(0,1fr))}
 @media(min-width:760px){html body main#app#app .fxv[data-tab="led"] .fx-tiles:has(>div:nth-child(4)){grid-template-columns:repeat(4,minmax(0,1fr))}}
-html body main#app#app .fxv input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=range]),html body main#app#app .fxv select,html body main#app#app .fxv textarea{background-color:#fff!important;color:var(--tx)!important;-webkit-text-fill-color:var(--tx)!important;border:1px solid #cfdad6!important}
+html body main#app#app .fxv input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=range]),html body main#app#app .fxv select,html body main#app#app .fxv textarea{background-color:var(--card)!important;color:var(--tx)!important;-webkit-text-fill-color:var(--tx)!important;border:1px solid var(--bd)!important}
 html body main#app#app .fxv .btn.pri{background:var(--ac)!important}
 html body main#app#app .fxv[data-tab] .fxn-d.up{color:var(--in)!important}
 html body main#app#app .fxv[data-tab] .fxn-d.dn{color:var(--out)!important}
 html body main#app#app .fxv .fx-chart{max-height:260px}
 html body main#app#app .fxv[data-tab] .dn-admin label{color:#b4bedc!important}
-html body main#app#app .fxv[data-tab] .dn-admin :is(h3,h4){color:#fff!important;-webkit-text-fill-color:#fff!important}
+html body main#app#app .fxv[data-tab] .dn-admin :is(h3,h4){color:var(--onac)!important;-webkit-text-fill-color:var(--onac)!important}
 @media(min-width:760px){html body main#app#app .fxv{padding:1.3rem 1.3rem 5rem}}
 </style>
 <style id="fx-pop-v3">
@@ -1736,47 +1720,90 @@ html body:has(.fxv) #modal #mbox{--tx:#0f1f1b;--mu:#566761;--line:#e1e8e5;--ac:#
 html body:has(.fxv) #modal #mbox::before{display:none}
 html body:has(.fxv) #modal #mbox :is(h1,h2,h3,h4,h5,b,strong,td,summary,.text-lg,.text-xl,.font-bold):not(.fxr *){color:var(--tx)!important;-webkit-text-fill-color:var(--tx)!important;text-shadow:none}
 html body:has(.fxv) #modal #mbox :is(label,small,p,th,.mu,.sub,.fx-note,.fz-note):not(.fxr *){color:var(--mu)!important;-webkit-text-fill-color:var(--mu)!important}
-html body:has(.fxv) #modal #mbox input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=range]):not([type=file]),html body:has(.fxv) #modal #mbox select,html body:has(.fxv) #modal #mbox textarea{background:#fff!important;color:var(--tx)!important;-webkit-text-fill-color:var(--tx)!important;border:1px solid #cfdad6!important;box-shadow:none!important}
+html body:has(.fxv) #modal #mbox input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=range]):not([type=file]),html body:has(.fxv) #modal #mbox select,html body:has(.fxv) #modal #mbox textarea{background:var(--card)!important;color:var(--tx)!important;-webkit-text-fill-color:var(--tx)!important;border:1px solid var(--bd)!important;box-shadow:none!important}
 html body:has(.fxv) #modal #mbox ::placeholder{color:#6b7a75!important;-webkit-text-fill-color:#6b7a75!important}
 html body:has(.fxv) #modal #mbox input:focus,html body:has(.fxv) #modal #mbox select:focus,html body:has(.fxv) #modal #mbox textarea:focus{outline:0;border-color:var(--ac)!important;box-shadow:0 0 0 3px #0b6e4f2e!important}
 html body:has(.fxv) #modal #mbox input[type=checkbox],html body:has(.fxv) #modal #mbox input[type=radio]{accent-color:var(--ac)}
-html body:has(.fxv) #modal #mbox option{background:#fff;color:var(--tx)}
-html body:has(.fxv) #modal #mbox button:not(.fxr *):not(.mx){background:#fff!important;color:var(--tx)!important;-webkit-text-fill-color:currentColor!important;border:1px solid #cfdad6!important;box-shadow:none!important}
-html body:has(.fxv) #modal #mbox button:not(.fxr *):is(.fx-go,.pri){background:var(--ac)!important;color:#fff!important;border-color:var(--ac)!important}
-html body:has(.fxv) #modal #mbox button:not(.fxr *).red{background:var(--out)!important;color:#fff!important;border-color:var(--out)!important}
-html body:has(.fxv) #modal #mbox button.fx-go svg{stroke:#fff}
-html body:has(.fxv) #modal #mbox button:not(.fxr *).on{background:#e6f4ee!important;color:var(--in)!important;border-color:var(--ac)!important}
-html body:has(.fxv) #modal #mbox button:is(.fx-go,.pri) :is(b,small,strong,span){color:#fff!important;-webkit-text-fill-color:#fff!important}
+html body:has(.fxv) #modal #mbox option{background:var(--card);color:var(--tx)}
+html body:has(.fxv) #modal #mbox button:not(.fxr *):not(.mx){background:var(--card)!important;color:var(--tx)!important;-webkit-text-fill-color:currentColor!important;border:1px solid var(--bd)!important;box-shadow:none!important}
+html body:has(.fxv) #modal #mbox button:not(.fxr *):is(.fx-go,.pri){background:var(--ac)!important;color:var(--onac)!important;border-color:var(--ac)!important}
+html body:has(.fxv) #modal #mbox button:not(.fxr *).red{background:var(--out)!important;color:var(--onac)!important;border-color:var(--out)!important}
+html body:has(.fxv) #modal #mbox button.fx-go svg{stroke:var(--onac)}
+html body:has(.fxv) #modal #mbox button:not(.fxr *).on{background:var(--inbg)!important;color:var(--in)!important;border-color:var(--ac)!important}
+html body:has(.fxv) #modal #mbox button:is(.fx-go,.pri) :is(b,small,strong,span){color:var(--onac)!important;-webkit-text-fill-color:var(--onac)!important}
 html body:has(.fxv) #modal #mbox button.mx{color:var(--tx)!important;background:var(--soft)!important;border:0!important}
 html body:has(.fxv) #modal #mbox .fx-mg button.on :is(b,small){color:var(--in)!important;-webkit-text-fill-color:var(--in)!important}
 html body:has(.fxv) #modal #mbox .fx-mg button.on:after{color:var(--in)}
-html body:has(.fxv) #modal #mbox .fx-mg button.pt{border-color:#d9bd77!important;background:#fdf6e6!important}
+html body:has(.fxv) #modal #mbox .fx-mg button.pt{border-color:var(--wnbd)!important;background:var(--wnbg)!important}
 html body:has(.fxv) #modal #mbox .fx-mg button.pt small{color:var(--wn)!important;-webkit-text-fill-color:var(--wn)!important}
-html body:has(.fxv) #modal #mbox :is(.fx-who,.fx-rc,.fx-tot,.fx-row,.fx-card,.glass,.fx-it-box),html body:has(.fxv) #modal #mbox .fx-rl .rt div{background:#f8faf9!important;border:1px solid var(--line)!important;color:var(--tx)}
-html body:has(.fxv) #modal #mbox .fx-rc.done{background:#eef7f3!important;border-color:#bfe0d1!important}
-html body:has(.fxv) #modal #mbox .fx-who i{background:#e8f3ee;color:var(--ac)}
+html body:has(.fxv) #modal #mbox :is(.fx-who,.fx-rc,.fx-tot,.fx-row,.fx-card,.glass,.fx-it-box),html body:has(.fxv) #modal #mbox .fx-rl .rt div{background:var(--card2)!important;border:1px solid var(--line)!important;color:var(--tx)}
+html body:has(.fxv) #modal #mbox .fx-rc.done{background:var(--card2)!important;border-color:var(--inbd)!important}
+html body:has(.fxv) #modal #mbox .fx-who i{background:var(--acbg);color:var(--ac)}
 html body:has(.fxv) #modal #mbox .fx-tot .g,html body:has(.fxv) #modal #mbox .fx-tot .g *{color:var(--in)!important;-webkit-text-fill-color:var(--in)!important}
 html body:has(.fxv) #modal #mbox .fx-rc .amt{color:var(--wn)}
 html body:has(.fxv) #modal #mbox .fx-rc .ok{color:var(--in)}
-html body:has(.fxv) #modal #mbox .fx-rc .ac a{background:#fff;border-color:#cfdad6;color:var(--tx)}
+html body:has(.fxv) #modal #mbox .fx-rc .ac a{background:var(--card);border-color:var(--bd);color:var(--tx)}
 html body:has(.fxv) #modal #mbox .fx-rc .ac a.wa{background:#0f7a41;color:#fff;border-color:#0f7a41}
-html body:has(.fxv) #modal #mbox .fx-rep{background:#fdf6e6!important;border-color:#d9bd77!important;color:var(--wn)!important}
-html body:has(.fxv) #modal #mbox .fx-rep.on{background:#eef7f3!important;border-color:#7fb8a2!important;color:var(--ac)!important}
-html body:has(.fxv) #modal #mbox .fx-mm i{background:#fdf3dc;border-color:#ecd49a;color:var(--wn)}
+html body:has(.fxv) #modal #mbox .fx-rep{background:var(--wnbg)!important;border-color:var(--wnbd)!important;color:var(--wn)!important}
+html body:has(.fxv) #modal #mbox .fx-rep.on{background:var(--card2)!important;border-color:var(--ac)!important;color:var(--ac)!important}
+html body:has(.fxv) #modal #mbox .fx-mm i{background:var(--wnbg);border-color:var(--wnbd);color:var(--wn)}
 html body:has(.fxv) #modal #mbox .fx-in{color:var(--in)!important;-webkit-text-fill-color:var(--in)!important}
 html body:has(.fxv) #modal #mbox .fx-out{color:var(--out)!important;-webkit-text-fill-color:var(--out)!important}
-html body main#app#app .fxv[data-tab] .dn-admin .xw,html body main#app#app .fxv[data-tab] .dn-admin .xp{background:#fff!important;border-color:var(--line)!important;box-shadow:none!important;color:var(--tx)}
-html body main#app#app .fxv[data-tab] .dn-admin :is(.dn-sec,.dn-card,.dn-note,.dn-paybox,.glass),html body main#app#app .fxv[data-tab] .dn-admin .xw .xw{background:#f8faf9!important;border-color:var(--line)!important;box-shadow:none!important}
+html body main#app#app .fxv[data-tab] .dn-admin .xw,html body main#app#app .fxv[data-tab] .dn-admin .xp{background:var(--card)!important;border-color:var(--line)!important;box-shadow:none!important;color:var(--tx)}
+html body main#app#app .fxv[data-tab] .dn-admin :is(.dn-sec,.dn-card,.dn-note,.dn-paybox,.glass),html body main#app#app .fxv[data-tab] .dn-admin .xw .xw{background:var(--card2)!important;border-color:var(--line)!important;box-shadow:none!important}
 html body main#app#app .fxv[data-tab] .dn-admin :is(h2,h3,h4,b,strong,legend,.dn-v,.dn-name,dd,.big){color:var(--tx)!important;-webkit-text-fill-color:var(--tx)!important}
 html body main#app#app .fxv[data-tab] .dn-admin :is(label,small,p,dt,.dn-mu,.dn-hint,.dn-k,.dn-instr,.dn-note2,.dn-foot){color:var(--mu)!important;-webkit-text-fill-color:var(--mu)!important}
-html body main#app#app .fxv[data-tab] .dn-admin .dn-note.warn,html body main#app#app .fxv[data-tab] .dn-admin .dn-hint.strong{background:#fdf6e6!important;border-color:#ecd49a!important;color:var(--wn)!important;-webkit-text-fill-color:var(--wn)!important}
-html body main#app#app .fxv[data-tab] .dn-admin button.btn.btn.btn:not(#_){background:#fff!important;color:var(--tx)!important;border:1px solid #cfdad6!important}
-html body main#app#app .fxv[data-tab] .dn-admin button.btn.btn.btn.pri:not(#_){background:var(--ac)!important;color:#fff!important;border:0!important}
+html body main#app#app .fxv[data-tab] .dn-admin .dn-note.warn,html body main#app#app .fxv[data-tab] .dn-admin .dn-hint.strong{background:var(--wnbg)!important;border-color:var(--wnbd)!important;color:var(--wn)!important;-webkit-text-fill-color:var(--wn)!important}
+html body main#app#app .fxv[data-tab] .dn-admin button.btn.btn.btn:not(#_){background:var(--card)!important;color:var(--tx)!important;border:1px solid var(--bd)!important}
+html body main#app#app .fxv[data-tab] .dn-admin button.btn.btn.btn.pri:not(#_){background:var(--ac)!important;color:var(--onac)!important;border:0!important}
 html body main#app#app .fxv[data-tab] .dn-admin .dn-chip2{background:var(--soft);border-color:var(--line);color:var(--mu)}
-html body main#app#app .fxv[data-tab] .dn-admin .dn-pre{background:#fff!important;color:var(--tx)!important;-webkit-text-fill-color:var(--tx)!important;border:1px solid #cfdad6!important}
+html body main#app#app .fxv[data-tab] .dn-admin .dn-pre{background:var(--card)!important;color:var(--tx)!important;-webkit-text-fill-color:var(--tx)!important;border:1px solid var(--bd)!important}
 html body:has(.fxv) #modal #mbox .fx-rc .ac{flex-wrap:wrap}
 html body:has(.fxv) #modal #mbox .fx-rc .ac :is(a,button){flex:1 1 5.5rem;white-space:nowrap;padding-inline:.4rem}
 html body:has(.fxv) #modal #mbox .fx-flt .s input{padding-inline-start:2.4rem!important}
+</style>
+<style id="fx-daynight">
+/* Finance vault: day = light ledger, night = midnight and gold */
+html body main#app#app .fxv,html body:has(.fxv) #modal #mbox{--bg:#f3f6f5;--card:#fff;--card2:#f8faf9;--bd:#cfdad6;--inbg:#e6f4ee;--inbd:#bfe0d1;--wnbg:#fdf4e0;--wnbd:#ecd49a;--outbg:#fdeeeb;--outbd:#f2cbc4;--acbg:#e8f3ee;--acbd:#cbe3d8;--onac:#fff;--bar1:#12855f;--bar2:#d99a4e;--h1:#0d3b2e;--h2:#10261f;--hl:#ffffff24;--hmu:#a9cbbf;--hbig:#fff;--hin:#8ff0c6;--hout:#ffb4a8;--hbtn:#fff;--hbtnt:#0d3b2e;--hdue:#8a3a10}
+html.fx-night body main#app#app .fxv,html.fx-night body:has(.fxv) #modal #mbox{--tx:#eef1f6;--mu:#97a1b5;--line:#222b3c;--ac:#d7b46a;--in:#6fdcb1;--out:#f29486;--wn:#e8c47c;--soft:#1f2839;--bg:#0b0f17;--card:#121826;--card2:#171f30;--bd:#313c53;--inbg:#12302a;--inbd:#1f5244;--wnbg:#2c2414;--wnbd:#5c4a26;--outbg:#33191b;--outbd:#63302e;--acbg:#2a2415;--acbd:#54451f;--onac:#17120a;--bar1:#d7b46a;--bar2:#6479a3;--h1:#1c2538;--h2:#121826;--hl:#2c374d;--hmu:#97a1b5;--hbig:#f1d799;--hin:#6fdcb1;--hout:#f29486;--hbtn:#d7b46a;--hbtnt:#17120a;color-scheme:dark}
+html body main#app#app .fxv .fx-hero.fx-stm{display:block;background:linear-gradient(150deg,var(--h1),var(--h2));border:1px solid var(--hl);border-radius:22px;box-shadow:0 10px 24px #0b12201f;padding:1.1rem 1rem 1rem;min-height:0;margin:0;color:#fff}
+html body main#app#app .fxv .fx-stm:before,html body main#app#app .fxv .fx-stm:after{display:none}
+html.fx-night body main#app#app .fxv .fx-hero.fx-stm{border-top:2px solid var(--ac)}
+html body main#app#app .fxv .vx-top{display:flex;justify-content:space-between;align-items:flex-start;gap:.8rem;flex-wrap:wrap}
+html body main#app#app .fxv .fx-stm .fxn-bal{text-align:start}
+html body main#app#app .fxv .fx-stm .fxn-bal small{color:var(--hmu);font-size:.8rem;font-weight:600}
+html body main#app#app .fxv .fx-stm .fxn-big{color:var(--hbig);font-size:clamp(2rem,10vw,2.9rem);line-height:1.25}
+html body main#app#app .fxv .fx-stm .fxn-big.neg{color:var(--hout)}
+html body main#app#app .fxv .vx-day{border:1px solid var(--hl);border-radius:99px;padding:.3rem .75rem;font-size:.76rem;color:var(--hmu);white-space:nowrap}
+html body main#app#app .fxv .vx-day b{color:var(--hin);margin-inline:.25rem}
+html body main#app#app .fxv .vx-flow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:.8rem;border:1px solid var(--hl);border-radius:14px;overflow:hidden}
+html body main#app#app .fxv .vx-flow div{padding:.55rem .6rem;min-width:0}
+html body main#app#app .fxv .vx-flow div+div{border-inline-start:1px solid var(--hl)}
+html body main#app#app .fxv .vx-flow small{display:block;font-size:.7rem;color:var(--hmu)}
+html body main#app#app .fxv .vx-flow b{display:block;color:#fff;font-size:clamp(.84rem,3.8vw,1.15rem);overflow-wrap:anywhere}
+html body main#app#app .fxv .vx-flow .in b{color:var(--hin)}html body main#app#app .fxv .vx-flow .out b{color:var(--hout)}
+html body main#app#app .fxv .vx-more{display:flex;flex-wrap:wrap;gap:.2rem 1rem;margin-top:.5rem;font-size:.76rem;color:var(--hmu)}
+html body main#app#app .fxv .vx-more b{color:#fff;margin-inline-start:.3rem}
+html body main#app#app .fxv .vx-spent{display:flex;align-items:center;gap:.6rem;margin-top:.7rem;font-size:.72rem;color:var(--hmu)}
+html body main#app#app .fxv .vx-spent u{flex:1;height:6px;border-radius:9px;background:var(--hl);overflow:hidden;text-decoration:none}
+html body main#app#app .fxv .vx-spent i{display:block;height:100%;border-radius:9px;background:var(--hout)}
+html body main#app#app .fxv .fx-stm .fx-qa{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;margin-top:.85rem}
+html body main#app#app .fxv .fx-stm .fx-qa button{flex-direction:row;justify-content:center;gap:.35rem;min-height:2.8rem;padding:.5rem .3rem;border-radius:12px;background:#ffffff12;border:1px solid var(--hl);color:#fff;font-weight:700;font-size:.82rem}
+html body main#app#app .fxv .fx-stm .fx-qa i{width:auto;height:auto;background:none;box-shadow:none;border:0}
+html body main#app#app .fxv .fx-stm .fx-qa i svg{width:17px;height:17px;stroke:currentColor}
+html body main#app#app .fxv .fx-stm .fx-qa button:first-child{background:var(--hbtn);border-color:var(--hbtn);color:var(--hbtnt)}
+html body main#app#app .fxv .fx-stm .fx-qa button:first-child i svg{stroke:var(--hbtnt)}
+html body main#app#app .fxv .vx-fee{display:flex;align-items:baseline;justify-content:space-between;gap:.6rem;flex-wrap:wrap}
+html body main#app#app .fxv .vx-fee strong{font-size:2rem;color:var(--tx)}
+html body main#app#app .fxv .vx-fee span{font-size:.8rem;color:var(--mu)}
+html body main#app#app .fxv .vx-pg{height:10px;border-radius:9px;background:var(--soft);overflow:hidden;margin:.4rem 0 .5rem}
+html body main#app#app .fxv .vx-pg i{display:block;height:100%;background:var(--bar1);border-radius:9px}
+html body main#app#app .fxv .vx-due{display:flex;width:100%;justify-content:space-between;align-items:center;gap:.6rem;margin-top:.7rem;padding:.7rem .8rem;border-radius:12px;border:1px solid var(--outbd);background:var(--outbg);color:var(--out);font:700 .86rem/1.4 inherit;font-family:inherit;text-align:start;cursor:pointer}
+html body main#app#app .fxv .vx-due b{color:var(--out);white-space:nowrap}
+html body main#app#app .fxv{background:var(--bg)}
+html body:has(.fxv) #modal #mbox{background:var(--card)!important}
+@media(max-width:520px){html body main#app#app .fxv[data-tab="led"] .fx-sum b,html body main#app#app .fxv[data-tab="led"] .fx-tiles b{font-size:.86rem;white-space:nowrap}}
+@media(max-width:520px){html body main#app#app .fxv .fx-stm .fx-qa button{flex-direction:column;gap:.2rem;font-size:.76rem}}
 </style>
 <style id="atx-css">
 .atx{max-width:1100px;margin-inline:auto}
@@ -23596,21 +23623,17 @@ html body .fxv .fx-drag .fx-row{flex-wrap:wrap;gap:.55rem}html body .fxv .fx-dra
     return `<section class="fx-card" style="border-color:#fbbf2488"><div class="fx-h"><h3>⚠️ ${T("Please check these", "এগুলো যাচাই করুন")}</h3></div>${badRc.length ? `<p class="fx-note">${T("These old receipts may have counted a one-time fee once per month. If the amount is wrong, void it and collect again.", "এই পুরোনো রশীদগুলোতে একবারের ফি মাস গুণে ধরা হয়ে থাকতে পারে। অঙ্ক ভুল হলে বাতিল করে আবার জমা নিন।")}</p><div class="fx-list">${badRc.slice(0, 10).map((l) => entryRow(l, { void: 1 })).join("")}</div>` : ""}${badSt.length ? `<p class="fx-note">${T("A one-time fee is set as a monthly fee for these students. Tap to correct.", "এই ছাত্রদের মাসিক ফির মধ্যে একবারের ফি রাখা আছে। ঠিক করতে নামে চাপ দিন।")}</p><div class="fx-pills">${badSt.slice(0, 20).map((s) => `<button type="button" onclick="FX.setFee('${esc(s.id)}')">${esc(s.name)} · ${money(feeTotal(s))}</button>`).join("")}</div>` : ""}</section>`;
   };
   const ov = () => {
-    const rec = LD().filter((l) => live(l) && vis(l)).slice(0, 6), tdy = sums((l) => INC.includes(l.t) && l.d === today()), tn = LD().filter((l) => live(l) && INC.includes(l.t) && l.d === today()).length;
+    const rec = LD().filter((l) => live(l) && vis(l)).slice(0, 6);
     const mo = mnow(), ms = monthStats(mo), co = collection(mo), pc = Math.max(0, Math.min(100, co.rate)), other = LD().filter((l) => live(l) && !base(l)).length;
-    const bal = r2(sums((l) => INC.includes(l.t) || l.t === "Loan") - sums((l) => OUT.includes(l.t)));
     const fees = sums((l) => isFeeE(l) && dk(l) === mo), dons = sums((l) => (l.t === "Donation" || l.t === "Sadaqah") && dk(l) === mo), oth = Math.max(0, r2(ms.inc - fees - dons));
     const split = [[T("Student fees", "ছাত্রের ফি"), fees], [T("Donations", "দান ও সদকা"), dons], [T("Other income", "অন্যান্য আয়"), oth]];
-    return `${checkCard()}${stmHtml(mo, r2(co.due + otherDues().filter(base).reduce((t, x) => t + x.bal, 0)))}
+    const due = r2(co.due + otherDues().filter(base).reduce((t, x) => t + x.bal, 0));
+    return `${checkCard()}${stmHtml(mo)}
 ${other ? `<p class="fx-note">${T(other + " entries in other currencies are not included in these totals.", "অন্য মুদ্রার " + nf(other) + "টি এন্ট্রি এই মোটে ধরা হয়নি।")}</p>` : ""}
-<nav class="fx-qa" aria-label="${T("Quick actions", "দ্রুত কাজ")}">${qa("wallet", "#22d3ee", "#22d3ee", T("Collect fee", "ফি নিন"), "FX.collect()")}${qa("plus", "#34d399", "#34d399", T("Add income", "আয় যোগ"), "FX.add('Income')")}${qa("minus", "#fb7185", "#fb7185", T("Add expense", "ব্যয় যোগ"), "FX.add('Expense')")}${qa("receipt", "#60a5fa", "#60a5fa", T("Receipts", "রশীদ"), "FX.go('rcp')")}${qa("alert", "#fbbf24", "#fbbf24", T("Dues", "বকেয়া"), "FX.go('due')")}${qa("chart", "#a78bfa", "#a78bfa", T("Reports", "রিপোর্ট"), "FX.go('rep')")}</nav>
-${kpis()}
-<div class="fx-g2"><section class="fx-card"><div class="fx-h"><h3>${T("Fees collected", "ফি আদায়")} · ${esc(mlab(mo, 1))}</h3><button type="button" class="fx-bt" onclick="FX.go('fee')">${T("See all", "সব দেখুন")}</button></div><div class="fx-ringw"><div class="fx-ring"><svg viewBox="0 0 118 118"><circle class="tr" cx="59" cy="59" r="50"/>${pc ? `<circle class="pg" cx="59" cy="59" r="50" style="--p:${(pc * 3.1416).toFixed(1)}"/>` : ""}</svg><div class="c"><b>${nf(pc)}%</b></div></div><div class="t"><b>${money(co.got)} <span>/ ${money(co.exp)}</span></b><small>${T((co.n - co.nd) + " of " + co.n + " students paid · " + co.nd + " still due", nf(co.n) + " জনের মধ্যে " + nf(co.n - co.nd) + " জন দিয়েছে · " + nf(co.nd) + " জন বাকি")}</small></div></div></section>
+<div class="fx-g2"><section class="fx-card"><div class="fx-h"><h3>${T("Fee collection", "ফি আদায়ের অগ্রগতি")} · ${esc(mlab(mo, 1))}</h3><button type="button" class="fx-bt" onclick="FX.go('fee')">${T("See all", "সব দেখুন")}</button></div><div class="vx-fee"><strong>${nf(pc)}%</strong><span>${T((co.n - co.nd) + " of " + co.n + " students paid", nf(co.n) + " জনের মধ্যে " + nf(co.n - co.nd) + " জন দিয়েছে")}</span></div><div class="vx-pg"><i style="width:${pc}%"></i></div><div class="vx-fee"><span>${T("Charged this month", "এই মাসে ধার্য")}: ${money(co.exp)}</span></div><button type="button" class="vx-due" onclick="FX.go('due')"><span>${T("Total fees still due", "মোট ফি বকেয়া")}</span><b>${money(due)} ›</b></button></section>
 <section class="fx-card"><div class="fx-h"><h3>${T("Last 6 months", "গত ৬ মাস")}</h3><small>${esc(cur())}</small></div>${chart()}</section></div>
-<div class="fx-g2">${headCard(T("Where money came from", "আয়ের উৎস"), split.slice(0, 3).map((x) => [x[0], x[1]]), ms.inc, "#12855f")}${headCard(T("Where money went", "ব্যয়ের খাত"), expHeads(mo), ms.exp, "#c2483a")}</div>
-<button type="button" class="fx-ban" onclick="FX.go('don')"><i>${sv("heart")}</i><span><b>${T("Donations and fundraising", "দান ও তহবিল সংগ্রহ")}</b><small>${T("Public donation page, QR code and live verification", "পাবলিক দান পেজ, QR কোড ও লাইভ যাচাই")}</small></span><em>›</em></button>
-<section class="fx-card"><div class="fx-h"><h3>${T("Today", "আজ")}</h3><small>${esc(dfmt(today()))}</small></div><div class="fx-sum"><div><small>${T("Collected today", "আজকের আদায়")}</small><b class="fx-in">${money(tdy)}</b></div><div><small>${T("Receipts today", "আজকের রশীদ")}</small><b>${nf(tn)}</b></div></div><div class="fx-note">${T("Every entry is sealed on your device before it is stored.", "প্রতিটি এন্ট্রি সংরক্ষণের আগে আপনার ডিভাইসেই এনক্রিপ্ট হয়।")}</div></section>
-<section class="fx-card"><div class="fx-h"><h3>${T("Recent activity", "সাম্প্রতিক লেনদেন")}</h3><button class="fx-bt" onclick="FX.go('led')">${T("See all", "সব দেখুন")}</button></div>${rec.length ? `<div class="fx-list">${rec.map((l) => entryRow(l)).join("")}</div>` : `<div class="fx-empty">${sv("wallet")}${T("No entries yet. Collect your first fee or add an income or expense.", "এখনো কোনো এন্ট্রি নেই। প্রথম ফি আদায় করুন বা আয়-ব্যয় যোগ করুন।")}</div>`}</section>`;
+<div class="fx-g2">${headCard(T("Where money came from", "আয়ের উৎস"), split, ms.inc, "var(--bar1)")}${headCard(T("Where money went", "ব্যয়ের খাত"), expHeads(mo), ms.exp, "var(--bar2)")}</div>
+<section class="fx-card"><div class="fx-h"><h3>${T("Recent activity", "সাম্প্রতিক লেনদেন")}</h3><button class="fx-bt" onclick="FX.go('led')">${T("See all", "সব দেখুন")}</button></div>${rec.length ? `<div class="fx-list">${rec.map((l) => entryRow(l)).join("")}</div>` : `<div class="fx-empty">${sv("wallet")}${T("No entries yet. Collect your first fee or add an income or expense.", "এখনো কোনো এন্ট্রি নেই। প্রথম ফি আদায় করুন বা আয়-ব্যয় যোগ করুন।")}</div>`}${adm() ? `<button type="button" class="fx-bt" style="margin-top:.7rem" onclick="finHistory()">${T("Cancelled and deleted history", "বাতিল ও ডিলিট ইতিহাস")}</button>` : ""}</section>`;
   };
   const clsList = () => [...new Set(studs().map((s) => String(s.cls || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   const feeList = (cl, useSt, useQ) => {
@@ -24978,7 +25001,7 @@ ${l.nb && !v ? `<div class="nt">${T("Note", "নোট")}: ${esc(String(l.nb).sl
   const AMT = /(৳|\b(BDT|USD|EUR|GBP|SAR|AED|INR|USDT|BTC)\b)\s?[-−]?[\d০-৯]/;
   const mask = () => {
     const root = document.querySelector(".fxv.fxhide"); if (!root) return;
-    root.querySelectorAll(".fx-net .amt,.fx-st b,.fx-sum b,.fx-row .a strong,.fx-bar .t b,.fx-tbl td+td,.fxn-big,.fxn-v,.fx-pill b,.fx-tiles b,.fx-ringw .t b,.st-l b,.st-due b,.fx-mg small,.fx-who small").forEach((e) => e.classList.add("fx-am"));
+    root.querySelectorAll(".fx-net .amt,.fx-st b,.fx-sum b,.fx-row .a strong,.fx-bar .t b,.fx-tbl td+td,.fxn-big,.fxn-v,.fx-pill b,.fx-tiles b,.fx-ringw .t b,.vx-day b,.vx-flow b,.vx-due b,.vx-more b,.fx-mg small,.fx-who small").forEach((e) => e.classList.add("fx-am"));
     const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let n; (n = tw.nextNode());) if (AMT.test(n.nodeValue) && n.parentElement.tagName !== "OPTION") n.parentElement.classList.add("fx-am");
   };
@@ -24989,19 +25012,22 @@ ${l.nb && !v ? `<div class="nt">${T("Note", "নোট")}: ${esc(String(l.nb).sl
     mask(); maskMo = new MutationObserver(mask); maskMo.observe(root, { childList: true, subtree: true });
   }, 0);
   FX.eye = () => { FX.hide = !FX.hide; render(); };
+  const dayNight = () => { const h = new Date().getHours(); document.documentElement.classList.toggle("fx-night", h < 6 || h >= 18); };
+  dayNight(); setInterval(dayNight, 6e4); document.addEventListener("visibilitychange", dayNight);
   const eyeBtn = () => `<button type="button" class="fxn-eye" onclick="FX.eye()" aria-pressed="${!!FX.hide}" aria-label="${T("Hide or show amounts", "টাকার অংক লুকান / দেখান")}">${eyeIc(FX.hide)}</button>`;
   const balHtml = () => {
     const bal = r2(sums((l) => INC.includes(l.t) || l.t === "Loan") - sums((l) => OUT.includes(l.t)));
     return `<div class="fxn-bal"><small>${T("Total balance", "মোট ব্যালেন্স")} · ${esc(cur())}</small><div class="fxn-big ${bal < 0 ? "neg" : ""}">${bal < 0 ? "−" : ""}${money(Math.abs(bal))}</div></div>`;
   };
-  const stmHtml = (mo, due) => {
+  const stmHtml = (mo) => {
     const f = (types, when) => r2(sums((l) => types.includes(l.t) && when(dk(l))));
     const before = (m) => m < mo, now = (m) => m === mo, later = (m) => m > mo, IN = INC.concat("Loan");
     const open = r2(f(IN, before) - f(OUT, before)), inc = f(INC, now), loan = f(["Loan"], now), exp = f(["Expense"], now), rpy = f(["Repayment"], now), fut = r2(f(IN, later) - f(OUT, later));
-    const close = r2(open + inc + loan - exp - rpy + fut);
-    const sg = (v, sign) => (sign || (v < 0 ? "−" : "")) + money(Math.abs(v));
-    const ln = (cls, label, v, sign) => `<div class="st-l ${cls}"><span>${label}</span><b>${sg(v, sign)}</b></div>`;
-    return `<section class="fx-hero fx-stm">${balHtml()}<div><div class="st-h">${T("How the balance is made", "স্থিতির হিসাব")} · ${esc(mlab(mo, 1))}</div>${ln("", T("Opening balance", "মাসের শুরুর স্থিতি"), open)}${ln("in", T("Income", "মোট আয়"), inc, "+ ")}${loan ? ln("in", T("Loan received", "ঋণ গ্রহণ"), loan, "+ ") : ""}${ln("out", T("Expense", "মোট ব্যয়"), exp, "− ")}${rpy ? ln("out", T("Loan repayment", "ঋণ পরিশোধ"), rpy, "− ") : ""}${fut ? ln("", T("Entries dated later", "পরের তারিখের এন্ট্রি"), fut) : ""}${ln("end", T("Current balance", "বর্তমান স্থিতি"), close)}<button type="button" class="st-due" onclick="FX.go('due')"><span>${T("Fees still due (not in the balance)", "ফি বকেয়া (স্থিতিতে ধরা হয়নি)")}</span><b>${money(due)} ›</b></button></div></section>`;
+    const tdy = sums((l) => INC.includes(l.t) && l.d === today()), tn = LD().filter((l) => live(l) && INC.includes(l.t) && l.d === today()).length;
+    const have = r2(open + inc + loan), used = have > 0 ? Math.min(100, Math.round((exp + rpy) / have * 100)) : 0;
+    const sg = (v) => (v < 0 ? "−" : "") + money(Math.abs(v));
+    const more = [[T("Loan received", "ঋণ গ্রহণ"), loan], [T("Loan repayment", "ঋণ পরিশোধ"), rpy], [T("Entries dated later", "পরের তারিখের এন্ট্রি"), fut]].filter((x) => x[1]);
+    return `<section class="fx-hero fx-stm"><div class="vx-top">${balHtml()}<span class="vx-day">${T("Today", "আজ")}<b>+${money(tdy)}</b>· ${T(tn + " receipts", nf(tn) + "টি রশীদ")}</span></div><div class="vx-flow"><div><small>${T("Month opened with", "মাসের শুরুতে")}</small><b>${sg(open)}</b></div><div class="in"><small>+ ${T("Income", "আয়")} · ${esc(mlab(mo))}</small><b>${money(inc)}</b></div><div class="out"><small>− ${T("Expense", "ব্যয়")} · ${esc(mlab(mo))}</small><b>${money(exp)}</b></div></div>${more.length ? `<div class="vx-more">${more.map((x) => `<span>${x[0]}<b>${sg(x[1])}</b></span>`).join("")}</div>` : ""}${have > 0 ? `<div class="vx-spent"><u><i style="width:${used}%"></i></u><span>${T(used + "% spent", nf(used) + "% খরচ হয়েছে")}</span></div>` : ""}<nav class="fx-qa" aria-label="${T("Quick actions", "দ্রুত কাজ")}">${qa("wallet", "#0000", "#0000", T("Collect fee", "ফি নিন"), "FX.collect()")}${qa("plus", "#0000", "#0000", T("Add income", "আয় যোগ"), "FX.add('Income')")}${qa("minus", "#0000", "#0000", T("Add expense", "ব্যয় যোগ"), "FX.add('Expense')")}</nav></section>`;
   };
   const headCard = (title, list, total, col) => `<section class="fx-card"><div class="fx-h"><h3>${title}</h3><small>${money(total)}</small></div>${total ? `<div class="fx-bars">${list.filter((x) => x[1]).map((x) => `<div class="fx-bar" style="--c:${col}"><div class="t"><span>${esc(x[0])}</span><b>${money(x[1])} · ${nf(Math.round(x[1] / total * 100))}%</b></div><div class="k"><i style="width:${Math.max(3, x[1] / total * 100)}%"></i></div></div>`).join("")}</div>` : `<div class="fx-empty">${T("Nothing this month yet.", "এই মাসে এখনো কিছু নেই।")}</div>`}</section>`;
   const expHeads = (mo) => {
@@ -25011,19 +25037,6 @@ ${l.nb && !v ? `<div class="nt">${T("Note", "নোট")}: ${esc(String(l.nb).sl
     return a.length > 6 ? a.slice(0, 5).concat([[T("All other heads", "বাকি সব খাত"), r2(a.slice(5).reduce((t, x) => t + x[1], 0))]]) : a;
   };
   const isFeeE = (l) => l.t === "Income" && (!!l.sid || String(l.c || "").indexOf("Fee · ") === 0);
-  const kpis = () => {
-    const now = mnow(), pm = prevM(now, -1);
-    const get = (m) => ({ fee: sums((l) => isFeeE(l) && dk(l) === m), don: sums((l) => (l.t === "Donation" || l.t === "Sadaqah") && dk(l) === m), exp: sums((l) => l.t === "Expense" && dk(l) === m), net: monthStats(m).net });
-    const a = get(now), b = get(pm);
-    const delta = (c, p, goodUp) => {
-      if (!(p > 0)) return `<div class="fxn-d">${c > 0 ? T("New this month", "এই মাসে নতুন") : "—"}</div>`;
-      const v = Math.round((c - p) / p * 100), up = v >= 0;
-      return `<div class="fxn-d ${(goodUp ? up : !up) ? "up" : "dn"}">${up ? "▲" : "▼"} ${nf(Math.abs(v))}% ${T("vs last month", "গত মাসের তুলনায়")}</div>`;
-    };
-    const card = (col, ic, t, v, p, g) => `<div class="fxn-kpi" style="--c:${col}"><div class="fxn-k">${sv(ic)}${t}</div><div class="fxn-v">${v < 0 ? "−" : ""}${money(Math.abs(v))}</div>${delta(v, p, g)}</div>`;
-    return `${adm() ? `<button type="button" class="fx-bt" style="margin-bottom:.6rem" onclick="finHistory()">${T("Cancelled and deleted history", "বাতিল ও ডিলিট ইতিহাস")}</button>` : ""}<div class="fxn-kpis">${card("#22d3ee", "wallet", T("Fees collected", "ফি আদায়"), a.fee, b.fee, true)}${card("#fbbf24", "heart", T("Donations", "দান ও সদকা"), a.don, b.don, true)}${card("#fb7185", "minus", T("Expenses", "ব্যয়"), a.exp, b.exp, false)}${card(a.net >= 0 ? "#34d399" : "#f43f5e", "chart", T("Net this month", "এই মাসের নিট"), a.net, b.net, true)}</div>`;
-  };
-
   /* ledger writes for salary and import: same entry shape and receipt numbering as mkLed, saved encrypted */
   let busy = false;
   const addMany = async (list) => {
