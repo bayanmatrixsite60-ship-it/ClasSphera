@@ -15461,6 +15461,8 @@ var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
     }, feedback: () => {
       nav("connect");
       setTimeout(() => window.cnGo && cnGo("fb"), 400);
+    }, demo: () => {
+      setTimeout(() => window.tour && tour(), 400);
     }, "app-download": () => gInstall() };
     const dl = () => {
       const h = location.hash.slice(1);
