@@ -9484,7 +9484,7 @@ Message: ${v(8) || "-"}`, ap = { name: v(1), dob: v(2), brn, cls: v(3), guardian
       if (!a) return;
       const x = w(), r = (l, v) => `<tr><th>${l}</th><td>${esc(v || "-")}</td></tr>`, p = window.open("", "_blank");
       if (!p) return toast("Allow pop-ups to print");
-      p.document.write(`<!doctype html><meta charset="utf-8"><title>${esc(a.id)}</title><style>body{font:15px Arial,sans-serif;margin:32px;color:#111}h1{font-size:20px;margin:0}h2{font-size:13px;letter-spacing:.12em;color:#555;margin:4px 0 18px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:9px;text-align:left;vertical-align:top}th{width:34%;background:#f1f5f9}.s{margin-top:60px;display:flex;justify-content:space-between}.s div{border-top:1px solid #333;padding-top:6px;width:40%;text-align:center;font-size:13px}</style><h1>${esc((x.inst || {}).name || "")}</h1><h2>ADMISSION APPLICATION FORM · ${esc(a.id)} · ${esc(String(a.at || "").slice(0, 10))}</h2><table>${r("Applicant full name", a.name)}${r("Date of birth", a.dob)}${a.brn ? r("Birth registration no.", a.brn) : ""}${r("Class / program", a.cls)}${a.father || a.mother ? r("Father's name", a.father || a.guardian) + r("Father's mobile", a.fatherNo) + r("Mother's name", a.mother) + r("Mother's mobile", a.motherNo) : a.relation ? "" : r("Parent or guardian", a.guardian)}${a.relation ? r("Guardian's name", a.guardian) + r("Guardian's mobile", a.guardianNo) + r("Relation to student", a.relation) : ""}${a.prev ? r("Previous institution", a.prev) : ""}${r("Mobile / WhatsApp", a.phone)}${r("Email", a.email)}${a.addr ? r("Permanent address", a.addr) : ""}${r("Country and city", a.place)}${r("Message", a.note)}</table><div class="s"><div>Guardian signature</div><div>Head of institution</div></div>`);
+      p.document.write(`<!doctype html><meta charset="utf-8"><title>${esc(a.id)}</title><style>body{font:15px Arial,sans-serif;margin:32px;color:#111}h1{font-size:20px;margin:0}h2{font-size:13px;letter-spacing:.12em;color:#555;margin:4px 0 18px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:9px;text-align:left;vertical-align:top}th{width:34%;background:#f1f5f9}.s{margin-top:60px;display:flex;justify-content:space-between}.s div{border-top:1px solid #333;padding-top:6px;width:40%;text-align:center;font-size:13px}</style><h1>${esc((x.inst || {}).name || "")}</h1><h2>ADMISSION APPLICATION FORM · ${esc(a.id)} · ${esc(String(a.at || "").slice(0, 10))}</h2><table>${r("Applicant full name", a.name)}${r("Date of birth", a.dob)}${a.brn ? r("Birth registration no.", a.brn) : ""}${r("Class / program", a.cls)}${a.father || a.mother ? r("Father's name", a.father || a.guardian) + r("Father's mobile", a.fatherNo) + r("Mother's name", a.mother) + r("Mother's mobile", a.motherNo) : a.relation ? "" : r("Parent or guardian", a.guardian)}${a.relation ? r("Guardian's name", a.guardian) + r("Guardian's mobile", a.guardianNo) + r("Relation to student", a.relation) : ""}${a.prev ? r("Previous institution", a.prev) : ""}${r("Mobile / WhatsApp", a.phone)}${r("Email", a.email)}${a.addr ? r("Permanent address", a.addr) : ""}${r("Country and city", a.place)}${r("Message", a.note)}</table><div class="s"><div>Guardian signature</div><div>${csHead()}</div></div>`);
       p.document.close();
       p.focus();
       setTimeout(() => p.print(), 300);
@@ -11873,6 +11873,8 @@ try {
       render();
     };
     const DP2 = ["Nurani", "Ibtedayi", "Hifz", "Kitab"];
+    /* the third section has no everyday equivalent for "Hifz" outside madrasahs */
+    const dpn = (d) => { const k = window.csProfile ? csProfile.get() : "madrasah"; return d === "Hifz" && k !== "madrasah" ? { school: "Secondary", college: "Degree", university: "Doctoral" }[k] || "Advanced" : d; };
     XT.mess = { t: "Hostel and mess management", d: "Monthly meal charges, market expenses and room or seat allocation.", c: [
       { k: "meal", t: "Meal charges", st: ["Due", "Paid"], sc: ["#f59e0b", "#10b981"], f: [["sid", "Student", "S"], ["mo", "Month", "m", () => today().slice(0, 7)], ["am", "Monthly meal charge", "n"]], sum: (a) => {
         const b = sum(a, "am"), p = sum(a.filter((r) => r.s === 1), "am");
@@ -12365,17 +12367,18 @@ try {
       /* Certificates */
       const CT = { testimonial: ["Testimonial", "প্রশংসাপত্র"], transfer: ["Transfer certificate", "ছাড়পত্র"], character: ["Character certificate", "চারিত্রিক সনদ"], study: ["Studentship certificate", "অধ্যয়ন সনদ"], complete: ["Course completion certificate", "কোর্স সমাপনী সনদ"] };
       const body = (c) => {
+        const gb = csGroup(1), gbr = gb === "শ্রেণি" ? "শ্রেণির" : gb + "ের", ge = csGroup(0).toLowerCase();
         const n = "<b>" + esc(c.nm) + "</b>", g = esc(c.gn || ""), cl = "<b>" + esc(c.cl || "—") + "</b>", id = esc(c.sid);
         if (c.lg === "bn") {
           const head = `এই মর্মে প্রত্যয়ন করা যাচ্ছে যে, ${n}${g ? " (অভিভাবক: " + g + ")" : ""}, আইডি ${id}, `;
-          return head + { testimonial: `এই প্রতিষ্ঠানের ${cl} শ্রেণির শিক্ষার্থী। আমার জানা মতে তার আচরণ ও স্বভাব ভালো। আমি তার সর্বাঙ্গীণ সাফল্য কামনা করি।`, transfer: `এই প্রতিষ্ঠানের ${cl} শ্রেণিতে অধ্যয়নরত ছিল। অভিভাবকের আবেদনের প্রেক্ষিতে তাকে ছাড়পত্র প্রদান করা হলো।`, character: `এই প্রতিষ্ঠানের ${cl} শ্রেণির শিক্ষার্থী। অধ্যয়নকালে সে প্রতিষ্ঠানের শৃঙ্খলাবিরোধী কোনো কাজে জড়িত ছিল বলে আমার জানা নেই। তার চরিত্র উত্তম।`, study: `বর্তমানে এই প্রতিষ্ঠানের ${cl} শ্রেণিতে নিয়মিত অধ্যয়নরত আছে।`, complete: `এই প্রতিষ্ঠান থেকে ${cl} শ্রেণি/কোর্স সফলভাবে সম্পন্ন করেছে।` }[c.ty];
+          return head + { testimonial: `এই প্রতিষ্ঠানের ${cl} ${gbr} ${gb === "জামাত" ? "তালিবুল ইলম" : "শিক্ষার্থী"}। আমার জানা মতে তার আচরণ ও স্বভাব ভালো। আমি তার সর্বাঙ্গীণ সাফল্য কামনা করি।`, transfer: `এই প্রতিষ্ঠানের ${cl} ${gb === "শ্রেণি" ? "শ্রেণিতে" : gb + "ে"} অধ্যয়নরত ছিল। অভিভাবকের আবেদনের প্রেক্ষিতে তাকে ছাড়পত্র প্রদান করা হলো।`, character: `এই প্রতিষ্ঠানের ${cl} ${gbr} ${gb === "জামাত" ? "তালিবুল ইলম" : "শিক্ষার্থী"}। অধ্যয়নকালে সে প্রতিষ্ঠানের শৃঙ্খলাবিরোধী কোনো কাজে জড়িত ছিল বলে আমার জানা নেই। তার চরিত্র উত্তম।`, study: `বর্তমানে এই প্রতিষ্ঠানের ${cl} ${gb === "শ্রেণি" ? "শ্রেণিতে" : gb + "ে"} নিয়মিত অধ্যয়নরত আছে।`, complete: `এই প্রতিষ্ঠান থেকে ${cl} ${gb}/কোর্স সফলভাবে সম্পন্ন করেছে।` }[c.ty];
         }
         const head = `This is to certify that ${n}${g ? " (guardian: " + g + ")" : ""}, ID ${id}, `;
         return head + { testimonial: `is a student of ${cl} at this institution. To the best of my knowledge the student bears a good character and conduct. I wish the student every success.`, transfer: `studied in ${cl} at this institution. This transfer certificate is issued on the application of the guardian.`, character: `is a student of ${cl} at this institution and, to my knowledge, has not taken part in any activity against its discipline. The student bears a good moral character.`, study: `is currently a regular student of ${cl} at this institution.`, complete: `has successfully completed ${cl} at this institution.` }[c.ty];
       };
       const certDoc = (c) => {
         const b = c.lg === "bn";
-        return docHtml(`<span data-notr>${CT[c.ty][b ? 1 : 0]}</span>`, `<div class="pt-meta" data-notr><span>${b ? "ক্রমিক" : "Serial"}: ${esc(c.no)}</span><span>${b ? "তারিখ" : "Date"}: ${esc(c.at)}</span></div><p class="pt-body" data-notr>${body(c)}${c.rm ? "<br><br>" + esc(c.rm) : ""}</p>`, b ? ["প্রস্তুতকারী", "প্রধানের স্বাক্ষর ও সিল"] : ["Prepared by", "Head of institution (signature and seal)"]);
+        return docHtml(`<span data-notr>${CT[c.ty][b ? 1 : 0]}</span>`, `<div class="pt-meta" data-notr><span>${b ? "ক্রমিক" : "Serial"}: ${esc(c.no)}</span><span>${b ? "তারিখ" : "Date"}: ${esc(c.at)}</span></div><p class="pt-body" data-notr>${body(c)}${c.rm ? "<br><br>" + esc(c.rm) : ""}</p>`, b ? ["প্রস্তুতকারী", csHead(1) + "-এর স্বাক্ষর ও সিল"] : ["Prepared by", csHead() + " (signature and seal)"]);
       };
       window.ptCertView = (id) => {
         const c = get("pt_cert", id);
@@ -12757,7 +12760,7 @@ try {
         h += sec(L("Month by month", "মাসভিত্তিক হিসাব"), [[L("Month", "মাস"), L("Attendance", "উপস্থিতি"), ...(open_() ? [L("Income", "আয়"), L("Expense", "ব্যয়")] : [])], ...ms.map((m) => [mName(m), pc(rate(st, m)), ...(open_() ? [money(inc(ledger(m))), money(out(ledger(m)))] : [])])]);
         if (open_()) h += sec(L("Year total", "বার্ষিক মোট"), [[L("Income", "আয়"), L("Expense", "ব্যয়"), L("Net", "নিট")], [money(inc(led)), money(out(led)), money(inc(led) - out(led))]]);
         if (((w().cp || {}).l || []).length) h += sec(L("Campuses (current)", "ক্যাম্পাস (বর্তমান)"), [[L("Campus", "ক্যাম্পাস"), L("Students", "শিক্ষার্থী"), L("Staff", "কর্মী")], ...branches(y).map((r) => [r.name, r.st, r.tf])]);
-        return docHtml(L("Annual report ", "বার্ষিক প্রতিবেদন ") + y, h, [L("Prepared by", "প্রস্তুতকারী"), L("Head of institution", "প্রতিষ্ঠান প্রধান")]);
+        return docHtml(L("Annual report ", "বার্ষিক প্রতিবেদন ") + y, h, [L("Prepared by", "প্রস্তুতকারী"), L(csHead(), csHead(1))]);
       };
       window.ptYear = () => {
         if (!mine("audit")) return;
@@ -12803,7 +12806,7 @@ try {
     })();
     D.dept = () => {
       const x = w(), f = P.xd || "All", L = x.students.filter((s) => f === "All" || (f === "Unassigned" ? !s.dept : s.dept === f));
-      return `<div class="xw">${H("Department filter")}<p class="xs">Separate Nurani, Ibtedayi, Hifz and Kitab sections.</p><div class="chips xc">${["All", ...DP2, "Unassigned"].map((d) => `<button class="chip ${f === d ? "on" : ""}" onclick="P.xd='${d}';render()">${d}</button>`).join("")}</div>${sm(DP2.map((d) => [d, x.students.filter((s) => s.dept === d).length]))}${L.length ? `<div class="scroll xt"><table><tr><th>Name</th><th>ID</th><th>Class</th><th>Department</th></tr>${L.slice(0, 200).map((s) => `<tr><td>${esc(s.name)}</td><td>${esc(s.id)}</td><td>${esc(s.cls)}</td><td><select ${ed() ? "" : "disabled"} onchange="xDept('${s.id}',this.value)"><option value="">Unassigned</option>${DP2.map((d) => `<option ${s.dept === d ? "selected" : ""}>${d}</option>`).join("")}</select></td></tr>`).join("")}</table></div>` : '<div class="empty">No students in this section.</div>'}</div>`;
+      return `<div class="xw">${H("Department filter")}<p class="xs">Separate Nurani, Ibtedayi, Hifz and Kitab sections.</p><div class="chips xc">${["All", ...DP2, "Unassigned"].map((d) => `<button class="chip ${f === d ? "on" : ""}" onclick="P.xd='${d}';render()">${dpn(d)}</button>`).join("")}</div>${sm(DP2.map((d) => [dpn(d), x.students.filter((s) => s.dept === d).length]))}${L.length ? `<div class="scroll xt"><table><tr><th>Name</th><th>ID</th><th>Class</th><th>Department</th></tr>${L.slice(0, 200).map((s) => `<tr><td>${esc(s.name)}</td><td>${esc(s.id)}</td><td>${esc(s.cls)}</td><td><select ${ed() ? "" : "disabled"} onchange="xDept('${s.id}',this.value)"><option value="">Unassigned</option>${DP2.map((d) => `<option value="${d}" ${s.dept === d ? "selected" : ""}>${dpn(d)}</option>`).join("")}</select></td></tr>`).join("")}</table></div>` : '<div class="empty">No students in this section.</div>'}</div>`;
     };
     const gLet = (g) => g >= 5 ? "A+" : g >= 4 ? "A" : g >= 3.5 ? "A-" : g >= 3 ? "B" : g >= 2 ? "C" : g >= 1 ? "D" : "F";
     D.rcard = () => {
@@ -13008,7 +13011,7 @@ ${GRP.map((g) => {
       const x = w(), s = x.students.find((a) => a.id === id), p = s || x.staff.find((a) => a.id === id);
       if (!p) return toast("Select a person first");
       const q = String(uidMapNow[id] || id);
-      modal(`<div class="xcard"><div class="xch"><b>${esc(x.inst.name)}</b><small>${esc(x.inst.type)}</small></div><div class="xcb"><div class="xph">${s && (/^data:image\//.test(s.photo || "") || /^https:\/\//.test(s.photo || "")) ? `<img src="${esc(s.photo)}" alt="">` : esc((p.name || "?")[0])}</div><div><h3>${esc(p.name)}</h3><div>${s ? "Student · Class " + esc(s.cls) : "Staff · " + esc(p.subj)}</div><div class="xid">${esc(id)}</div></div></div><div class="xqr" id="xqr"></div><small>${esc(S.user.sub)}.classphera.com</small></div><button class="btn pri w-full mt-4" onclick="print()">Print card</button>`);
+      modal(`<div class="xcard"><div class="xch"><b>${esc(x.inst.name)}</b><small>${esc(LNG === "bn" ? ({ "Madrasah (Qawmi)": "কওমী মাদ্রাসা", "Madrasah (Aliya)": "আলিয়া মাদ্রাসা", Madrasah: "মাদ্রাসা", School: "স্কুল", College: "কলেজ", Kindergarten: "কিন্ডারগার্টেন", University: "বিশ্ববিদ্যালয়", "Coaching center": "কোচিং সেন্টার", Others: "অন্যান্য" }[x.inst.type] || x.inst.type) : x.inst.type)}</small></div><div class="xcb"><div class="xph">${s && (/^data:image\//.test(s.photo || "") || /^https:\/\//.test(s.photo || "")) ? `<img src="${esc(s.photo)}" alt="">` : esc((p.name || "?")[0])}</div><div><h3>${esc(p.name)}</h3><div data-notr>${s ? (LNG === "bn" ? (csGroup(1) === "জামাত" ? "তালিবুল ইলম · " : "শিক্ষার্থী · ") : "Student · ") + csGroup(LNG === "bn" ? 1 : 0) + " " + esc(s.cls) : (LNG === "bn" ? "স্টাফ · " : "Staff · ") + esc(p.subj)}</div><div class="xid">${esc(id)}</div></div></div><div class="xqr" id="xqr"></div><small>${esc(S.user.sub)}.classphera.com</small></div><button class="btn pri w-full mt-4" onclick="print()">Print card</button>`);
       try {
         $("#xqr").innerHTML = atQr(q, 110);
       } catch (e) {
@@ -15461,8 +15464,6 @@ var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
     }, feedback: () => {
       nav("connect");
       setTimeout(() => window.cnGo && cnGo("fb"), 400);
-    }, demo: () => {
-      setTimeout(() => window.tour && tour(), 400);
     }, "app-download": () => gInstall() };
     const dl = () => {
       const h = location.hash.slice(1);
@@ -15497,6 +15498,27 @@ var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
     console.error("v2.8 enterprise layer", e);
   }
 })();
+</script>
+<script id="cs-inst-type">
+/* the open institution's type, for wording: a signed-in workspace, or the guardian / student portal */
+window.csInstType=function(){
+ try{
+  if(S&&S.user&&S.ws){var i=S.ws.inst||S.ws;return String(i.type||i.wt||'')}
+  if(S&&S.view==='guard'&&typeof G!=='undefined'&&G&&G.d&&G.d.inst)return String(G.d.inst.type||'');
+ }catch(e){}
+ return ''
+};
+/* this kind of institution's word for a class, on printed papers */
+window.csGroup=function(bn){
+ var t=window.csInstType().toLowerCase(),q=/madr|mada|মাদ/.test(t)&&!/aliy|alia|আলিয়/.test(t);
+ return q?['Jamaat','জামাত'][bn?1:0]:/univ/.test(t)?['Semester','সেমিস্টার'][bn?1:0]:/coach/.test(t)?['Batch','ব্যাচ'][bn?1:0]:['Class','শ্রেণি'][bn?1:0]
+};
+/* the head's title for this kind of institution, used on printed papers (they are not re-worded on screen) */
+window.csHead=function(bn){
+ var t=window.csInstType().toLowerCase(),
+ k=/madr|mada|মাদ/.test(t)?(/aliy|alia|আলিয়/.test(t)?'aliya':'qawmi'):/kinder|\bkg\b/.test(t)?'kg':/univ/.test(t)?'university':/colleg/.test(t)?'college':/coach/.test(t)?'coaching':/school/.test(t)?'school':'other';
+ return {qawmi:['Muhtamim','মুহতামিম'],aliya:['Principal / Superintendent','অধ্যক্ষ / সুপার'],school:['Principal','প্রধান শিক্ষক'],college:['Principal','অধ্যক্ষ'],kg:['Head Teacher','প্রধান শিক্ষক'],university:['Vice-Chancellor','উপাচার্য'],coaching:['Director','পরিচালক'],other:['Head of institution','প্রতিষ্ঠান প্রধান']}[k][bn?1:0]
+};
 </script>
 <script id="cs-i18n">(function() {
   "use strict";
@@ -15548,6 +15570,7 @@ var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
   const tk = (k, m) => "⟦" + k + (m && /^[a-z]/.test(m) ? ":l" : "") + "⟧";
   const RULES = [
     [/Muhtamim \/ Principal/g, () => tk("head")],
+    [/\bHead of institution\b/g, () => tk("head")],
     [/Donations and Sadaqah/g, (m) => P === "madrasah" ? m : "Donations and gifts"],
     [/Sadaqah and Zakat vault/g, (m) => P === "madrasah" ? m : "Charity and endowment vault"],
     [/Hifz \/ Kitab system/g, (m) => P === "madrasah" ? m : tk("program") + " system"],
@@ -16307,12 +16330,7 @@ The PIN is checked against a salted PBKDF2 hash. An encrypted copy is kept in Se
     return /madr|mada/.test(s) ? "madrasah" : /univ/.test(s) ? "university" : /colleg/.test(s) ? "college" : /coach/.test(s) ? "coaching" : /^others?$/.test(s.trim()) ? "general" : "school";
   };
   function variant() {
-    let t = "";
-    try {
-      const i = S && S.user && S.ws && (S.ws.inst || S.ws);
-      t = String(i && (i.type || i.wt) || "").toLowerCase();
-    } catch (e) {
-    }
+    const t = window.csInstType().toLowerCase();
     if (/madr|mada/.test(t)) return /qawm|qaum|kawm|কওম|কাওম/.test(t) ? "qawmi" : /aliy|alia|আলিয়/.test(t) ? "aliya" : "";
     if (/kinder|\bkg\b|কিন্ডার/.test(t)) return "kg";
     return "";
@@ -16332,12 +16350,7 @@ The PIN is checked against a salted PBKDF2 hash. An encrypted copy is kept in Se
     }
   };
   function prof() {
-    let t = null;
-    try {
-      const i = S && S.user && S.ws && (S.ws.inst || S.ws);
-      t = i && (i.type || i.wt);
-    } catch (e) {
-    }
+    const t = window.csInstType();
     return t ? mapType(t) : "general";
   }
   function tr(src, L, ctxSkip) {
@@ -20028,7 +20041,7 @@ var DICT={"Up to 100 students: try ClasSphera with your real class":"১০০ �
 var NUM=/\d+(?:[.,:\/\-]\d+)*/g,LAT=/[A-Za-z]/;
 /* institution terms (Bengali): after a text is in Bengali, the words every institution type uses differently are swapped for that type's own */
 var BNL='\u0980-\u09FF';
-function kindNow(){try{var i=S&&S.user&&S.ws&&(S.ws.inst||S.ws);var t=String(i&&(i.type||i.wt)||'').toLowerCase();
+function kindNow(){try{var t=window.csInstType().toLowerCase();
   if(!t)return '';
   if(/madr|mada/.test(t))return /qawm|qaum|kawm|\u0995\u0993\u09AE|\u0995\u09BE\u0993\u09AE/.test(t)?'qawmi':/aliy|alia|\u0986\u09B2\u09BF\u09AF\u09BC/.test(t)?'aliya':'';
   if(/kinder|\bkg\b|\u0995\u09BF\u09A8\u09CD\u09A1\u09BE\u09B0/.test(t))return 'kg';
@@ -20053,6 +20066,8 @@ var TT={
   if(one[k])TT[k].push(['শিক্ষক ও শিক্ষিকা',t])});
  TT.qawmi.push(['ক্লাস','জামাত'],['উস্তাদ ও শিক্ষক','উস্তাদবৃন্দ'],['উস্তাদ বা শিক্ষক','উস্তাদ']);
  TT.kg.push(['অধ্যক্ষ','প্রধান শিক্ষক']);
+ var heads={qawmi:'মুহতামিম',aliya:'অধ্যক্ষ / সুপার',school:'প্রধান শিক্ষক',college:'অধ্যক্ষ',kg:'প্রধান শিক্ষক',university:'উপাচার্য',coaching:'পরিচালক'},tch={qawmi:'উস্তাদ',university:'অধ্যাপক',coaching:'প্রশিক্ষক'};
+ Object.keys(heads).forEach(function(k){TT[k].push(['প্রতিষ্ঠান প্রধান',heads[k]],['টিচার',tch[k]||'শিক্ষক'])});
  [['university','সেমিস্টার'],['coaching','ব্যাচ']].forEach(function(x){TT[x[0]].push(['ক্লাসের ফি',x[1]+'ের ফি'],['এই ক্লাসের','এই '+x[1]+'ের'])});
 })();
 var TXC={};
@@ -24185,8 +24200,8 @@ ${pro() ? `<button class="fx-bt" style="margin-top:.8rem" onclick="nav('dash:ovr
     modal(`<div class="fxr-wrap"><div class="fxr dl"><div class="hd"><div class="lg">${okLogo(i.logo) ? `<img src="${esc(okLogo(i.logo))}" alt="">` : esc((i.name || "C")[0])}</div><div><h1>${esc(i.name)}</h1><p>${esc(addr)}${ph ? (addr ? " · " : "") + esc(ph) : ""}</p></div></div>
 <div class="tt"><b>${T("Dues list", "বকেয়া তালিকা")}</b><span>${esc(sub)}</span></div>
 <div class="bd"><div class="dl-sum"><div><small>${T("Students", "ছাত্র")}</small><b>${nf(a.length)}</b></div><div><small>${T("Period", "সময়সীমা")}</small><b>${sp > 1 ? T(sp + " months", nf(sp) + " মাস") : esc(mlab(mo))}</b></div><div class="tot"><small>${T("Total due", "মোট বকেয়া")}</small><b>${money(tot)}</b></div></div>
-<table class="dl-t"><thead><tr><th>${T("#", "ক্র.")}</th><th>${T("Student", "ছাত্র")}</th><th>${T("Months", "মাস")}</th><th>${T("Due", "বকেয়া")}</th></tr></thead><tbody>${rows}<tr class="tt2"><td colspan="3">${T("Total due", "মোট বকেয়া")}</td><td class="du"><b>${money(tot)}</b></td></tr></tbody></table>
-<div class="sg"><div>${T("Prepared by", "প্রস্তুতকারী")}</div><div>${T("Principal / Head", "অধ্যক্ষ / প্রধান")}</div></div></div>
+<table class="dl-t"><thead><tr><th>${T("#", "ক্র.")}</th><th>${T("Student", (csGroup(1) === "জামাত" ? "তালিবুল ইলম" : "ছাত্র"))}</th><th>${T("Months", "মাস")}</th><th>${T("Due", "বকেয়া")}</th></tr></thead><tbody>${rows}<tr class="tt2"><td colspan="3">${T("Total due", "মোট বকেয়া")}</td><td class="du"><b>${money(tot)}</b></td></tr></tbody></table>
+<div class="sg"><div>${T("Prepared by", "প্রস্তুতকারী")}</div><div>${T(csHead(), csHead(1))}</div></div></div>
 <div class="fo"><span>${T("Printed", "প্রিন্ট")}: ${esc(dfmt(today()))} · ${esc(by())}</span><span class="sig">${SIG}</span></div></div></div>
 <div class="fxr-bar fx-np"><button class="fx-go" onclick="FX.print('A4')">${sv("print")}${T("Print / PDF", "প্রিন্ট / PDF")}</button><button class="btn" onclick="closeM()">${T("Close", "বন্ধ করুন")}</button></div>`);
   };
@@ -24363,7 +24378,7 @@ ${av.length ? `<section class="fx-card">${fold("audit", T("Audit trail", "অড
     if (!FX.cs.rows.length) FX.cs.rows = [mkRow(s, T("Monthly fee", "মাসিক বেতন"), 0)];
     const o = studs().map((x) => `<option value="${esc(x.id + " · " + x.name + (x.cls ? " (" + x.cls + ")" : ""))}">`).join("");
     modal(`<h3 class="text-lg font-bold">${T("Collect fee", "ফি আদায়")}</h3><div class="fx-f"><datalist id="fxh">${headOpts().map((h) => `<option value="${esc(h)}">`).join("")}</datalist><datalist id="fxdl">${o}</datalist>
-<label>${T("Student", "ছাত্র")}</label><input id="fxsp" list="fxdl" value="${s ? esc(s.id + " · " + s.name + (s.cls ? " (" + s.cls + ")" : "")) : ""}" placeholder="${T("Type name or ID", "নাম বা আইডি লিখুন")}" onchange="FX.pick(this.value)"><div id="fxsc"></div>
+<label>${T("Student", (csGroup(1) === "জামাত" ? "তালিবুল ইলম" : "ছাত্র"))}</label><input id="fxsp" list="fxdl" value="${s ? esc(s.id + " · " + s.name + (s.cls ? " (" + s.cls + ")" : "")) : ""}" placeholder="${T("Type name or ID", "নাম বা আইডি লিখুন")}" onchange="FX.pick(this.value)"><div id="fxsc"></div>
 <div id="fxpe" style="${s ? "display:none" : ""}"><label>${T("Payer name (if not a listed student)", "প্রদানকারীর নাম (তালিকাভুক্ত ছাত্র না হলে)")}</label><input id="fxpn" type="text" placeholder="${T("Name", "নাম")}"></div>
 <div class="fx-mh"><div><b>${T("Which months?", "কোন কোন মাসের জন্য?")}</b><small>${T("Tap to select more than one", "একাধিক বাছতে পারেন")}</small></div><button type="button" class="fx-bt" onclick="FX.mdue()">${T("All due months", "সব বকেয়া মাস")}</button></div><div id="fxmg" class="fx-mg"></div>
 <div class="two"><div><label>${T("Add another month", "আরেকটি মাস যোগ করুন")}</label><input id="fxmo" type="month" value="${FX.cs.mo}" onchange="FX.mchg(this.value)"></div><div><label>${T("Method", "পদ্ধতি")}</label><select id="fxm">${["Cash"].concat(ALLG.filter((g) => g !== "Cash")).map((g) => `<option>${esc(g)}</option>`).join("")}</select></div></div>
@@ -24765,7 +24780,7 @@ FX.chNew = (pre) => {
       const c = /^(.*) \(([^()]*)\)$/.exec(n);
       if (c && who && c[1].trim() === who) n = c[2];
       if (/^(monthly( fee)?)$/i.test(n)) n = T("Monthly fee", "মাসিক বেতন");
-      else if (!n || n === who) n = T("Student fee", "শিক্ষার্থী ফি");
+      else if (!n || n === who) n = T("Student fee", csGroup(1) === "জামাত" ? "তালিবুল ইলম ফি" : "শিক্ষার্থী ফি");
       return Object.assign({}, r, { n });
     });
     let ms = [];
@@ -24789,7 +24804,7 @@ FX.chNew = (pre) => {
     const code = hash([i.name, l.rc, l.a, l.d, l.sid || "", l.cur].join("|")), qt = ["CLASSPHERA", S.user.sub, l.rc, l.a + (l.cur || ""), l.d, code].join("|");
     const showQr = rs.qr !== 0, qr = showQr ? qrSvg(qt) : "";
     const kv = (a, b) => b ? `<span>${a}</span><b>${esc(b)}</b>` : "";
-    const stuBox = kind === "v" ? `<div class="bx"><div class="kv">${kv(T("Paid to", "প্রাপক"), l.pe || "—")}${kv(T("Purpose", "খাত"), catLabel(catOf(l)))}${kv(T("Note", "নোট"), l.nb)}</div></div>` : `<div class="bx"><div class="kv">${kv(kind === "f" ? T("Student", "ছাত্র") : T("Received from", "প্রদানকারী"), l.sn || l.pe || "—")}${kv(T("ID", "আইডি"), l.sid)}${s ? kv(T("Class", "শ্রেণি"), s.cls) : ""}${s ? kv(T("Guardian", "অভিভাবক"), s.gname) : ""}${s && s.res ? kv(T("Residence", "আবাসন"), s.res) : ""}${l.fm && l.fm.length > 1 ? kv(T("For months", "মাসসমূহ"), l.fm.map(mshort).join(", ")) : l.pm ? kv(T("For month", "মাস"), mlab(l.pm, 1)) : ""}</div></div>`;
+    const stuBox = kind === "v" ? `<div class="bx"><div class="kv">${kv(T("Paid to", "প্রাপক"), l.pe || "—")}${kv(T("Purpose", "খাত"), catLabel(catOf(l)))}${kv(T("Note", "নোট"), l.nb)}</div></div>` : `<div class="bx"><div class="kv">${kv(kind === "f" ? T("Student", (csGroup(1) === "জামাত" ? "তালিবুল ইলম" : "ছাত্র")) : T("Received from", "প্রদানকারী"), l.sn || l.pe || "—")}${kv(T("ID", "আইডি"), l.sid)}${s ? kv(T(csGroup(0), csGroup(1)), s.cls) : ""}${s ? kv(T("Guardian", "অভিভাবক"), s.gname) : ""}${s && s.res ? kv(T("Residence", "আবাসন"), s.res) : ""}${l.fm && l.fm.length > 1 ? kv(T("For months", "মাসসমূহ"), l.fm.map(mshort).join(", ")) : l.pm ? kv(T("For month", "মাস"), mlab(l.pm, 1)) : ""}</div></div>`;
     const meta = `<div class="bx"><div class="kv">${kv(T("Receipt no", "রশিদ নং"), l.rc)}${kv(T("Date", "তারিখ"), dfmt(l.d))}${kv(T("Time", "সময়"), tm)}${kv(T("Method", "পদ্ধতি"), l.m)}${kv(T("Reference", "রেফারেন্স"), l.rf)}${kv(T("Received by", "গ্রহণকারী"), l.by)}</div></div>`;
     const mchips = l.fm && l.fm.length > 1 ? `<div class="mc">${l.fm.map((m) => `<i>${esc(mshort(m))}${l.fp && l.fp[m] ? " · " + esc(money(l.fp[m], l.cur)) : ""}</i>`).join("")}</div>` : "";
     const rows = it.map((r, k) => `<tr><td>${nf(k + 1)}</td><td>${esc(r.n)}</td><td>${nf(r.a, 2)}</td><td>${nf(r.d || 0, 2)}</td><td>${nf(r.pp || 0, 2)}</td><td><b>${nf(r.p != null ? r.p : r.a, 2)}</b></td></tr>`).join("");
@@ -24964,8 +24979,8 @@ html body .fxr-bar.fxa5-bar>.wa{background:#128c4a;border-color:#128c4a;color:#f
     const fee = it.reduce((t, r) => t + r.a, 0), dis = l.ds || it.reduce((t, r) => t + (r.d || 0), 0);
     const title = { f: T("Fee receipt", "ফি গ্রহণ রশিদ"), v: T("Payment voucher", "ব্যয় ভাউচার"), d: T("Donation receipt", "দান রশিদ"), s: T("Sadaqah receipt", "সদকা রশিদ"), m: T("Money receipt", "অর্থ গ্রহণ রশিদ") }[kind];
     const kv = (a, b) => b ? `<div><small>${a}</small><b>${esc(b)}</b></div>` : "";
-    const fields = (v ? kv(T("Purpose", "খাত"), catLabel(catOf(l))) : kv(T("Student ID", "আইডি"), rcSid(l.sid)) + (s ? kv(T("Class", "শ্রেণি"), s.cls) + kv(T("Guardian", "অভিভাবক"), s.gname) + kv(T("Residence", "আবাসন"), s.res) : "")) + kv(T("Method", "পদ্ধতি"), l.m === "Cash" ? T("Cash", "নগদ") : l.m) + kv(T("Reference", "রেফারেন্স"), l.rf);
-    const whoL = v ? T("Paid to", "প্রাপক") : f ? T("Student", "শিক্ষার্থী") : T("Received from", "দাতা");
+    const fields = (v ? kv(T("Purpose", "খাত"), catLabel(catOf(l))) : kv(T("Student ID", "আইডি"), rcSid(l.sid)) + (s ? kv(T(csGroup(0), csGroup(1)), s.cls) + kv(T("Guardian", "অভিভাবক"), s.gname) + kv(T("Residence", "আবাসন"), s.res) : "")) + kv(T("Method", "পদ্ধতি"), l.m === "Cash" ? T("Cash", "নগদ") : l.m) + kv(T("Reference", "রেফারেন্স"), l.rf);
+    const whoL = v ? T("Paid to", "প্রাপক") : f ? T("Student", (csGroup(1) === "জামাত" ? "তালিবুল ইলম" : "শিক্ষার্থী")) : T("Received from", "দাতা");
     /* one amount is printed once: a single untouched item shows its name only, the money is in the box below */
     const plain = items.length === 1 && !dis && !prior && !due && +items[0].a === +l.a;
     const cap = /d2/.test(o.den || "") ? 3 : 5, R = items.length > cap ? items.slice(0, cap - 1) : items, more = items.length > cap ? items.slice(cap - 1) : [];
@@ -27449,7 +27464,7 @@ document.addEventListener("change", (e) => { if (e.target && e.target.id === "fc
     hifz: { n: ["Hifz department", "হিফজ বিভাগ"], i: "📖", c: "#047857", head: ["Mohtamim", "মুহতামিম"], mot: ["The best of you learn and teach the Quran", "তোমাদের মধ্যে শ্রেষ্ঠ সে, যে কুরআন শেখে ও শেখায়"], bis: 1, hj: 1, tone: "religious", font: "aref", dg: "bn" },
     coaching: { n: ["Coaching centre", "কোচিং"], i: "🎯", c: "#be123c", head: ["Director", "পরিচালক"], mot: ["Result is our promise", "ফলাফলই আমাদের অঙ্গীকার"], bis: 0, hj: 0, tone: "friendly", font: "kufi", dg: "bn" }
   };
-  const headTitle = () => { const b = X(), k = KITS[b.kit]; return b.desig || (k ? k.head[LNG === "bn" ? 1 : 0] : T("Principal", "অধ্যক্ষ")); };
+  const headTitle = () => { const b = X(), k = KITS[b.kit]; return b.desig || (k ? k.head[LNG === "bn" ? 1 : 0] : T(csHead(), csHead(1))); };
 
   /* ── dates ── */
   const hijriDate = (d) => {
@@ -27808,7 +27823,7 @@ document.addEventListener("change", (e) => { if (e.target && e.target.id === "fc
   const dvOf = (tpl, k) => {
     const f = (IDT[tpl].f || []).find((a) => a[0] === k); if (!f) return "";
     let v = LNG === "bn" ? f[4] : f[3]; const i = inst(), b = X(), y = new Date().getFullYear(), dg = (x) => b.dg === "bn" ? toBn(String(x)) : String(x);
-    if (v === "@name") return i.name || ""; if (v === "@addr") return b.addr || i.addr || i.address || ""; if (v === "@phone") return b.phone || ""; if (v === "@email") return b.email || "";
+    if (v === "Head of institution" || v === "প্রতিষ্ঠান প্রধান") return csHead(LNG === "bn" ? 1 : 0); if (v === "@name") return i.name || ""; if (v === "@addr") return b.addr || i.addr || i.address || ""; if (v === "@phone") return b.phone || ""; if (v === "@email") return b.email || "";
     if (v === "@motto") return b.motto || ""; if (v === "@pr") return b.principal || ""; if (v === "@yr") return dg(y); if (v === "@ftl") return b.phone ? "📞 " + b.phone : (b.motto || ""); if (v === "@ftb") return b.motto || (LNG === "bn" ? "মেয়াদ" : "Valid") + ": " + dg(y);
     if (v === "@web") return b.fb || ""; if (v === "@reg") return b.eiin ? "EIIN-" + b.eiin : (b.reg || "");
     if (v === "@d1") return dg("01 Jan " + y); if (v === "@d2") return dg("31 Dec " + y);
