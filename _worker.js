@@ -4186,6 +4186,7 @@ async function qvmReady(rawEnv) {
     await env.DB.prepare(QV_STALE_DDL).run();
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS qv_gone(id TEXT PRIMARY KEY,at INTEGER NOT NULL)').run();
     await env.DB.prepare("ALTER TABLE qv_diag ADD COLUMN why TEXT").run().catch(() => {});
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS qv_known(t TEXT PRIMARY KEY,sub TEXT NOT NULL,at INTEGER NOT NULL)').run();
     QVM_DB = true;
   }
   return env;
@@ -4222,7 +4223,7 @@ async function qvmDeliver(rawEnv, origin, messages) {
     const target = String(m.target || '*').toLowerCase(), adminOnly = qvmAdminOnly(m);
     if (target !== '*' && !SUBRX.test(target)) continue;
     /* only institutions that have an allowed device and have not received this message yet: one query when there is nothing to do */
-    const subs = ((await sq(env, `SELECT DISTINCT p.sub AS sub FROM ${QVM_STAFF} p LEFT JOIN qv_pushed q ON q.id=?1 AND q.sub=p.sub WHERE (?5='*' OR p.sub=?5) AND (q.id IS NULL OR (q.ok=0 AND q.tries<5 AND q.at<?2)) AND (?3=0 OR EXISTS(SELECT 1 FROM ws_index w WHERE w.sub=p.sub AND w.phone=p.sid AND w.role='Admin')) AND NOT EXISTS(SELECT 1 FROM qv_acked a WHERE a.k='r:'||?1 AND a.dev=p.sub) LIMIT ?4`, m.id, Date.now() - 60000, adminOnly ? 1 : 0, room, target).all()).results || []).map((r) => r.sub);
+    const subs = ((await sq(env, `SELECT DISTINCT p.sub AS sub FROM ${QVM_STAFF} p LEFT JOIN qv_pushed q ON q.id=?1 AND q.sub=p.sub WHERE (?5='*' OR p.sub=?5) AND (?5<>'*' OR NOT EXISTS(SELECT 1 FROM institutions i WHERE i.sub=p.sub AND (julianday(i.created_at)-2440587.5)*86400000>?6)) AND (q.id IS NULL OR (q.ok=0 AND q.tries<5 AND q.at<?2)) AND (?3=0 OR EXISTS(SELECT 1 FROM ws_index w WHERE w.sub=p.sub AND w.phone=p.sid AND w.role='Admin')) AND NOT EXISTS(SELECT 1 FROM qv_acked a WHERE a.k='r:'||?1 AND a.dev=p.sub) LIMIT ?4`, m.id, Date.now() - 60000, adminOnly ? 1 : 0, room, target, +m.at || 0).all()).results || []).map((r) => r.sub);
     for (const sub of subs) {
       if (room <= 0 || used >= pcap(env)) break;
       const o = qvOrderOf(sub); if (o && o.status === 'kicked') continue;
@@ -4281,12 +4282,12 @@ async function qvmKeep(env, messages) {
 }
 /* the letters of one institution: everything kept since it was created (so a new owner of an old address never sees earlier mail), plus what the control room currently lists */
 async function qvmBox(env, sub, current) {
-  const born = await sq(env, 'SELECT created_at FROM institutions WHERE sub=?', sub).first().catch(() => null), from = (Date.parse((born && born.created_at) || '') || 0) - 864e5;
+  const born = await sq(env, 'SELECT created_at FROM institutions WHERE sub=?', sub).first().catch(() => null), made = Date.parse((born && born.created_at) || '') || 0, from = made - 864e5;
   const rows = (await sq(env, "SELECT data FROM qv_letters WHERE (target='*' OR target=?1) AND at>=?2 ORDER BY at DESC LIMIT 100", sub, from).all()).results || [], all = new Map();
   for (const r of rows) { try { const m = JSON.parse(r.data); all.set(m.id, m); } catch {} }
   for (const m of current || []) if (m.target === '*' || String(m.target).toLowerCase() === sub) all.set(m.id, m);
   const gone = await qvmGone(env);
-  return [...all.values()].filter((m) => !gone.has(String(m.id))).sort((x, y) => y.at - x.at).slice(0, 100);
+  return [...all.values()].filter((m) => !gone.has(String(m.id)) && (String(m.target || '*') !== '*' || (+m.at || 0) >= made)).sort((x, y) => y.at - x.at).slice(0, 100);
 }
 async function qvmWhy(env, sub) {
   const one = async (q) => ((await sq(env, q, sub).first()) || {}).n || 0;
@@ -4778,6 +4779,17 @@ async function qvmDevice(req, env, ctx, url) {
   if (qvOn(env)) ctx.waitUntil(qvOrders(env, true).then(() => qvmPass(env, url.origin, true)));   /* what could not be delivered goes out now */
   return qvmJson({ ok: true, key, moved: subs.length });
 }
+/* a device that has signed in once is remembered, so that its institution's broadcasts show later without signing in */
+const qvmKnown = (req) => (/(?:^|;\s*)__Host-qvk=([\w-]{16,80})/.exec(req.headers.get('cookie') || '') || [])[1] || '';
+async function qvmVisitor(req, env, current) {
+  const tok = qvmKnown(req); if (!tok) return [];
+  const e = await qvmReady(env); if (!e) return [];
+  const row = await sq(e, 'SELECT sub FROM qv_known WHERE t=?', await sha(tok)).first(); if (!row) return [];
+  const born = await sq(e, 'SELECT created_at FROM institutions WHERE sub=?', row.sub).first();
+  if (!born && !(await sq(e, 'SELECT 1 AS x FROM ws_index WHERE sub=?', row.sub).first())) return [];   /* the institution no longer exists */
+  const made = Date.parse((born && born.created_at) || '') || 0, gone = await qvmGone(e);
+  return (current || []).filter((m) => m.target === '*' && !qvmAdminOnly(m) && !gone.has(String(m.id)) && (+m.at || 0) >= made).slice(0, 5);
+}
 /* the signed-in staff member's official letters (targeted ones are never readable without a session of that institution) */
 async function qvInbox(C) {
   const s = await need(C), env = C.env; if (!qvOn(env)) return J({ messages: [] });
@@ -4788,11 +4800,20 @@ async function qvInbox(C) {
     const w = await sq(env, 'INSERT OR IGNORE INTO qv_acked(k,dev,at) VALUES(?,?,?)', 'r:' + read, s.sub, Date.now()).run();
     if (w.meta && w.meta.changes) bg(C, qvmReceipt(env, [{ id: read, external_id: s.sub, event: 'read', n: 1 }]));
   }
-  return J({ messages: mine });
+  let head;
+  const old = qvmKnown(C.req);
+  if (!old || !(await sq(env, 'SELECT 1 AS x FROM qv_known WHERE t=? AND sub=?', await sha(old), s.sub).first())) {
+    const tok = rnd(24).replace(/[^\w-]/g, '');
+    await sq(env, 'INSERT OR REPLACE INTO qv_known(t,sub,at) VALUES(?,?,?)', await sha(tok), s.sub, Date.now()).run();
+    head = { 'set-cookie': '__Host-qvk=' + tok + '; Path=/; Max-Age=31536000; Secure; HttpOnly; SameSite=Lax' };
+  }
+  return J({ messages: mine }, 200, head);
 }
 
 /* official-message letter inside the app (added to every HTML page) */
 const QV_POPUP = `(()=>{try{if(window.__qvm)return;window.__qvm=1;
+var reg0=/^#signup/i.test(location.hash);
+function onSignup(){return !tk()&&(reg0||!!document.querySelector(".ws>.wb"))}
 var K="qv_seen",list=[],want=(/[?&]qvm=([\\w-]+)/.exec(location.search)||[])[1]||"",wk=(/[?&]qk=([\\w]+)/.exec(location.search)||[])[1]||"",keys={},last=null,busy=0;
 function seen(){try{return JSON.parse(localStorage.getItem(K)||"[]")}catch(e){return[]}}
 function mark(id){var s=seen();if(s.indexOf(id)<0)s.push(id);try{localStorage.setItem(K,JSON.stringify(s.slice(-120)))}catch(e){}}
@@ -4810,7 +4831,7 @@ function letter(m){var old=document.getElementById("qv-letter");if(old)old.remov
 var e=box("qv-letter",'<div style="max-width:440px;width:100%;max-height:90vh;overflow:auto;text-align:center;border-radius:24px;padding:24px;background:linear-gradient(180deg,'+c+'33,#0F172A 55%);border:1.5px solid '+c+';color:#E8EDF5;box-shadow:0 24px 70px rgba(0,0,0,.6)">'+SEAL+'<div style="font-size:54px;line-height:1.3;margin-top:6px">'+x(l[0])+'</div><div style="font-size:12.5px;color:#CBD5E1">'+x(m.labelBn||m.label)+' · '+x(m.sender||"QVMPXT")+'</div><h2 style="margin:8px 0 12px;font-size:20px;line-height:1.5;overflow-wrap:anywhere">'+x(m.title)+'</h2><p style="margin:0;text-align:left;line-height:1.7;color:#E2E8F0;white-space:pre-wrap;overflow-wrap:anywhere;border-top:1px solid rgba(255,255,255,.14);padding-top:12px">'+x(m.body)+'</p><div style="margin-top:12px;font-size:12px;color:#94A3B8">'+x(new Date(+m.at).toLocaleString())+'</div><button type="button" style="margin-top:14px;width:100%;padding:13px;border:0;border-radius:14px;font-weight:800;font-size:15px;cursor:pointer;color:#1a1205;background:linear-gradient(135deg,#F59E0B,#FBBF24)">বুঝেছি · Acknowledge</button>'+(ask()?'<button type="button" data-pn style="margin-top:10px;width:100%;padding:12px;border-radius:14px;font-weight:700;font-size:14px;cursor:pointer;color:#FDE68A;background:transparent;border:1px solid rgba(251,191,36,.55)">🔔 নোটিফিকেশন চালু করুন · Turn on alerts</button>':'')+'</div>');
 e.setAttribute("data-qv",m.id);var pb=e.querySelector("[data-pn]");if(pb)pb.onclick=function(){pb.remove();window.csPnOn()};
 e.querySelector("button").onclick=function(){readIt(m);e.remove();crown();next()}}
-function next(){if(document.getElementById("qv-letter")||document.getElementById("qv-all"))return;var s=seen(),m=null;if(want){m=list.filter(function(i){return i.id===want})[0];if(m)want=""}if(!m)m=list.filter(function(i){return s.indexOf(i.id)<0})[0];if(m)letter(m)}
+function next(){if(document.getElementById("qv-letter")||document.getElementById("qv-all"))return;if(onSignup()&&!want)return;var s=seen(),m=null;if(want){m=list.filter(function(i){return i.id===want})[0];if(m)want=""}if(!m)m=list.filter(function(i){return s.indexOf(i.id)<0})[0];if(m)letter(m)}
 function all(){var h='<div style="max-width:440px;width:100%;max-height:88vh;overflow:auto;border-radius:22px;padding:18px;background:#0F172A;border:1px solid rgba(251,191,36,.45);color:#E8EDF5"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px">'+SEAL+'<button type="button" data-x style="background:none;border:0;color:#fff;font-size:22px;cursor:pointer" aria-label="Close">✕</button></div><h2 style="margin:12px 0 0;font-size:17px">📥 বার্তা বাক্স · Message box</h2>'+(list.length?'':'<p style="color:#94A3B8;font-size:14px;margin:14px 0 4px">এখনো কোনো বার্তা আসেনি।</p>');
 list.forEach(function(m){var l=look(m),n=seen().indexOf(m.id)<0;h+='<button type="button" data-m="'+x(m.id)+'" style="display:flex;gap:12px;width:100%;text-align:left;margin-top:10px;padding:12px;border-radius:14px;cursor:pointer;color:#E8EDF5;background:'+l[1]+(n?'2b':'12')+';border:1px solid '+l[1]+'55;font:inherit"><span style="font-size:24px">'+x(l[0])+'</span><span style="min-width:0;overflow-wrap:anywhere"><b style="display:block;font-size:14px">'+x(m.title)+'</b><small style="color:#94A3B8">'+x(m.labelBn||m.label)+' · '+x(new Date(+m.at).toLocaleDateString())+(n?' · নতুন':'')+'</small></span></button>'});
 var e=box("qv-all",h+'</div>');e.onclick=function(v){var b=v.target.closest("button");if(v.target===e||(b&&b.hasAttribute("data-x"))){e.remove();return}if(b){var m=list.filter(function(i){return i.id===b.getAttribute("data-m")})[0];e.remove();if(m)letter(m)}}}
@@ -4871,8 +4892,9 @@ function qvBridge(app) {
       }
       const c = await qvOrders(env);
       if (url.pathname === '/__qvmpxt/notices') {   /* messages for the visitor; on an institution's own sub-domain only that institution's messages (plus "all") are shown */
-        const gone = await qvmReady(env).then((e) => e ? qvmGone(e) : new Set()).catch(() => new Set()), ms = ((c && c.messages) || []).filter((m) => m.target === '*' && !qvmAdminOnly(m) && !gone.has(String(m.id)));   /* without a session only public broadcasts; targeted letters come from /api/qv/inbox */
-        return new Response(JSON.stringify({ messages: ms.slice(0, 5) }), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+        /* broadcasts: only for a device remembered from an earlier sign-in; new visitors get nothing */
+        const ms = await qvmVisitor(req, env, c && c.messages).catch(() => []);
+        return new Response(JSON.stringify({ messages: ms }), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
       }
       if (url.pathname === '/__qvmpxt/popup.js') return new Response(QV_POPUP, { headers: { 'content-type': 'application/javascript', 'cache-control': 'no-store' } });
       if (c) {
@@ -4893,7 +4915,7 @@ function qvBridge(app) {
       else if (res.status === 401 && /^\/(api|admin)/.test(url.pathname) && qvTick(QV.fails, 'u:' + ip, 600000) === 15) qvReport(env, ip, 'unauthorized_access', '15 unauthorized access attempts', 'medium', co);
       ctx.waitUntil(qvFlush(env));
       if (/text\/html/.test(res.headers.get('content-type') || '') && typeof HTMLRewriter !== 'undefined')
-        return new HTMLRewriter().on('body', { element(e) { e.append('<script src="/__qvmpxt/popup.js?v=11" defer></script>', { html: true }); } }).transform(res);
+        return new HTMLRewriter().on('body', { element(e) { e.append('<script src="/__qvmpxt/popup.js?v=12" defer></script>', { html: true }); } }).transform(res);
       return res;
     },
   };
