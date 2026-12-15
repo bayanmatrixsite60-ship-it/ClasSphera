@@ -2723,6 +2723,7 @@ const csAclFixed = (k, role) => {
 const csAllow = (k, role, uid) => {
   const p = PERM[k];
   if (!p) return false; /* unknown, or switched off in the module configurator */
+  if (window.csRel && !csRel(k)) return false; /* not a tool of this kind of institution */
   const base = p.includes(ROLE[role]);
   if (csAclFixed(k, role)) return base;
   if (uid === void 0) uid = S.user && S.user.role === role ? S.user.email : "";
@@ -3772,7 +3773,7 @@ const payFlower = () => {
   }).join("");
   return `<svg class="pyfl" viewBox="0 0 200 200" role="img" aria-label="Blooming flower"><defs><radialGradient id="pyb" cx=".5" cy=".4" r=".8"><stop offset="0" stop-color="#4c1d95"/><stop offset=".6" stop-color="#1e1b4b"/><stop offset="1" stop-color="#0b0f2b"/></radialGradient><linearGradient id="pya" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#9d174d"/><stop offset=".55" stop-color="#ec4899"/><stop offset="1" stop-color="#fbcfe8"/></linearGradient><linearGradient id="pyc" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#be185d"/><stop offset=".6" stop-color="#f472b6"/><stop offset="1" stop-color="#fce7f3"/></linearGradient><linearGradient id="pyd" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#db2777"/><stop offset="1" stop-color="#fff1f2"/></linearGradient><radialGradient id="pye"><stop offset="0" stop-color="#fef3c7"/><stop offset=".6" stop-color="#fbbf24"/><stop offset="1" stop-color="#b45309"/></radialGradient><filter id="pyf" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="6"/></filter></defs><rect width="200" height="200" fill="url(#pyb)"/><circle cx="30" cy="40" r="14" fill="#a78bfa" opacity=".18"/><circle cx="172" cy="52" r="20" fill="#22d3ee" opacity=".14"/><circle cx="160" cy="165" r="12" fill="#f472b6" opacity=".2"/><circle cx="38" cy="160" r="9" fill="#fbbf24" opacity=".22"/><g class="pybl"><ellipse cx="100" cy="112" rx="70" ry="64" fill="#ec4899" opacity=".35" filter="url(#pyf)"/><g transform="translate(100 104)">${pet(9, 78, 30, "pya", 0)}${pet(9, 62, 24, "pyc", 20)}${pet(7, 44, 17, "pyd", 10)}<circle r="18" fill="#92400e" opacity=".35"/><circle r="11" fill="url(#pye)"/>${st}<circle r="5" fill="#fef3c7" opacity=".85"/></g></g></svg>`;
 };
-const payFeats = (i) => PLANS[i][3].slice();
+const payFeats = (i) => window.csPlanFeats ? csPlanFeats(PLANS[i][3]) : PLANS[i][3].slice();
 function payDone(name) {
   const i = (() => {
     let b = 0, bl = -1;
@@ -3807,7 +3808,7 @@ window.addonAsk = (i) => {
 const toggle = () => `<div class="flex justify-center gap-2 mb-5"><button class="chip ${!S.yearly ? "on" : ""}" onclick="S.yearly=false;render()">Monthly</button><button class="chip ${S.yearly ? "on" : ""}" onclick="S.yearly=true;render()">Annual · 2 months free</button></div>`;
 const priceCards = () => `<div class="grid md:grid-cols-2 lg:grid-cols-3 gap-4">${PLANS.map((p, i) => {
   const v = S.yearly ? p[2] * 10 : p[2], bd = isBD(), bm = BDTP[p[0].toLowerCase()] || 0, dv = bd ? S.yearly ? bm * 10 : bm : v, cs = bd ? "৳" : "$";
-  return `<div class="glass p-5 ${i == 2 ? "ring-1 ring-indigo-400/60" : ""}"><h3 class="font-bold text-lg">${p[0]}</h3><p class="text-xs mu">${p[1]}</p><div class="text-3xl font-bold my-3">${cs}${dv.toLocaleString("en-US")}<span class="text-sm font-normal mu">/${S.yearly ? "year" : "month"}</span></div>${p[2] ? `<div class="text-xs mu mb-1">≈ ${cs}${((bd ? bm : p[2]) * (S.yearly ? 10 / 12 : 1) / PLAN_STU[i]).toFixed(2)} per student a month at full capacity</div>` : ""}${!p[2] ? '<div class="text-xs ok mb-2">Free forever</div>' : S.yearly ? `<div class="text-xs ok mb-2">Saves ${cs}${(bd ? bm * 2 : p[2] * 2).toLocaleString("en-US")} a year</div>` : ""}<ul class="text-sm space-y-1 mb-4">${p[3].map((x) => `<li>✓ ${x}</li>`).join("")}</ul><button class="btn ${i == 2 ? "pri" : ""} w-full" onclick="${p[2] ? `pay('${p[0]} plan · ${S.yearly ? "annual" : "monthly"}',${v})` : `freePlan()`}">${p[2] ? "Choose " + p[0] : "Start free"}</button>${S.user && S.ws && planTier(planName()) === i ? '<div class="text-xs ok text-center mt-2 font-bold">✓ Your current plan</div>' + (i ? '<div class="text-xs mu text-center">Renew early and your remaining days are added</div>' : '') + '' : ""}</div>`;
+  return `<div class="glass p-5 ${i == 2 ? "ring-1 ring-indigo-400/60" : ""}"><h3 class="font-bold text-lg">${p[0]}</h3><p class="text-xs mu">${p[1]}</p><div class="text-3xl font-bold my-3">${cs}${dv.toLocaleString("en-US")}<span class="text-sm font-normal mu">/${S.yearly ? "year" : "month"}</span></div>${p[2] ? `<div class="text-xs mu mb-1">≈ ${cs}${((bd ? bm : p[2]) * (S.yearly ? 10 / 12 : 1) / PLAN_STU[i]).toFixed(2)} per student a month at full capacity</div>` : ""}${!p[2] ? '<div class="text-xs ok mb-2">Free forever</div>' : S.yearly ? `<div class="text-xs ok mb-2">Saves ${cs}${(bd ? bm * 2 : p[2] * 2).toLocaleString("en-US")} a year</div>` : ""}<ul class="text-sm space-y-1 mb-4">${payFeats(i).map((x) => `<li>✓ ${x}</li>`).join("")}</ul><button class="btn ${i == 2 ? "pri" : ""} w-full" onclick="${p[2] ? `pay('${p[0]} plan · ${S.yearly ? "annual" : "monthly"}',${v})` : `freePlan()`}">${p[2] ? "Choose " + p[0] : "Start free"}</button>${S.user && S.ws && planTier(planName()) === i ? '<div class="text-xs ok text-center mt-2 font-bold">✓ Your current plan</div>' + (i ? '<div class="text-xs mu text-center">Renew early and your remaining days are added</div>' : '') + '' : ""}</div>`;
 }).join("")}</div><p class="text-xs mu text-center mt-4">Pay with bKash, Nagad, Rocket, SSLCommerz, Visa, Mastercard, Stripe, PayPal, Bitcoin or USDT Vault.</p>${addonCards()}`;
 const PRODS = [["users", "Enrollment", "Admissions, student profiles and guardian records."], ["check", "Attendance Support", "ID-card scan logs for students and ustads, with guardian alerts."], ["book", "Learning Management", "Routines, homework diaries and teacher feedback."], ["medal", "Assessment", "Digital marksheets and instant merit lists."], ["spark", "Connected Intelligence", "AI question papers, syllabus outlines and lesson plans."], ["chart", "Analytics and Insights", "Progress graphs and class averages."], ["wallet", "Finance Vault", "Encrypted ledger, fee collection and receipts."], ["chat", "Secure Messaging", "Guardian to teacher conversations."], ["brief", "Staff Management", "Ustad records, salaries and credentials."], ["shield", "Security Center", "Role-based access, tamper detection and threat alerts."]];
 const B = (n) => `<i class="ln" style="width:${n}%"></i>`, A = (a, b, c) => `<div class="r"><b class="av"></b><div class="f1">${B(a)}${B(b)}</div>${c ? `<em class="ck">${c}</em>` : ""}</div>`;
@@ -11797,7 +11798,7 @@ try {
     }, R = (k) => xm()[k] = xm()[k] || [], xc = () => {
       const x = w();
       return x.xc = x.xc || {};
-    }, ed = () => S.user && S.user.role !== "Guardian", nm = (id) => (w().students.find((s) => s.id === id) || {}).name || id || "", sn = (id) => (w().staff.find((s) => s.id === id) || {}).name || id || "", fm = (n) => (+n || 0).toLocaleString(), cur = () => w().cur || "BDT", sum = (a, k) => a.reduce((s, r) => s + (+r[k] || 0), 0), DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], GRD = ["ممتاز", "Very Good", "Need Improvement"], GC = ["#10b981", "#06b6d4", "#f59e0b"], STC = ["#f59e0b", "#06b6d4", "#a78bfa", "#10b981", "#ef4444"], G5 = (t2) => t2 >= 80 ? ["A+", 5] : t2 >= 70 ? ["A", 4] : t2 >= 60 ? ["A-", 3.5] : t2 >= 50 ? ["B", 3] : t2 >= 40 ? ["C", 2] : t2 >= 33 ? ["D", 1] : ["F", 0], G4 = (t2) => t2 >= 80 ? ["A+", 4] : t2 >= 75 ? ["A", 3.75] : t2 >= 70 ? ["A-", 3.5] : t2 >= 65 ? ["B+", 3.25] : t2 >= 60 ? ["B", 3] : t2 >= 55 ? ["B-", 2.75] : t2 >= 50 ? ["C+", 2.5] : t2 >= 45 ? ["C", 2.25] : t2 >= 40 ? ["D", 2] : ["F", 0], CUR = ["BDT", "USD", "MYR", "SAR", "AED", "QAR", "KWD", "GBP", "EUR", "INR", "PKR", "IDR", "TRY", "CAD", "AUD"], CRL = 21, PRE = { Madrasah: "hifz dept mess sadaqah leave rcpt", "Madrasah (Aliya)": "dept mess sadaqah leave rcpt ptt hw grade rcard ptm", "Madrasah (Qawmi)": "hifz dept mess sadaqah leave rcpt", Kindergarten: "ptt hw rcard ptm", Others: "ptt hw grade rcard ptm", School: "ptt hw grade rcard ptm", College: "ptt hw grade rcard ptm", University: "credit gpa thesis", "Coaching center": "batch mcq hw ovr" }, AL2 = "idc aia bkp", on = (k) => {
+    }, ed = () => S.user && S.user.role !== "Guardian", nm = (id) => (w().students.find((s) => s.id === id) || {}).name || id || "", sn = (id) => (w().staff.find((s) => s.id === id) || {}).name || id || "", fm = (n) => (+n || 0).toLocaleString(), cur = () => w().cur || "BDT", sum = (a, k) => a.reduce((s, r) => s + (+r[k] || 0), 0), DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], GRD = ["ممتاز", "Very Good", "Need Improvement"], GC = ["#10b981", "#06b6d4", "#f59e0b"], STC = ["#f59e0b", "#06b6d4", "#a78bfa", "#10b981", "#ef4444"], G5 = (t2) => t2 >= 80 ? ["A+", 5] : t2 >= 70 ? ["A", 4] : t2 >= 60 ? ["A-", 3.5] : t2 >= 50 ? ["B", 3] : t2 >= 40 ? ["C", 2] : t2 >= 33 ? ["D", 1] : ["F", 0], G4 = (t2) => t2 >= 80 ? ["A+", 4] : t2 >= 75 ? ["A", 3.75] : t2 >= 70 ? ["A-", 3.5] : t2 >= 65 ? ["B+", 3.25] : t2 >= 60 ? ["B", 3] : t2 >= 55 ? ["B-", 2.75] : t2 >= 50 ? ["C+", 2.5] : t2 >= 45 ? ["C", 2.25] : t2 >= 40 ? ["D", 2] : ["F", 0], CUR = ["BDT", "USD", "MYR", "SAR", "AED", "QAR", "KWD", "GBP", "EUR", "INR", "PKR", "IDR", "TRY", "CAD", "AUD"], CRL = 21, PRE = { Madrasah: "hifz dept mess sadaqah leave rcpt ptt hw grade rcard ptm ovr batch", "Madrasah (Aliya)": "hifz dept mess sadaqah leave rcpt ptt hw grade rcard ptm ovr batch mcq", "Madrasah (Qawmi)": "hifz dept mess sadaqah leave rcpt ptt hw grade rcard ptm ovr batch", Kindergarten: "ptt hw grade rcard ptm ovr batch", Others: "dept mess leave rcpt ptt hw grade rcard ptm ovr batch mcq", School: "dept mess leave rcpt ptt hw grade rcard ptm ovr batch mcq", College: "dept mess leave rcpt ptt hw grade rcard ptm ovr batch mcq credit gpa", University: "credit gpa thesis dept mess leave rcpt ptt hw grade batch mcq ovr", "Coaching center": "batch mcq hw ovr ptt grade rcard ptm mess leave" }, AL2 = "idc aia bkp", on = (k) => {
       const x = w();
       if (!x) return false;
       const m = (x.xc || {}).m || {};
@@ -12943,9 +12944,9 @@ ${ca.length ? `<h4 class="font-bold mt-4">Continuous assessment (30% class + 70%
       const x = w(), c = xc(), t2 = c.tax || { n: "VAT", r: 0 }, lab = (k) => (TABS.find((a) => a[0] === k) || [])[1] || k;
       return `<div class="xw">${H("Module configurator")}<p class="xs">Switch tools on or off for your ${esc(x.inst.type)}. Switched-off modules leave the sidebar and menu; their data is kept.</p>
 <section class="xp"><h3>Institution preset</h3><div class="chips xc mt-2">${Object.keys(PRE).map((p) => `<button class="chip ${x.inst.type === p ? "on" : ""}" onclick="xPre('${p}')">${p}</button>`).join("")}</div></section>
-<section class="xp"><h3>Academic curriculum</h3><div class="chips xc mt-2"><button class="chip ${c.cur !== "sem" ? "on" : ""}" onclick="xCur('hifz')">Hifz / Kitab system</button>${planOk("credit") ? `<button class="chip ${c.cur === "sem" ? "on" : ""}" onclick="xCur('sem')">Semester / credit system</button>` : ""}</div></section>
+<section class="xp"><h3>Academic curriculum</h3><div class="chips xc mt-2">${!window.csRel || csRel("hifz") || c.cur !== "sem" && /madrasah/i.test(x.inst.type) ? `<button class="chip ${c.cur !== "sem" ? "on" : ""}" onclick="xCur('hifz')">Hifz / Kitab system</button>` : ""}${planOk("credit") ? `<button class="chip ${c.cur === "sem" ? "on" : ""}" onclick="xCur('sem')">Semester / credit system</button>` : ""}</div></section>
 ${GRP.map((g) => {
-        const ks = g[1].filter(planOk);
+        const ks = g[1].filter((k) => planOk(k) && (!window.csRel || csRel(k)));
         return ks.length ? `<section class="xp"><h3>${g[0]}</h3>${ks.map((k) => `<label class="xtg"><span>${lab(k)}</span><input type="checkbox" ${on(k) ? "checked" : ""} onchange="xTog('${k}',this.checked)"><i></i></label>`).join("")}</section>` : "";
       }).join("")}
 <section class="xp"><h3>Multi-currency and tax vault</h3><div class="xf"><div><label>Currency</label><select onchange="xCurr(this.value)">${CUR.map((a) => `<option ${a === cur() ? "selected" : ""}>${a}</option>`).join("")}</select></div><div><label>Tax name</label><input value="${esc(t2.n)}" maxlength="20" onchange="xTax('n',this.value)"></div><div><label>Tax rate %</label><input type="number" min="0" max="100" step="any" value="${t2.r}" onchange="xTax('r',this.value)"></div><div><label>Amount to check</label><input id="xta" type="number" min="0" oninput="xTx()"></div></div><div class="xk mt-3" id="xtx"><small>Enter an amount to preview tax</small></div></section></div>`;
@@ -15464,6 +15465,8 @@ var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
     }, feedback: () => {
       nav("connect");
       setTimeout(() => window.cnGo && cnGo("fb"), 400);
+    }, demo: () => {
+      setTimeout(() => window.tour && tour(), 400);
     }, "app-download": () => gInstall() };
     const dl = () => {
       const h = location.hash.slice(1);
@@ -15500,6 +15503,37 @@ var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
 })();
 </script>
 <script id="cs-inst-type">
+/* tools that do NOT belong to a kind of institution (everything else stays; kept generous on purpose) */
+window.CS_HIDE={qawmi:'credit gpa thesis mcq',aliya:'credit gpa thesis',school:'hifz sadaqah credit thesis',college:'hifz sadaqah',kg:'hifz sadaqah dept mess hst leave credit gpa thesis mcq alu rcpt',university:'hifz sadaqah ptm',coaching:'hifz sadaqah dept credit gpa thesis rcpt',other:''};
+window.csKind=function(){
+ var t=window.csInstType().toLowerCase();
+ if(!t)return '';
+ return /madr|mada|মাদ/.test(t)?(/aliy|alia|আলিয়/.test(t)?'aliya':'qawmi'):/kinder|\bkg\b/.test(t)?'kg':/univ/.test(t)?'university':/colleg/.test(t)?'college':/coach/.test(t)?'coaching':/school/.test(t)?'school':'other'
+};
+/* true when the tool is relevant; a tool the admin switched on, or one that already holds records, is never hidden */
+window.csRel=function(k){
+ var kind=window.csKind();
+ if(!kind||(' '+window.CS_HIDE[kind]+' ').indexOf(' '+k+' ')<0)return true;
+ try{if(((S.ws.xc||{}).m||{})[k]===true)return true;var d=(S.ws.xm||{})[k];if(d&&Object.keys(d).length)return true}catch(e){}
+ return false
+};
+/* the feature lines of a paid plan, limited to what this kind of institution can use */
+window.csPlanFeats=function(list){
+ var kind=window.csKind();
+ if(!kind)return list.slice();
+ var rel=window.csRel,out=[];
+ list.forEach(function(x){
+  if(/^Sadaqah and Zakat/.test(x)&&!rel('sadaqah'))return;
+  if(/^Hostel rooms/.test(x)&&!rel('hst'))return;
+  if(/^Credit hours/.test(x)&&!rel('credit'))return;
+  if(/^(Donor receipts|Online donation)/.test(x)&&!rel('rcpt'))return;
+  if(/^Alumni/.test(x)&&!rel('alu'))return;
+  if(/parent-teacher meeting/.test(x)&&!rel('ptm'))x='GPA report cards';
+  if(/^Brand kits for/.test(x))x='Brand kit for your institution: colours, motto and wording arrange themselves';
+  out.push(x)
+ });
+ return out
+};
 /* the open institution's type, for wording: a signed-in workspace, or the guardian / student portal */
 window.csInstType=function(){
  try{
@@ -25582,7 +25616,7 @@ html body .cn-role{white-space:normal!important;overflow-wrap:anywhere}
     const a = list.filter(usable);
     return a.length ? '<div class="mp-tools">' + a.map((k) => '<button type="button" onclick="mpOpen(\'' + k + '\')">' + esc(label(k)) + " →</button>").join("") + "</div>" : "";
   };
-  const feats = (i) => '<ul class="mp-list">' + PLANS[i][3].filter((x) => !/^Everything in /.test(x) && !/^Up to /.test(x)).map((x) => "<li>✓ " + esc(x) + "</li>").join("") + "</ul>";
+  const feats = (i) => '<ul class="mp-list">' + payFeats(i).filter((x) => !/^Everything in /.test(x) && !/^Up to /.test(x)).map((x) => "<li>✓ " + esc(x) + "</li>").join("") + "</ul>";
   const bar = (name, used, max) => '<div class="mp-bar"><div><span>' + name + "</span><span>" + num(used) + " / " + num(max) + '</span></div><i><b style="width:' + Math.min(100, max ? used / max * 100 : 0) + '%"></b></i></div>';
   /* a newer limit or the monthly AI allowance replaces the smaller plan's one */
   const lines = (i, t) => {
@@ -28049,7 +28083,8 @@ document.addEventListener("change", (e) => { if (e.target && e.target.id === "fc
   D.bstudio = () => {
     if (!adm()) return "";
     const b = X(), x = S.ws, t = tier(), cls = [...new Set(x.students.map((s) => String(s.cls || "")).filter(Boolean))].sort();
-    const kits = Object.keys(KITS).map((k) => { const K = KITS[k]; return `<button type="button" class="bxs-kit ${b.kit === k ? "on" : ""}" style="--k:${K.c}" onclick="bxKit('${k}')"><i>${K.i}</i><b>${K.n[LNG === "bn" ? 1 : 0]}</b><small>${K.head[LNG === "bn" ? 1 : 0]}</small></button>`; }).join("");
+    const kf = { qawmi: ["madrasah", "madrasa", "hifz"], aliya: ["madrasah", "madrasa", "hifz", "school"], school: ["school"], kg: ["school"], college: ["college", "school"], university: ["college", "university"], coaching: ["coaching"] }[window.csKind ? csKind() : ""];
+    const kits = Object.keys(KITS).filter((k) => !kf || b.kit === k || kf.includes(k.toLowerCase()) || !Object.keys(KITS).some((x) => kf.includes(x.toLowerCase()))).map((k) => { const K = KITS[k]; return `<button type="button" class="bxs-kit ${b.kit === k ? "on" : ""}" style="--k:${K.c}" onclick="bxKit('${k}')"><i>${K.i}</i><b>${K.n[LNG === "bn" ? 1 : 0]}</b><small>${K.head[LNG === "bn" ? 1 : 0]}</small></button>`; }).join("");
     const fontOpts = Object.keys(FONTS).map((k) => `<button type="button" class="bxs-fn ${(b.font || "") === k ? "on" : ""}" onclick="bxSet('font','${k}',true)"><span style="font-family:${fam(k)}">${E(String(inst().name || "").slice(0, 26) || "ClasSphera")}</span><small>${FONTS[k][LNG === "bn" ? 1 : 0]}</small></button>`).join("");
     const occ = has("msg") ? occList().sort((a, c) => a.d.localeCompare(c.d)).filter((o) => o.d >= today().slice(0, 4) + "-01-01").map((o) => `<div class="bxs-oc"><label class="bxs-chk"><input type="checkbox" ${o.on ? "checked" : ""} onchange="bxOcc('${o.id}','on')"> ${E(o.n[LNG === "bn" ? 1 : 0])}</label><input type="date" value="${E(o.d)}" onchange="bxOcc('${o.id}','d',this.value)">${o.k === "holiday" ? `<button type="button" class="bxs-x" onclick="bxOccDel('${o.id}')" aria-label="Delete">✕</button>` : ""}</div>`).join("") : "";
     const tpv = idTpl(+b.idt || 1), spec = IDT[tpv], ln = LNG === "bn" ? 1 : 0;

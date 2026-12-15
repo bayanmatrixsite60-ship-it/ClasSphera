@@ -3447,7 +3447,7 @@ const PAGES=[
  pg('/privacy','privacy','','Privacy','Privacy','How ClasSphera keeps each institution’s data isolated, what security alerts include and how guardian phone numbers are used.',()=>`${H1('Privacy')}${paras(PRIVACY)}`,'0.3','yearly')];
 const BYPATH=Object.fromEntries(PAGES.map(p=>[p.path,p]));
 const VIEWPATH={home:'/',products:'/products',sol:'/solutions',price:'/pricing',os:'/connected-os',help:'/help',fb:'/feedback',terms:'/terms',privacy:'/privacy',connect:'/connect',admit:'/admission',enterprise:'/enterprise',guard:'/guardian-signup'};
-const INITHASH=Object.fromEntries(PAGES.filter(p=>p.hash).map(p=>[p.path,p.hash]));
+const INITHASH=Object.fromEntries(PAGES.filter(p=>p.path!=='/'&&(p.hash||p.v!=='home')).map(p=>[p.path,p.hash||(p.v==='enterprise'&&p.path!=='/enterprise'?'enterprise:'+p.path.split('/')[2]:p.v)]));
 const DLPATHS={'/login':1,'/signup':1,'/guardian-signup':1,'/student-signup':1,'/download':1};
 const ALIAS={'/index.html':'/','/price':'/pricing','/sol':'/solutions','/os':'/connected-os','/fb':'/feedback','/product':'/products','/solution':'/solutions','/terms-of-use':'/terms','/privacy-policy':'/privacy','/help-center':'/help','/log-in':'/login','/sign-in':'/login','/register':'/signup','/sign-up':'/signup','/guardian':'/guardian-signup','/student':'/student-signup','/contact':'/connect','/connect-us':'/connect','/install':'/download','/app':'/download','/admit':'/admission','/enterprise-suite':'/enterprise'};
 const NAVP=['/','/login','/signup','/guardian-signup','/student-signup','/connect','/download','/admission','/enterprise','/products','/solutions','/pricing','/connected-os','/help','/feedback','/terms','/privacy'];
@@ -3802,6 +3802,7 @@ async function site(req,env,ctx,u,host,main,tenant){
   const png=await memo('icon'+ICONS[path],3600000,()=>iconPng(ICONS[path]));return new Response(png,{headers:{'content-type':'image/png','cache-control':'public, max-age=604800','x-content-type-options':'nosniff'}})}
  if(path==='/.well-known/security.txt')return file(`Contact: mailto:${FOUNDER_MAIL}\nExpires: ${new Date(Date.now()+364*864e5).toISOString()}\nPreferred-Languages: en, bn\nCanonical: ${SITE}/.well-known/security.txt\n`,'text/plain',main);
  if(path==='/sw.js')return file(SW,'application/javascript',main,0,{'service-worker-allowed':'/'});
+ if(path==='/demo'||path==='/review')return Response.redirect(u.origin+(path==='/demo'?'/#demo':'/#feedback'),302);
  if(ALIAS[path])return Response.redirect(u.origin+ALIAS[path]+u.search,301);
  if(path.length>1&&path.endsWith('/'))return Response.redirect(u.origin+path.replace(/\/+$/,'')+u.search,301);
  if(/^\/donate\/[a-z0-9][a-z0-9-]{1,28}[a-z0-9](?:\/[a-z]{2})?(?:\/[a-z0-9][a-z0-9-]{0,38}[a-z0-9]?)?\/?$/.test(path))return page(req,env,ctx,u,main,BYPATH['/']); /* donation link: /donate/<institution>[/bn[/<fund>]]; the page reads the path */
