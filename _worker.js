@@ -2611,11 +2611,11 @@ Object.assign(R,{'/api/inst/web':instWeb,'/api/inst/resolve':instResolve});
 const IMP_UA='ClasSpheraImport/1.0 (+https://classphera.pages.dev)',
  IMP_OVP=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.nchc.org.tw/api/interpreter'],
  IMP_WD='https://query.wikidata.org/sparql',IMP_JOB='imp:job',IMP_CAP=400,
- IMP_KIND=['school','college','university','kindergarten'],
- IMP_AM={school:'School',kindergarten:'School',college:'College',university:'University'},
+ IMP_KIND=['school','college','university','kindergarten','madrasah','madrasa'],
+ IMP_AM={school:'School',kindergarten:'School',college:'College',university:'University',madrasah:'Madrasah',madrasa:'Madrasah'},
  IMP_CLS=[['Q3914','School'],['Q233324','Madrasah'],['Q189004','College'],['Q3918','University'],['Q126807','School']]; /* school, madrasa, college, university, kindergarten (subclasses included) */
 const impTok=h=>[...new Set(wnorm(h).split(' ').filter(x=>x.length>1&&!WLSTOP.has(x)))].slice(0,8);
-const impType=(txt,base)=>{const t=wnorm(txt);if(/madras|madrass|মাদ্রাসা|মাদরাসা|কওমি|হাফেজি/.test(t))return'Madrasah';if(/coaching|কোচিং|tutorial|টিউটোরিয়াল/.test(t))return'Coaching';return base||'Others'};
+const impType=(txt,base)=>{const t=wnorm(txt);if(/madras|madrass|jamia|jamiah|jamiya|darul|dar ul|মাদ্রাসা|মাদরাসা|কওমি|হাফেজি|জামিয়া|দারুল/.test(t))return'Madrasah';if(/coaching|কোচিং|tutorial|টিউটোরিয়াল/.test(t))return'Coaching';return base||'Others'};
 const impWeb=v=>{let s=String(v||'').trim().split(/[;,\s]/)[0];if(!s)return'';if(!/^https?:\/\//i.test(s))s='https://'+s.replace(/^\/+/,'');const u=wurl(s);return u&&!wsoc(u)?u:''};
 const IMP_SOC={facebook:'https://www.facebook.com/',instagram:'https://www.instagram.com/',linkedin:'https://www.linkedin.com/company/'};
 const impSoc=(v,k)=>{const s=String(v||'').trim().split(/[;\s]/)[0];if(!s)return'';
