@@ -2608,7 +2608,7 @@ Object.assign(R,{'/api/inst/web':instWeb,'/api/inst/resolve':instResolve});
    Free D1 allows 100,000 row writes a day and the app shares that budget: this tool stops by itself at IMP_DAILY_WRITES (default 60000, about 7,000 institutions a day)
    and continues the next day with Resume. OSM and Wikidata text is untrusted: it is only normalised, length-capped and stored; the browser shows it as plain text. */
 const IMP_UA='ClasSpheraImport/1.0 (+https://classphera.pages.dev)',
- IMP_OVP=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.openstreetmap.fr/api/interpreter'],
+ IMP_OVP=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.nchc.org.tw/api/interpreter'],
  IMP_WD='https://query.wikidata.org/sparql',IMP_JOB='imp:job',IMP_CAP=400,
  IMP_KIND=['school','college','university','kindergarten'],
  IMP_AM={school:'School',kindergarten:'School',college:'College',university:'University'},
