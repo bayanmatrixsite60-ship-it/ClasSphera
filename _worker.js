@@ -2608,7 +2608,7 @@ Object.assign(R,{'/api/inst/web':instWeb,'/api/inst/resolve':instResolve});
    Free D1 allows 100,000 row writes a day and the app shares that budget: this tool stops by itself at IMP_DAILY_WRITES (default 60000, about 7,000 institutions a day)
    and continues the next day with Resume. OSM and Wikidata text is untrusted: it is only normalised, length-capped and stored; the browser shows it as plain text. */
 const IMP_UA='ClasSpheraImport/1.0 (+https://classphera.pages.dev)',
- IMP_OVP=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'],
+ IMP_OVP=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'],
  IMP_WD='https://query.wikidata.org/sparql',IMP_JOB='imp:job',IMP_CAP=400,
  IMP_KIND=['school','college','university','kindergarten'],
  IMP_AM={school:'School',kindergarten:'School',college:'College',university:'University'},
@@ -2643,15 +2643,15 @@ async function impStore(env,recs,country){
  for(let i=0;i<st.length;i+=40)await env.DB.batch(st.slice(i,i+40));
  return{seen:rows.length,added:fresh.length,writes:est}}
 async function impOver(q){
- let err=null;
+ const errs=[];
  for(const ep of IMP_OVP){
-  try{const r=await fetch(ep,{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded','user-agent':IMP_UA,accept:'application/json'},body:'data='+encodeURIComponent(q),signal:wsig(50000)});
-   if(!r.ok){err=new Error('HTTP '+r.status);continue}
-   const j=await r.json();if(!j||!Array.isArray(j.elements)){err=new Error('bad reply');continue}
-   if(j.remark&&/timed out|out of memory|runtime error/i.test(j.remark)){err=new Error(j.remark);continue}
+  const h=ep.split('/')[2];
+  try{const r=await fetch(ep,{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded','user-agent':IMP_UA,accept:'application/json'},body:'data='+encodeURIComponent(q),signal:wsig(50000)}),tx=await r.text();let j=null;try{j=JSON.parse(tx)}catch{}
+   if(!r.ok||!j||!Array.isArray(j.elements)){errs.push(h+' '+r.status+': '+str(tx.replace(/<[^>]*>/g,' ').replace(/\s+/g,' '),110));continue} /* the server's own words, so the real reason is visible */
+   if(j.remark&&/timed out|out of memory|runtime error/i.test(j.remark)){errs.push(h+': '+str(j.remark,80));continue}
    return j.elements}
-  catch(e){err=e}}
- throw new Err(502,'Overpass busy or the area is too large: '+String(err&&err.message||err).slice(0,120),{retry:true})}
+  catch(e){errs.push(h+': '+str(e&&e.message,60))}}
+ throw new Err(502,'Overpass: '+errs.join(' | '),{retry:true})}
 async function impWd(q){
  const r=await fetch(IMP_WD+'?format=json&query='+encodeURIComponent(q),{headers:{accept:'application/sparql-results+json','user-agent':IMP_UA},signal:wsig(55000)});
  if(!r.ok)throw new Err(502,'Wikidata HTTP '+r.status,{retry:r.status===429||r.status>=500});
@@ -2680,7 +2680,10 @@ async function impStep(env){
  const j=await impLoad(env);if(!j)throw new Err(409,'No import job yet. Press Start.');
  if(j.done)return J({ok:true,done:true,msg:'Finished.',st:j.st});
  const cc=j.cc[j.ci],P=cc+' · ';let msg='';j.st.steps++;
- if(j.ph==='plan'){
+ if(j.ph==='plan'&&!j.osm){
+  const lb=await impWd('SELECT ?l WHERE{?c wdt:P297 "'+cc+'";rdfs:label ?l FILTER(LANG(?l)="en")}LIMIT 1');
+  j.cn[cc]=str(impV(lb[0],'l'),60)||cc;j.ph='wd';j.wi=0;j.wo=0;msg=P+j.cn[cc]+': Wikidata only'}
+ else if(j.ph==='plan'){
   const els=await impOver('[out:json][timeout:30];rel["ISO3166-1"="'+cc+'"]["boundary"="administrative"]["admin_level"="2"];out tags bb;'),
    e=els.filter(x=>x.bounds).sort((a,b)=>(b.bounds.maxlat-b.bounds.minlat)*(b.bounds.maxlon-b.bounds.minlon)-(a.bounds.maxlat-a.bounds.minlat)*(a.bounds.maxlon-a.bounds.minlon))[0];
   if(!e)throw new Err(404,'Country '+cc+' was not found on OpenStreetMap. Use the two-letter ISO code.');
