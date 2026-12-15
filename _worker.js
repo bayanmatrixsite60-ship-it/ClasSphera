@@ -2609,7 +2609,7 @@ Object.assign(R,{'/api/inst/web':instWeb,'/api/inst/resolve':instResolve});
    Free D1 allows 100,000 row writes a day and the app shares that budget: this tool stops by itself at IMP_DAILY_WRITES (default 60000, about 7,000 institutions a day)
    and continues the next day with Resume. OSM and Wikidata text is untrusted: it is only normalised, length-capped and stored; the browser shows it as plain text. */
 const IMP_UA='ClasSpheraImport/1.0 (+https://classphera.pages.dev)',
- IMP_OVP=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.nchc.org.tw/api/interpreter'],
+ IMP_OVP=['https://overpass-api.de/api/interpreter','https://lz4.overpass-api.de/api/interpreter','https://z.overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.nchc.org.tw/api/interpreter'],
  IMP_WD='https://query.wikidata.org/sparql',IMP_JOB='imp:job',IMP_CAP=400,
  IMP_KIND=['school','college','university','kindergarten','madrasah','madrasa'],
  IMP_AM={school:'School',kindergarten:'School',college:'College',university:'University',madrasah:'Madrasah',madrasa:'Madrasah'},
@@ -2663,8 +2663,9 @@ const impOvErr=tx=>{const m=/<strong[^>]*>\s*Error\s*<\/strong>\s*:?([\s\S]*?)<\
  s=(m?m[1]:String(tx||'')).replace(/<[^>]*>/g,' ').replace(/The data included in this document is from www\.openstreetmap\.org\.?\s*The data is made available under ODbL\.?/ig,'').replace(/\s+/g,' ').trim();
  return str(s||'(empty body)',170)};
 async function impOver(q){
- const errs=[];
+ const errs=[],t0=Date.now();
  for(const ep of IMP_OVP){
+  if(Date.now()-t0>80000){errs.push('time budget used up');break} /* stay under the ~100 s a browser request may wait */
   const h=ep.split('/')[2];
   try{const r=await fetch(ep,{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded','user-agent':IMP_UA,accept:'application/json'},body:'data='+encodeURIComponent(q),signal:wsig(50000)}),tx=await r.text();let j=null;try{j=JSON.parse(tx)}catch{}
    if(!r.ok||!j||!Array.isArray(j.elements)){errs.push(h+' '+r.status+': '+impOvErr(tx));continue} /* the server's own words (boilerplate removed), so the real reason is visible */
