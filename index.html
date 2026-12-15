@@ -1159,6 +1159,9 @@ body.wsx #wsbar{display:flex;align-items:center;justify-content:space-between;di
 /* inside the institution account: no Return button on top, content moves up into its place */
 body.wsx #back{display:none!important}
 body.wsx:has(#back:not([hidden])) main#app{padding-top:1rem!important}
+/* Global Online Admission: no Return button on top, the page moves up into its place */
+body[data-view="admit"] #back{display:none!important}
+body[data-view="admit"]:has(#back:not([hidden])) main#app{padding-top:.6rem!important}
 </style>
 <style id="cs-inset-fb">
 /* old WebViews ignore top:0;right:0;bottom:0;left:0, which left modals unpositioned */
