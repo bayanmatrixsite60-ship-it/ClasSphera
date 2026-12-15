@@ -2615,6 +2615,7 @@ const IMP_UA='ClasSpheraImport/1.0 (+https://classphera.pages.dev)',
  IMP_AM={school:'School',kindergarten:'School',college:'College',university:'University',madrasah:'Madrasah',madrasa:'Madrasah'},
  IMP_CLS=[['Q3914','School'],['Q233324','Madrasah'],['Q189004','College'],['Q3918','University'],['Q126807','School']]; /* school, madrasa, college, university, kindergarten (subclasses included) */
 /* "fast mode" for very big countries: instead of walking the whole class tree (P279*), ask directly for items of these common classes (P31 only) */
+const IMP_BAD=/শিক্ষাক্রম|পাঠ্যক্রম|পাঠ্যসূচি|সিলেবাস|\bcurricul|\bsyllabus/i; /* Wikidata also holds curricula and syllabi under "madrasa" etc.; they are not institutions */
 const IMP_FAST={Q3914:['Q3914','Q9842','Q159334','Q9826','Q149566','Q23002054'],Q233324:['Q233324'],Q189004:['Q189004'],Q3918:['Q3918','Q875538','Q902104'],Q126807:['Q126807']};
 async function impWdTry(env,j,q){try{return await impWd(q)}catch(e){if(!j.fast&&/took longer than 55/.test(String(e&&e.message))){j.fast=true;return null}throw e}}
 const impTok=h=>[...new Set(wnorm(h).split(' ').filter(x=>x.length>1&&!WLSTOP.has(x)))].slice(0,8);
@@ -2626,6 +2627,7 @@ const impSoc=(v,k)=>{const s=String(v||'').trim().split(/[;\s]/)[0];if(!s)return
  return/^[A-Za-z0-9._\-]{2,80}$/.test(s)?wurl(IMP_SOC[k]+s):''};
 async function impRow(r,country,now){
  const name=str(r.name,120);if(name.length<3||!/\p{L}/u.test(name))return null;
+ if(IMP_BAD.test(name+' '+str(r.alt,200)))return null;
  const alt=str(r.alt,200),city=str(r.city,80),hay=[wnorm(name),wnorm(alt),wnorm(city)].filter(Boolean).join(' | ').slice(0,400),tok=impTok(hay);
  if(!tok.length)return null; /* nothing the word index could ever find */
  /* same id formula as the live search (name|city), so one institution is one row; without a city the map cell keeps equal names in different places apart */
@@ -2751,6 +2753,15 @@ async function impUndo(env){
  st.push(sq(env,'DELETE FROM web_inst WHERE id IN ('+rows.map(()=>'?').join(',')+')',...rows.map(r=>r.id)));
  for(let i=0;i<st.length;i+=40)await env.DB.batch(st.slice(i,i+40));
  return J({ok:true,removed:rows.length,done:rows.length<150})}
+/* removes imported rows that are not institutions (curricula, syllabi …); matched by name only, whatever their hits */
+async function impClean(env){
+ const w="name LIKE '%শিক্ষাক্রম%' OR name LIKE '%পাঠ্যক্রম%' OR name LIKE '%পাঠ্যসূচি%' OR name LIKE '%সিলেবাস%' OR name LIKE '%curricul%' OR name LIKE '%syllabus%'",
+  rows=((await sq(env,'SELECT id,hay,name FROM web_inst WHERE '+w+' LIMIT 100').all()).results||[]).filter(r=>IMP_BAD.test(r.name));
+ if(!rows.length)return J({ok:true,removed:0,done:true});
+ const st=[];for(const r of rows){const tk=impTok(r.hay);if(tk.length)st.push(sq(env,'DELETE FROM web_tok WHERE id=? AND t IN ('+tk.map(()=>'?').join(',')+')',r.id,...tk))}
+ st.push(sq(env,'DELETE FROM web_inst WHERE id IN ('+rows.map(()=>'?').join(',')+')',...rows.map(r=>r.id)));
+ for(let i=0;i<st.length;i+=40)await env.DB.batch(st.slice(i,i+40));
+ return J({ok:true,removed:rows.length,done:rows.length<100})}
 async function impRun(C){
  const{b,env,ip}=C;if(!env.MASTER_KEY||!eq(b.key||'',env.MASTER_KEY)){await fail(env,ip,'founder inst-import');throw new Err(403,'rejected')}
  const op=String(b.op||'status');
@@ -2758,6 +2769,7 @@ async function impRun(C){
  if(op==='step')return impStep(env);
  if(op==='stop'){await env.KV.delete(IMP_JOB);return J({ok:true})}
  if(op==='undo')return impUndo(env);
+ if(op==='clean')return impClean(env);
  if(op==='recent')return J({ok:true,rows:((await sq(env,'SELECT name,type,city,country FROM web_inst WHERE hits=0 ORDER BY created DESC LIMIT 20').all()).results||[])});
  if(op==='start'){
   const cc=[...new Set((Array.isArray(b.cc)?b.cc:String(b.cc||'').split(/[\s,;]+/)).map(x=>String(x).trim().toUpperCase()).filter(x=>/^[A-Z]{2}$/.test(x)))].slice(0,6),osm=b.osm!==false,wd=b.wd!==false;
@@ -2772,7 +2784,7 @@ const IMP_PAGE=`<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta
 <label>দেশের কোড (দুই অক্ষর, কমা দিয়ে একাধিক) — যেমন BD, MY, GB</label><input type="text" id="c" value="BD">
 <div class="r"><label style="margin:0"><input type="checkbox" id="o" checked> OpenStreetMap</label><label style="margin:0"><input type="checkbox" id="w" checked> Wikidata</label></div>
 <label>মানচিত্রের টাইল (ডিগ্রি; ছোট = হালকা অনুরোধ, বেশি ধাপ)</label><input type="number" id="t" value="0.5" step="0.1" min="0.1" max="2">
-<div class="b"><button class="g" id="go">▶ শুরু</button><button id="rs">⏯ চালিয়ে যান</button><button class="s" id="sp" disabled>⏸ থামান</button><button class="s" id="ss">📊 অবস্থা</button><button class="s" id="rc">🆕 সর্বশেষ ২০টি</button><button class="x" id="un">🗑 ইম্পোর্ট করা (অব্যবহৃত) মুছুন</button></div>
+<div class="b"><button class="g" id="go">▶ শুরু</button><button id="rs">⏯ চালিয়ে যান</button><button class="s" id="sp" disabled>⏸ থামান</button><button class="s" id="ss">📊 অবস্থা</button><button class="s" id="rc">🆕 সর্বশেষ ২০টি</button><button class="s" id="cl">🧹 ভুল এন্ট্রি মুছুন</button><button class="x" id="un">🗑 ইম্পোর্ট করা (অব্যবহৃত) মুছুন</button></div>
 <div id="st"></div><div id="log"></div>
 <div class="n">• প্রতিটি ধাপ ছোট; পেজ বন্ধ করলে পরে "চালিয়ে যান" চাপুন। • দৈনিক লেখার সীমা পূর্ণ হলে নিজে থামবে, পরদিন (UTC) চালিয়ে যান। • আগে থেকে থাকা প্রতিষ্ঠান কখনও ওভাররাইট হয় না। • "মুছুন" শুধু সেইগুলো সরায় যা ইম্পোর্টের পর কেউ ব্যবহার করেনি।</div>
 <script>
@@ -2787,6 +2799,7 @@ $('rs').onclick=function(){log('⏯ চালু');loop()};
 $('sp').onclick=function(){run=false;log('⏸ থামানো হচ্ছে (বর্তমান ধাপ শেষ হলে)')};
 $('ss').onclick=async function(){try{var j=await call({op:'status'});log('📊 মোট '+j.total+' · ইম্পোর্ট করা (অব্যবহৃত) '+j.imported+' · আজ লেখা '+j.writesToday+'/'+j.cap+(j.job?' · কাজ: '+j.job.cc.join(',')+' ('+j.job.ph+(j.job.done?', শেষ':'')+')':''))}catch(e){log('❌ '+e.message)}};
 $('rc').onclick=async function(){try{var j=await call({op:'recent'});log('🆕 সর্বশেষ '+j.rows.length+'টি:');j.rows.forEach(function(r,i){log((i+1)+'. '+r.name+' · '+r.type+(r.city?' · '+r.city:'')+(r.country?' · '+r.country:''))})}catch(e){log('❌ '+e.message)}};
+$('cl').onclick=async function(){ui(true);try{var n=0;for(;;){var j=await call({op:'clean'});n+=j.removed;if(j.done)break;await sleep(300)}log('🧹 ভুল এন্ট্রি (শিক্ষাক্রম/সিলেবাস) মোছা হয়েছে: '+n)}catch(e){log('❌ '+e.message)}ui(false)};
 $('un').onclick=async function(){if(!confirm('ইম্পোর্ট করা অব্যবহৃত সব প্রতিষ্ঠান মুছবেন?'))return;ui(true);try{for(;;){var j=await call({op:'undo'});log('🗑 '+j.removed);if(j.done)break;await sleep(300)}log('✅ মোছা শেষ')}catch(e){log('❌ '+e.message)}ui(false)};
 </script></body></html>`;
 const impPage=()=>new Response(IMP_PAGE,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-robots-tag':'noindex, nofollow','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'"}});
