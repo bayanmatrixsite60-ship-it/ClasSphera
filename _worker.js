@@ -226,6 +226,7 @@ const SCHEMA=[
  'DROP TABLE IF EXISTS stu_alias']] /* no trace of an old key is kept, only the fact that an institution's keys were replaced */
 ,['5.3',['ALTER TABLE admission_extra ADD COLUMN brn TEXT']] /* birth registration number of an online admission form */
 ,['5.4',['CREATE TABLE IF NOT EXISTS web_inst(id TEXT PRIMARY KEY,name TEXT NOT NULL,type TEXT NOT NULL DEFAULT \'Others\',city TEXT NOT NULL DEFAULT \'\',country TEXT NOT NULL DEFAULT \'\',web TEXT NOT NULL DEFAULT \'\',fb TEXT NOT NULL DEFAULT \'\',li TEXT NOT NULL DEFAULT \'\',ig TEXT NOT NULL DEFAULT \'\',src TEXT NOT NULL DEFAULT \'web\',hay TEXT NOT NULL DEFAULT \'\',hits INTEGER NOT NULL DEFAULT 1,created INTEGER NOT NULL,seen_at INTEGER NOT NULL)','CREATE TABLE IF NOT EXISTS web_tok(t TEXT NOT NULL,id TEXT NOT NULL,PRIMARY KEY(t,id)) WITHOUT ROWID']] /* own institution directory grown from web finds (Facebook, LinkedIn, Instagram, sites): web_tok is a word index so a search reads only the matching words, never the whole table */
+,['5.5',['ALTER TABLE web_inst ADD COLUMN ext TEXT NOT NULL DEFAULT \'\'','CREATE INDEX IF NOT EXISTS idx_web_inst_ext ON web_inst(ext)']] /* ext = the source's own id (OSM node/way/relation or Wikidata Q-number) so a renamed institution is recognised and updated instead of duplicated */
 ];
 let MIGRATED=null;
 function migrate(env){
@@ -2626,22 +2627,38 @@ async function impRow(r,country,now){
  if(!tok.length)return null; /* nothing the word index could ever find */
  /* same id formula as the live search (name|city), so one institution is one row; without a city the map cell keeps equal names in different places apart */
  const id=(await wsha(wnorm(name)+'|'+(city?wnorm(city):(r.cell?'@'+r.cell:'')))).slice(0,12);
- return{id,name,type:impType(name+' '+alt,r.type),city,country:str(country,60),web:r.web||'',fb:r.fb||'',li:r.li||'',ig:r.ig||'',hay,tok,now}}
+ return{id,name,type:impType(name+' '+alt,r.type),city,country:str(country,60),web:r.web||'',fb:r.fb||'',li:r.li||'',ig:r.ig||'',hay,tok,now,ext:str(r.ext,40)}}
 async function impStore(env,recs,country){
  const now=Date.now(),map=new Map();
  for(const r of recs){const x=await impRow(r,country,now);if(x&&!map.has(x.id))map.set(x.id,x)}
- const rows=[...map.values()];if(!rows.length)return{seen:0,added:0,writes:0};
- const have=new Set();
- for(let i=0;i<rows.length;i+=90){const c=rows.slice(i,i+90);for(const x of((await sq(env,'SELECT id FROM web_inst WHERE id IN ('+c.map(()=>'?').join(',')+')',...c.map(y=>y.id)).all()).results||[]))have.add(x.id)}
- const fresh=rows.filter(x=>!have.has(x.id));if(!fresh.length)return{seen:rows.length,added:0,writes:0};
- const est=fresh.reduce((n,x)=>n+2+x.tok.length,0); /* row + its primary-key index + one write per word */
+ const rows=[...map.values()];if(!rows.length)return{seen:0,added:0,upd:0,writes:0};
+ const SEL='SELECT id,name,city,web,fb,li,ig,hay,ext,hits FROM web_inst WHERE ',have=new Map(),haveX=new Map();
+ for(let i=0;i<rows.length;i+=90){const c=rows.slice(i,i+90);for(const x of((await sq(env,SEL+'id IN ('+c.map(()=>'?').join(',')+')',...c.map(y=>y.id)).all()).results||[]))have.set(x.id,x)}
+ const xs=rows.filter(x=>x.ext).map(x=>x.ext);
+ for(let i=0;i<xs.length;i+=90){const c=xs.slice(i,i+90);for(const x of((await sq(env,SEL+'ext IN ('+c.map(()=>'?').join(',')+')',...c).all()).results||[]))haveX.set(x.ext,x)}
+ /* An existing row is found by the source's own id first (so a renamed institution is the same row), then by name|city.
+    Refresh rules: an empty field is always filled; a filled field (website, social links, name, city, search words) is replaced only while hits=0 (nobody used the row yet),
+    so anything the app has used or corrected is never overwritten. The row id never changes. */
+ const fresh=[],ups=[],seenId=new Set();
+ for(const x of rows){const o=(x.ext&&haveX.get(x.ext))||have.get(x.id);
+  if(!o){fresh.push(x);continue}
+  if(seenId.has(o.id))continue;seenId.add(o.id);
+  const set={},used=+o.hits>0;let del=[],add=[];
+  for(const f of['web','fb','li','ig']){const nv=x[f];if(nv&&nv!==o[f]&&(!o[f]||!used))set[f]=nv}
+  if(x.ext&&!o.ext)set.ext=x.ext;
+  if(!used&&(x.name!==o.name||x.city!==o.city||x.hay!==o.hay)){set.name=x.name;set.city=x.city;set.hay=x.hay;const ot=impTok(o.hay);del=ot.filter(t=>!x.tok.includes(t));add=x.tok.filter(t=>!ot.includes(t))}
+  if(Object.keys(set).length)ups.push({id:o.id,set,del,add})}
+ if(!fresh.length&&!ups.length)return{seen:rows.length,added:0,upd:0,writes:0};
+ const est=fresh.reduce((n,x)=>n+3+x.tok.length,0)+ups.reduce((n,u)=>n+2+u.del.length+u.add.length,0); /* row + primary-key index + ext index + one write per word; refreshed rows: row + ext index + word changes */
  if(await spend(env,'imp:day',est,+env.IMP_DAILY_WRITES||60000,86400))return{paused:true,seen:rows.length};
  const st=[];
- for(let i=0;i<fresh.length;i+=9){const c=fresh.slice(i,i+9);st.push(sq(env,'INSERT OR IGNORE INTO web_inst(id,name,type,city,country,web,fb,li,ig,src,hay,hits,created,seen_at) VALUES'+c.map(()=>"(?,?,?,?,?,?,?,?,?,'web',?,0,?,0)").join(','),...c.flatMap(x=>[x.id,x.name,x.type,x.city,x.country,x.web,x.fb,x.li,x.ig,x.hay,x.now])))}
- const tk=fresh.flatMap(x=>x.tok.map(t=>[t,x.id]));
+ for(const u of ups){const ks=Object.keys(u.set);st.push(sq(env,'UPDATE web_inst SET '+ks.map(k=>k+'=?').join(',')+' WHERE id=?',...ks.map(k=>u.set[k]),u.id));
+  if(u.del.length)st.push(sq(env,'DELETE FROM web_tok WHERE id=? AND t IN ('+u.del.map(()=>'?').join(',')+')',u.id,...u.del))}
+ for(let i=0;i<fresh.length;i+=8){const c=fresh.slice(i,i+8);st.push(sq(env,"INSERT OR IGNORE INTO web_inst(id,name,type,city,country,web,fb,li,ig,src,hay,hits,created,seen_at,ext) VALUES"+c.map(()=>"(?,?,?,?,?,?,?,?,?,'web',?,0,?,0,?)").join(','),...c.flatMap(x=>[x.id,x.name,x.type,x.city,x.country,x.web,x.fb,x.li,x.ig,x.hay,x.now,x.ext])))} /* 12 values a row × 8 = 96, under D1's 100-value limit */
+ const tk=[...fresh.flatMap(x=>x.tok.map(t=>[t,x.id])),...ups.flatMap(u=>u.add.map(t=>[t,u.id]))];
  for(let i=0;i<tk.length;i+=45){const c=tk.slice(i,i+45);st.push(sq(env,'INSERT OR IGNORE INTO web_tok(t,id) VALUES'+c.map(()=>'(?,?)').join(','),...c.flat()))}
  for(let i=0;i<st.length;i+=40)await env.DB.batch(st.slice(i,i+40));
- return{seen:rows.length,added:fresh.length,writes:est}}
+ return{seen:rows.length,added:fresh.length,upd:ups.length,writes:est}}
 const impOvErr=tx=>{const m=/<strong[^>]*>\s*Error\s*<\/strong>\s*:?([\s\S]*?)<\/p>/i.exec(tx)||/<remark>([\s\S]*?)<\/remark>/i.exec(tx),
  s=(m?m[1]:String(tx||'')).replace(/<[^>]*>/g,' ').replace(/The data included in this document is from www\.openstreetmap\.org\.?\s*The data is made available under ODbL\.?/ig,'').replace(/\s+/g,' ').trim();
  return str(s||'(empty body)',170)};
@@ -2664,14 +2681,14 @@ function impOsmRec(el){
  const t=el.tags||{},ll=el.type==='node'?[el.lat,el.lon]:el.center?[el.center.lat,el.center.lon]:null,nm=str(t.name||t['name:en']||t['name:bn'],120);if(!nm)return null;
  const seen=new Set([wnorm(nm)]),alts=[];
  for(const k of['name:en','name:bn','alt_name','short_name','official_name']){const v=str(t[k],120),n=wnorm(v);if(v&&n&&!seen.has(n)){seen.add(n);alts.push(v)}}
- return{name:nm,alt:alts.join(' '),type:IMP_AM[t.amenity]||'Others',
+ return{name:nm,alt:alts.join(' '),type:IMP_AM[t.amenity]||'Others',ext:el.id&&/^(node|way|relation)$/.test(el.type)?'osm:'+el.type+'/'+el.id:'',
   city:t['addr:city']||t['addr:town']||t['addr:district']||t['addr:subdistrict']||t['addr:suburb']||t['addr:village']||t['is_in:city']||t['addr:state']||'',
   web:impWeb(t.website||t['contact:website']||t.url),fb:impSoc(t['contact:facebook']||t.facebook,'facebook'),ig:impSoc(t['contact:instagram']||t.instagram,'instagram'),li:'',
   cell:ll&&isFinite(ll[0])&&isFinite(ll[1])?Math.round(ll[0]*50)+','+Math.round(ll[1]*50):''}}
 function impWdRecs(rows,base){
  const m=new Map();
  for(const o of rows){const q=impV(o,'item').split('/').pop();if(!/^Q\d+$/.test(q))continue;
-  const x=m.get(q)||{name:'',alt:'',city:'',web:'',fb:'',ig:'',li:'',type:base,cell:''},en=impV(o,'en'),bn=impV(o,'bn');
+  const x=m.get(q)||{name:'',alt:'',city:'',web:'',fb:'',ig:'',li:'',type:base,cell:'',ext:'wd:'+q},en=impV(o,'en'),bn=impV(o,'bn');
   if(!x.name){x.name=en||bn;x.alt=en&&bn&&wnorm(en)!==wnorm(bn)?bn:''}
   if(!x.city)x.city=impV(o,'adm');if(!x.web)x.web=impWeb(impV(o,'web'));if(!x.fb)x.fb=impSoc(impV(o,'fb'),'facebook');if(!x.ig)x.ig=impSoc(impV(o,'ig'),'instagram');if(!x.li)x.li=impSoc(impV(o,'li'),'linkedin');
   m.set(q,x)}
@@ -2703,7 +2720,7 @@ async function impStep(env){
     part=els.slice(j.off,j.off+IMP_CAP),r=await impStore(env,part.map(impOsmRec).filter(Boolean),j.cn[cc]);
    if(r.paused){await impSave(env,j);return J({ok:true,paused:'budget',msg:'Daily write budget reached. Press Resume tomorrow (UTC day).',st:j.st})}
    j.st.items+=r.seen;j.st.added+=r.added;j.st.writes+=r.writes;
-   msg=P+'map '+(j.ti+1)+'/'+j.nt+(els.length>IMP_CAP?' (part '+(Math.floor(j.off/IMP_CAP)+1)+'/'+Math.ceil(els.length/IMP_CAP)+')':'')+' · +'+r.added+' new, '+(r.seen-r.added)+' known';
+   msg=P+'map '+(j.ti+1)+'/'+j.nt+(els.length>IMP_CAP?' (part '+(Math.floor(j.off/IMP_CAP)+1)+'/'+Math.ceil(els.length/IMP_CAP)+')':'')+' · +'+r.added+' new, '+(r.seen-r.added)+' known'+(r.upd?', '+r.upd+' updated':'');
    if(j.off+IMP_CAP<els.length)j.off+=IMP_CAP;else{j.off=0;j.ti++}}}
  else if(j.ph==='wd'){
   const cl=IMP_CLS[j.wi];
@@ -2713,7 +2730,7 @@ async function impStep(env){
     r=await impStore(env,impWdRecs(rows,cl[1]),j.cn[cc]||cc);
    if(r.paused){await impSave(env,j);return J({ok:true,paused:'budget',msg:'Daily write budget reached. Press Resume tomorrow (UTC day).',st:j.st})}
    j.st.items+=r.seen;j.st.added+=r.added;j.st.writes+=r.writes;
-   msg=P+'Wikidata '+cl[0]+' (page '+(j.wo/600+1)+') · +'+r.added+' new, '+(r.seen-r.added)+' known';
+   msg=P+'Wikidata '+cl[0]+' (page '+(j.wo/600+1)+') · +'+r.added+' new, '+(r.seen-r.added)+' known'+(r.upd?', '+r.upd+' updated':'');
    if(rows.length>=600)j.wo+=600;else{j.wi++;j.wo=0}}}
  await impSave(env,j);
  return J({ok:true,done:!!j.done,msg,st:j.st})}
@@ -2735,6 +2752,7 @@ async function impRun(C){
  if(op==='step')return impStep(env);
  if(op==='stop'){await env.KV.delete(IMP_JOB);return J({ok:true})}
  if(op==='undo')return impUndo(env);
+ if(op==='recent')return J({ok:true,rows:((await sq(env,'SELECT name,type,city,country FROM web_inst WHERE hits=0 ORDER BY created DESC LIMIT 20').all()).results||[])});
  if(op==='start'){
   const cc=[...new Set((Array.isArray(b.cc)?b.cc:String(b.cc||'').split(/[\s,;]+/)).map(x=>String(x).trim().toUpperCase()).filter(x=>/^[A-Z]{2}$/.test(x)))].slice(0,6),osm=b.osm!==false,wd=b.wd!==false;
   if(!cc.length)throw new Err(400,'Give at least one two-letter country code, for example BD.');if(!osm&&!wd)throw new Err(400,'Choose OpenStreetMap, Wikidata or both.');
@@ -2748,7 +2766,7 @@ const IMP_PAGE=`<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta
 <label>দেশের কোড (দুই অক্ষর, কমা দিয়ে একাধিক) — যেমন BD, MY, GB</label><input type="text" id="c" value="BD">
 <div class="r"><label style="margin:0"><input type="checkbox" id="o" checked> OpenStreetMap</label><label style="margin:0"><input type="checkbox" id="w" checked> Wikidata</label></div>
 <label>মানচিত্রের টাইল (ডিগ্রি; ছোট = হালকা অনুরোধ, বেশি ধাপ)</label><input type="number" id="t" value="0.5" step="0.1" min="0.1" max="2">
-<div class="b"><button class="g" id="go">▶ শুরু</button><button id="rs">⏯ চালিয়ে যান</button><button class="s" id="sp" disabled>⏸ থামান</button><button class="s" id="ss">📊 অবস্থা</button><button class="x" id="un">🗑 ইম্পোর্ট করা (অব্যবহৃত) মুছুন</button></div>
+<div class="b"><button class="g" id="go">▶ শুরু</button><button id="rs">⏯ চালিয়ে যান</button><button class="s" id="sp" disabled>⏸ থামান</button><button class="s" id="ss">📊 অবস্থা</button><button class="s" id="rc">🆕 সর্বশেষ ২০টি</button><button class="x" id="un">🗑 ইম্পোর্ট করা (অব্যবহৃত) মুছুন</button></div>
 <div id="st"></div><div id="log"></div>
 <div class="n">• প্রতিটি ধাপ ছোট; পেজ বন্ধ করলে পরে "চালিয়ে যান" চাপুন। • দৈনিক লেখার সীমা পূর্ণ হলে নিজে থামবে, পরদিন (UTC) চালিয়ে যান। • আগে থেকে থাকা প্রতিষ্ঠান কখনও ওভাররাইট হয় না। • "মুছুন" শুধু সেইগুলো সরায় যা ইম্পোর্টের পর কেউ ব্যবহার করেনি।</div>
 <script>
@@ -2762,6 +2780,7 @@ $('go').onclick=async function(){try{var j=await call({op:'start',cc:$('c').valu
 $('rs').onclick=function(){log('⏯ চালু');loop()};
 $('sp').onclick=function(){run=false;log('⏸ থামানো হচ্ছে (বর্তমান ধাপ শেষ হলে)')};
 $('ss').onclick=async function(){try{var j=await call({op:'status'});log('📊 মোট '+j.total+' · ইম্পোর্ট করা (অব্যবহৃত) '+j.imported+' · আজ লেখা '+j.writesToday+'/'+j.cap+(j.job?' · কাজ: '+j.job.cc.join(',')+' ('+j.job.ph+(j.job.done?', শেষ':'')+')':''))}catch(e){log('❌ '+e.message)}};
+$('rc').onclick=async function(){try{var j=await call({op:'recent'});log('🆕 সর্বশেষ '+j.rows.length+'টি:');j.rows.forEach(function(r,i){log((i+1)+'. '+r.name+' · '+r.type+(r.city?' · '+r.city:'')+(r.country?' · '+r.country:''))})}catch(e){log('❌ '+e.message)}};
 $('un').onclick=async function(){if(!confirm('ইম্পোর্ট করা অব্যবহৃত সব প্রতিষ্ঠান মুছবেন?'))return;ui(true);try{for(;;){var j=await call({op:'undo'});log('🗑 '+j.removed);if(j.done)break;await sleep(300)}log('✅ মোছা শেষ')}catch(e){log('❌ '+e.message)}ui(false)};
 </script></body></html>`;
 const impPage=()=>new Response(IMP_PAGE,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-robots-tag':'noindex, nofollow','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'"}});
