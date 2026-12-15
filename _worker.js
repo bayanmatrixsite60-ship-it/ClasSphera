@@ -2608,7 +2608,7 @@ Object.assign(R,{'/api/inst/web':instWeb,'/api/inst/resolve':instResolve});
    Free D1 allows 100,000 row writes a day and the app shares that budget: this tool stops by itself at IMP_DAILY_WRITES (default 60000, about 7,000 institutions a day)
    and continues the next day with Resume. OSM and Wikidata text is untrusted: it is only normalised, length-capped and stored; the browser shows it as plain text. */
 const IMP_UA='ClasSpheraImport/1.0 (+https://classphera.pages.dev)',
- IMP_OVP=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'],
+ IMP_OVP=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.openstreetmap.fr/api/interpreter'],
  IMP_WD='https://query.wikidata.org/sparql',IMP_JOB='imp:job',IMP_CAP=400,
  IMP_KIND=['school','college','university','kindergarten'],
  IMP_AM={school:'School',kindergarten:'School',college:'College',university:'University'},
@@ -2642,12 +2642,15 @@ async function impStore(env,recs,country){
  for(let i=0;i<tk.length;i+=45){const c=tk.slice(i,i+45);st.push(sq(env,'INSERT OR IGNORE INTO web_tok(t,id) VALUES'+c.map(()=>'(?,?)').join(','),...c.flat()))}
  for(let i=0;i<st.length;i+=40)await env.DB.batch(st.slice(i,i+40));
  return{seen:rows.length,added:fresh.length,writes:est}}
+const impOvErr=tx=>{const m=/<strong[^>]*>\s*Error\s*<\/strong>\s*:?([\s\S]*?)<\/p>/i.exec(tx)||/<remark>([\s\S]*?)<\/remark>/i.exec(tx),
+ s=(m?m[1]:String(tx||'')).replace(/<[^>]*>/g,' ').replace(/The data included in this document is from www\.openstreetmap\.org\.?\s*The data is made available under ODbL\.?/ig,'').replace(/\s+/g,' ').trim();
+ return str(s||'(empty body)',170)};
 async function impOver(q){
  const errs=[];
  for(const ep of IMP_OVP){
   const h=ep.split('/')[2];
   try{const r=await fetch(ep,{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded','user-agent':IMP_UA,accept:'application/json'},body:'data='+encodeURIComponent(q),signal:wsig(50000)}),tx=await r.text();let j=null;try{j=JSON.parse(tx)}catch{}
-   if(!r.ok||!j||!Array.isArray(j.elements)){errs.push(h+' '+r.status+': '+str(tx.replace(/<[^>]*>/g,' ').replace(/\s+/g,' '),110));continue} /* the server's own words, so the real reason is visible */
+   if(!r.ok||!j||!Array.isArray(j.elements)){errs.push(h+' '+r.status+': '+impOvErr(tx));continue} /* the server's own words (boilerplate removed), so the real reason is visible */
    if(j.remark&&/timed out|out of memory|runtime error/i.test(j.remark)){errs.push(h+': '+str(j.remark,80));continue}
    return j.elements}
   catch(e){errs.push(h+': '+str(e&&e.message,60))}}
