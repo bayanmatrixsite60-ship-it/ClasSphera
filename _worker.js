@@ -2674,7 +2674,8 @@ async function impOver(q){
   catch(e){errs.push(h+': '+str(e&&e.message,60))}}
  throw new Err(502,'Overpass: '+errs.join(' | '),{retry:true})}
 async function impWd(q){
- const r=await fetch(IMP_WD+'?format=json&query='+encodeURIComponent(q),{headers:{accept:'application/sparql-results+json','user-agent':IMP_UA},signal:wsig(55000)});
+ let r;try{r=await fetch(IMP_WD+'?format=json&query='+encodeURIComponent(q),{headers:{accept:'application/sparql-results+json','user-agent':IMP_UA},signal:wsig(55000)})}
+ catch(e){if(e&&(e.name==='TimeoutError'||e.name==='AbortError'))throw new Err(502,'Wikidata took longer than 55 s: this country/class is too big for one query',{retry:true});throw e} /* without this the timeout is mistaken for "Client disconnected" */
  if(!r.ok)throw new Err(502,'Wikidata HTTP '+r.status,{retry:r.status===429||r.status>=500});
  const j=await r.json();return(j&&j.results&&j.results.bindings)||[]}
 const impV=(o,k)=>o&&o[k]&&o[k].value?String(o[k].value):'';
@@ -2709,7 +2710,7 @@ async function impStep(env){
    e=els.filter(x=>x.bounds).sort((a,b)=>(b.bounds.maxlat-b.bounds.minlat)*(b.bounds.maxlon-b.bounds.minlon)-(a.bounds.maxlat-a.bounds.minlat)*(a.bounds.maxlon-a.bounds.minlon))[0];
   if(!e)throw new Err(404,'Country '+cc+' was not found on OpenStreetMap. Use the two-letter ISO code.');
   const bb=[e.bounds.minlat,e.bounds.minlon,e.bounds.maxlat,e.bounds.maxlon],nx=Math.max(1,Math.ceil((bb[3]-bb[1])/j.tile)),ny=Math.max(1,Math.ceil((bb[2]-bb[0])/j.tile));
-  if(j.osm&&nx*ny>1500)throw new Err(400,cc+' is too large for tiles of '+j.tile+'°: '+(nx*ny)+' tiles. Use a larger tile size, or a smaller country.');
+  if(j.osm&&nx*ny>5000)throw new Err(400,cc+' is too large for tiles of '+j.tile+'°: '+(nx*ny)+' tiles. Use a larger tile size, or a smaller country.');
   j.cn[cc]=str(e.tags&&(e.tags['name:en']||e.tags.name),60)||cc;j.aid[cc]=3600000000+e.id;j.bb[cc]=bb;j.nt=nx*ny;j.ph=j.osm?'osm':'wd';j.ti=0;j.off=0;j.wi=0;j.wo=0;
   msg=P+j.cn[cc]+': '+(j.osm?j.nt+' map tiles to read':'Wikidata only')}
  else if(j.ph==='osm'){
@@ -2727,7 +2728,7 @@ async function impStep(env){
   const cl=IMP_CLS[j.wi];
   if(!cl){impNext(j);msg=P+'Wikidata finished'}
   else{
-   const rows=await impWd('SELECT ?item ?en ?bn ?web ?fb ?ig ?li ?adm WHERE{?item wdt:P31/wdt:P279* wd:'+cl[0]+';wdt:P17 ?c.?c wdt:P297 "'+cc+'".OPTIONAL{?item rdfs:label ?en FILTER(LANG(?en)="en")}OPTIONAL{?item rdfs:label ?bn FILTER(LANG(?bn)="bn")}OPTIONAL{?item wdt:P856 ?web}OPTIONAL{?item wdt:P2013 ?fb}OPTIONAL{?item wdt:P2003 ?ig}OPTIONAL{?item wdt:P4264 ?li}OPTIONAL{?item wdt:P131 ?a.?a rdfs:label ?adm FILTER(LANG(?adm)="en")}}ORDER BY ?item LIMIT 600 OFFSET '+j.wo),
+   const rows=await impWd('SELECT ?item ?en ?bn ?web ?fb ?ig ?li ?adm WHERE{{SELECT DISTINCT ?item WHERE{?item wdt:P31/wdt:P279* wd:'+cl[0]+';wdt:P17 ?c.?c wdt:P297 "'+cc+'"}ORDER BY ?item LIMIT 600 OFFSET '+j.wo+'}OPTIONAL{?item rdfs:label ?en FILTER(LANG(?en)="en")}OPTIONAL{?item rdfs:label ?bn FILTER(LANG(?bn)="bn")}OPTIONAL{?item wdt:P856 ?web}OPTIONAL{?item wdt:P2013 ?fb}OPTIONAL{?item wdt:P2003 ?ig}OPTIONAL{?item wdt:P4264 ?li}OPTIONAL{?item wdt:P131 ?a.?a rdfs:label ?adm FILTER(LANG(?adm)="en")}}'),
     r=await impStore(env,impWdRecs(rows,cl[1]),j.cn[cc]||cc);
    if(r.paused){await impSave(env,j);return J({ok:true,paused:'budget',msg:'Daily write budget reached. Press Resume tomorrow (UTC day).',st:j.st})}
    j.st.items+=r.seen;j.st.added+=r.added;j.st.writes+=r.writes;
