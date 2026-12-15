@@ -2614,6 +2614,9 @@ const IMP_UA='ClasSpheraImport/1.0 (+https://classphera.pages.dev)',
  IMP_KIND=['school','college','university','kindergarten','madrasah','madrasa'],
  IMP_AM={school:'School',kindergarten:'School',college:'College',university:'University',madrasah:'Madrasah',madrasa:'Madrasah'},
  IMP_CLS=[['Q3914','School'],['Q233324','Madrasah'],['Q189004','College'],['Q3918','University'],['Q126807','School']]; /* school, madrasa, college, university, kindergarten (subclasses included) */
+/* "fast mode" for very big countries: instead of walking the whole class tree (P279*), ask directly for items of these common classes (P31 only) */
+const IMP_FAST={Q3914:['Q3914','Q9842','Q159334','Q9826','Q149566','Q23002054'],Q233324:['Q233324'],Q189004:['Q189004'],Q3918:['Q3918','Q875538','Q902104'],Q126807:['Q126807']};
+async function impWdTry(env,j,q){try{return await impWd(q)}catch(e){if(!j.fast&&/took longer than 55/.test(String(e&&e.message))){j.fast=true;return null}throw e}}
 const impTok=h=>[...new Set(wnorm(h).split(' ').filter(x=>x.length>1&&!WLSTOP.has(x)))].slice(0,8);
 const impType=(txt,base)=>{const t=wnorm(txt);if(/madras|madrass|jamia|jamiah|jamiya|darul|dar ul|মাদ্রাসা|মাদরাসা|কওমি|হাফেজি|জামিয়া|দারুল/.test(t))return'Madrasah';if(/coaching|কোচিং|tutorial|টিউটোরিয়াল/.test(t))return'Coaching';return base||'Others'};
 const impWeb=v=>{let s=String(v||'').trim().split(/[;,\s]/)[0];if(!s)return'';if(!/^https?:\/\//i.test(s))s='https://'+s.replace(/^\/+/,'');const u=wurl(s);return u&&!wsoc(u)?u:''};
@@ -2697,7 +2700,7 @@ function impWdRecs(rows,base){
  return[...m.values()].filter(x=>x.name)}
 const impLoad=async env=>{try{const s=await env.KV.get(IMP_JOB);return s?JSON.parse(s):null}catch{return null}};
 const impSave=(env,j)=>env.KV.put(IMP_JOB,JSON.stringify(j),{expirationTtl:2592000});
-const impNext=j=>{j.ci++;j.ph='plan';j.ti=0;j.off=0;j.wi=0;j.wo=0;if(j.ci>=j.cc.length)j.done=true};
+const impNext=j=>{j.ci++;j.fast=false;j.ph='plan';j.ti=0;j.off=0;j.wi=0;j.wo=0;if(j.ci>=j.cc.length)j.done=true};
 async function impStep(env){
  const j=await impLoad(env);if(!j)throw new Err(409,'No import job yet. Press Start.');
  if(j.done)return J({ok:true,done:true,msg:'Finished.',st:j.st});
@@ -2728,8 +2731,9 @@ async function impStep(env){
   const cl=IMP_CLS[j.wi];
   if(!cl){impNext(j);msg=P+'Wikidata finished'}
   else{
-   const rows=await impWd('SELECT ?item ?en ?bn ?web ?fb ?ig ?li ?adm WHERE{{SELECT DISTINCT ?item WHERE{?item wdt:P31/wdt:P279* wd:'+cl[0]+';wdt:P17 ?c.?c wdt:P297 "'+cc+'"}ORDER BY ?item LIMIT 600 OFFSET '+j.wo+'}OPTIONAL{?item rdfs:label ?en FILTER(LANG(?en)="en")}OPTIONAL{?item rdfs:label ?bn FILTER(LANG(?bn)="bn")}OPTIONAL{?item wdt:P856 ?web}OPTIONAL{?item wdt:P2013 ?fb}OPTIONAL{?item wdt:P2003 ?ig}OPTIONAL{?item wdt:P4264 ?li}OPTIONAL{?item wdt:P131 ?a.?a rdfs:label ?adm FILTER(LANG(?adm)="en")}}'),
-    r=await impStore(env,impWdRecs(rows,cl[1]),j.cn[cc]||cc);
+   const rows=await impWdTry(env,j,'SELECT ?item ?en ?bn ?web ?fb ?ig ?li ?adm WHERE{{SELECT DISTINCT ?item WHERE{'+(j.fast?'VALUES ?k{'+(IMP_FAST[cl[0]]||[cl[0]]).map(x=>'wd:'+x).join(' ')+'}?item wdt:P31 ?k;':'?item wdt:P31/wdt:P279* wd:'+cl[0]+';')+'wdt:P17 ?c.?c wdt:P297 "'+cc+'"}ORDER BY ?item LIMIT 600 OFFSET '+j.wo+'}OPTIONAL{?item rdfs:label ?en FILTER(LANG(?en)="en")}OPTIONAL{?item rdfs:label ?bn FILTER(LANG(?bn)="bn")}OPTIONAL{?item wdt:P856 ?web}OPTIONAL{?item wdt:P2013 ?fb}OPTIONAL{?item wdt:P2003 ?ig}OPTIONAL{?item wdt:P4264 ?li}OPTIONAL{?item wdt:P131 ?a.?a rdfs:label ?adm FILTER(LANG(?adm)="en")}}'),
+    r=rows?await impStore(env,impWdRecs(rows,cl[1]),j.cn[cc]||cc):null;
+   if(!rows){await impSave(env,j);return J({ok:true,done:false,msg:P+'Wikidata too slow for the full class tree → fast mode (main school/college/university classes only)',st:j.st})}
    if(r.paused){await impSave(env,j);return J({ok:true,paused:'budget',msg:'Daily write budget reached. Press Resume tomorrow (UTC day).',st:j.st})}
    j.st.items+=r.seen;j.st.added+=r.added;j.st.writes+=r.writes;
    msg=P+'Wikidata '+cl[0]+' (page '+(j.wo/600+1)+') · +'+r.added+' new, '+(r.seen-r.added)+' known'+(r.upd?', '+r.upd+' updated':'');
