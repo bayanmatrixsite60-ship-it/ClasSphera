@@ -1401,8 +1401,8 @@ const OFFERS=[{
   [
    "Who can apply?",
    "কারা আবেদন করতে পারবেন?",
-   "The owner or administrator of a school, madrasa or college, once per institution. If you already have a workspace, include its name in the application. If not, create a free one first.",
-   "স্কুল, মাদ্রাসা ও কলেজের মালিক বা অ্যাডমিন, প্রতিষ্ঠানপ্রতি একবার। ওয়ার্কস্পেস আগে থেকে থাকলে নাম বা লিংক আবেদনে দিন। না থাকলে বিনামূল্যে একটি খুলে নিন।"
+   "The owner or administrator of a school, madrasa or college, once per institution. You need a free workspace first. Enter its name in the form and it is checked instantly.",
+   "স্কুল, মাদ্রাসা ও কলেজের মালিক বা অ্যাডমিন, প্রতিষ্ঠানপ্রতি একবার। আবেদনের আগে বিনামূল্যে একটি ওয়ার্কস্পেস খুলে নিতে হবে। ফর্মে তার নাম লিখলেই সঙ্গে সঙ্গে যাচাই হয়।"
   ],
   [
    "What happens after 12 months?",
@@ -1452,104 +1452,149 @@ const OFFER_TPL=String.raw`<!doctype html>
 <meta name="theme-color" content="#070812">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <style>
-:root{--bg:#070812;--card:#0e1124;--line:#232845;--tx:#eef1ff;--mu:#a4acce;--mint:#34d399;--ind:#6366f1;--cy:#22d3ee;--gold:#fbbf24;color-scheme:dark}
+:root{--bg:#060711;--card:#0d1021;--card2:#12162e;--line:#222849;--tx:#eef1ff;--mu:#a4acce;--mint:#34d399;--ind:#6366f1;--cy:#22d3ee;--gold:#fbbf24;--bad:#fb7185;--r:20px;color-scheme:dark}
 *{box-sizing:border-box;margin:0}
-html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
-body{background:radial-gradient(900px 480px at 80% -10%,#1b1f5a66,transparent),radial-gradient(700px 380px at 0 0,#0f766e24,transparent),var(--bg);color:var(--tx);font:16px/1.65 Inter,system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Bengali","Hind Siliguri",sans-serif;padding-bottom:calc(86px + env(safe-area-inset-bottom))}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%;scroll-padding-top:84px}
+body{position:relative;overflow-x:hidden;background:var(--bg);color:var(--tx);font:16px/1.65 Inter,system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Bengali","Hind Siliguri",sans-serif;padding-bottom:calc(92px + env(safe-area-inset-bottom))}
+body:before,body:after{content:"";position:fixed;z-index:-1;width:60vmax;height:60vmax;border-radius:50%;filter:blur(90px);opacity:.5;pointer-events:none}
+body:before{top:-30vmax;right:-20vmax;background:radial-gradient(closest-side,#4f46e5aa,transparent)}
+body:after{bottom:-34vmax;left:-24vmax;background:radial-gradient(closest-side,#0f766e88,transparent);animation:fl 18s ease-in-out infinite alternate}
+@keyframes fl{to{transform:translate(6vmax,-4vmax)}}
 a{color:inherit}
 .w{max-width:1040px;margin:auto;padding:0 20px}
-.skip{position:absolute;left:-9999px;top:8px;background:var(--gold);color:#111;padding:8px 14px;border-radius:8px;z-index:20;font-weight:700}.skip:focus{left:12px}
-nav{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px 0}
-.logo{font-weight:800;letter-spacing:.04em;text-decoration:none}.logo b{color:var(--mint)}
+.skip{position:absolute;left:-9999px;top:8px;background:var(--gold);color:#111;padding:8px 14px;border-radius:8px;z-index:30;font-weight:700}.skip:focus{left:12px}
+header.top{position:sticky;top:0;z-index:20;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);background:#060711b8;border-bottom:1px solid #ffffff10}
+nav{display:flex;justify-content:space-between;align-items:center;gap:12px;height:64px}
+.logo{font-weight:800;letter-spacing:.04em;text-decoration:none;font-size:18px}.logo b{color:var(--mint)}
 .nv{display:flex;gap:10px;align-items:center}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 22px;border-radius:12px;font-weight:700;font-size:15px;line-height:1;font-family:inherit;border:1px solid var(--line);background:var(--card);cursor:pointer;color:var(--tx);text-decoration:none;text-align:center}
-.btn.sm{min-height:40px;padding:0 14px;font-size:14px;color:var(--tx)}
-.btn.p{background:linear-gradient(135deg,var(--ind),var(--cy));border:0;color:#04061a}
-.btn:hover{filter:brightness(1.08)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:50px;padding:0 24px;border-radius:14px;font-weight:700;font-size:15px;line-height:1.2;font-family:inherit;border:1px solid var(--line);background:var(--card2);cursor:pointer;color:var(--tx);text-decoration:none;text-align:center;transition:transform .15s,filter .15s,box-shadow .15s}
+.btn:hover{filter:brightness(1.12);transform:translateY(-1px)}.btn:active{transform:none}
+.btn.sm{min-height:40px;padding:0 14px;font-size:14px;border-radius:11px}
+.btn.wa{background:linear-gradient(135deg,#34e27a,#16b866);border:0;color:#03210f;box-shadow:0 10px 30px #16b86655}
+.btn[disabled]{opacity:.6;cursor:wait}
 :focus-visible{outline:3px solid var(--gold);outline-offset:2px;border-radius:8px}
-.hero{padding:40px 0 20px;text-align:center}
-.pill{display:inline-block;border:1px solid var(--line);background:#ffffff08;border-radius:99px;padding:6px 14px;font-size:13px;color:var(--mu)}
-h1{font-size:clamp(30px,6vw,52px);line-height:1.15;margin:18px auto 12px;letter-spacing:-.02em;max-width:820px}
-h1 em{font-style:normal;color:var(--mint)}
-.lead{max-width:660px;margin:0 auto 8px;color:var(--mu)}
-.offer{margin:26px auto;max-width:640px;padding:28px 24px;border-radius:22px;background:linear-gradient(160deg,#141a44,#0b0e22);border:1px solid #3a4190;text-align:center;box-shadow:0 24px 70px #0009}
-.big{font-size:clamp(26px,5vw,38px);font-weight:800;line-height:1.2;margin:10px 0 4px}.big span{color:var(--gold)}
-.val{font-size:14px;color:var(--mu);min-height:22px}.val s{opacity:.8}
+.hero{padding:46px 0 10px;text-align:center}
+.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid #ffffff1c;background:#ffffff0a;border-radius:99px;padding:6px 14px;font-size:13px;color:#c9d0f0}
+h1{font-size:clamp(32px,6.4vw,58px);line-height:1.12;margin:20px auto 14px;letter-spacing:-.025em;max-width:860px;font-weight:800}
+h1 em{font-style:normal;background:linear-gradient(90deg,var(--mint),var(--cy));-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{max-width:680px;margin:0 auto;color:var(--mu);font-size:17px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:22px 0 0}
+.chips span{font-size:13px;color:#d7dcf5;border:1px solid #ffffff14;background:#ffffff08;border-radius:99px;padding:5px 12px}
+.offer{position:relative;margin:34px auto 0;max-width:660px;padding:34px 26px 28px;border-radius:26px;text-align:center;border:1px solid transparent;background:linear-gradient(#0e1235,#090c20) padding-box,linear-gradient(135deg,#6366f1,#22d3ee 55%,#34d399) border-box;box-shadow:0 30px 90px #000a,0 0 80px #4f46e522}
+.tag{position:absolute;top:-14px;left:50%;transform:translateX(-50%);white-space:nowrap;background:linear-gradient(135deg,var(--gold),#f59e0b);color:#2a1700;font-weight:800;font-size:12px;letter-spacing:.08em;text-transform:uppercase;padding:6px 16px;border-radius:99px;box-shadow:0 8px 24px #f59e0b55}
+.big{font-size:clamp(28px,5.6vw,44px);font-weight:800;line-height:1.18;margin:14px 0 6px;letter-spacing:-.02em}.big span{background:linear-gradient(90deg,var(--gold),#fde68a);-webkit-background-clip:text;background-clip:text;color:transparent}
+.val{font-size:15px;color:var(--mu);min-height:24px}.val s{opacity:.85}
 .sm{font-size:13px;color:var(--mu)}
-.meter{height:8px;border-radius:9px;background:#ffffff14;overflow:hidden;margin:18px 0 8px}.meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--mint),var(--cy));transition:width .8s}
-.acts{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:20px}
-h2{font-size:24px;margin:40px 0 16px;text-align:center}
-.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));margin:0 0 10px}
-.c{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px}.c h3{font-size:16px;margin-bottom:6px}.c p{font-size:14px;color:var(--mu)}
-ol{counter-reset:s;display:grid;gap:12px;max-width:640px;margin:auto;list-style:none;padding:0}
-ol li{counter-increment:s;display:flex;gap:14px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
-ol li:before{content:counter(s);flex:none;width:28px;height:28px;border-radius:50%;background:var(--ind);display:grid;place-items:center;font-weight:800;font-size:14px}
-.faq{max-width:640px;margin:auto;display:grid;gap:10px}
-details{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:0 16px}
-summary{cursor:pointer;font-weight:700;padding:14px 0;list-style-position:inside}
-details p{padding:0 0 14px;color:var(--mu);font-size:15px}details a{color:var(--cy)}
-.fine{max-width:640px;margin:26px auto 0;font-size:13px;color:var(--mu)}.fine li{margin:6px 0 6px 18px}
-footer{border-top:1px solid var(--line);padding:22px 0 30px;margin-top:40px;text-align:center;font-size:13px;color:var(--mu)}footer a{margin:0 8px}
-.stk{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:10;max-width:520px;margin:auto;box-shadow:0 10px 40px #000a;transition:opacity .2s,transform .2s}
-.stk.off{opacity:0;pointer-events:none;transform:translateY(10px)}
+#left{display:inline-block;margin-top:14px;padding:6px 14px;border-radius:99px;background:#34d3990f;border:1px solid #34d39930;color:#b6f3da;font-size:13px}
+.acts{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:22px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;max-width:660px;margin:22px auto 0}
+.stats div{background:#ffffff08;border:1px solid #ffffff10;border-radius:16px;padding:14px 8px;text-align:center}
+.stats b{display:block;font-size:clamp(20px,4.6vw,28px);line-height:1.2;background:linear-gradient(90deg,#fff,#aab4ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.stats small{font-size:12px;color:var(--mu)}
+h2{font-size:clamp(23px,4.4vw,30px);line-height:1.25;margin:60px 0 20px;text-align:center;letter-spacing:-.015em}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+.c{position:relative;background:linear-gradient(160deg,#ffffff0b,#ffffff04),var(--card);border:1px solid var(--line);border-radius:var(--r);padding:20px 20px 20px 20px;transition:transform .2s,border-color .2s}
+.c:hover{transform:translateY(-3px);border-color:#4b55b8}
+.c:before{content:"✦";display:grid;place-items:center;width:42px;height:42px;border-radius:13px;margin-bottom:12px;font-size:20px;background:linear-gradient(135deg,#6366f133,#22d3ee22);border:1px solid #6366f155}
+.c:nth-child(1):before{content:"👥"}.c:nth-child(2):before{content:"🏫"}.c:nth-child(3):before{content:"🧾"}.c:nth-child(4):before{content:"📱"}.c:nth-child(5):before{content:"🖨️"}.c:nth-child(6):before{content:"✨"}.c:nth-child(7):before{content:"🛡️"}.c:nth-child(8):before{content:"💬"}
+.c h3{font-size:16px;margin-bottom:6px}.c p{font-size:14px;color:var(--mu)}
+.steps{counter-reset:s;display:grid;gap:0;max-width:660px;margin:auto;list-style:none;padding:0}
+.steps li{counter-increment:s;position:relative;display:flex;gap:16px;align-items:flex-start;padding:0 0 22px}
+.steps li:last-child{padding-bottom:0}
+.steps li:before{content:counter(s);flex:none;z-index:1;width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,var(--ind),var(--cy));color:#04061a;display:grid;place-items:center;font-weight:800;font-size:15px;box-shadow:0 6px 20px #4f46e566}
+.steps li:not(:last-child):after{content:"";position:absolute;left:17px;top:38px;bottom:2px;width:2px;background:linear-gradient(#4f46e599,#4f46e511)}
+.steps span{padding-top:6px;color:#dfe4fb}
+.apply{position:relative;margin:56px auto 0;max-width:660px;padding:28px 24px 26px;border-radius:26px;background:linear-gradient(170deg,#ffffff0a,#ffffff03),var(--card);border:1px solid #2c3366;box-shadow:0 30px 80px #0009}
+.apply h2{margin:0 0 6px;font-size:clamp(22px,4.4vw,28px)}.apply>.sm{text-align:center;margin-bottom:18px}
+.prog{display:flex;align-items:center;gap:12px;margin:0 0 22px}
+.prog i{flex:1;height:6px;border-radius:9px;background:#ffffff14;overflow:hidden}.prog i b{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--mint),var(--cy));border-radius:9px;transition:width .35s}
+.prog span{font-size:12px;color:var(--mu);white-space:nowrap}
+.fld{display:grid;gap:7px;margin-bottom:16px;transition:.2s}
+.fld label{font-size:13px;font-weight:700;color:#c3cae8}.fld label .rq{color:var(--bad)}
+.fld input,.fld select,.fld textarea{min-height:52px;border-radius:14px;border:1px solid #2b3260;background:#080b1a;color:var(--tx);padding:0 16px;font:inherit;width:100%;transition:border-color .2s,box-shadow .2s}
+.fld textarea{padding:13px 16px;min-height:84px;resize:vertical;line-height:1.5}
+.fld select{appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,#a4acce 50%),linear-gradient(135deg,#a4acce 50%,transparent 50%);background-position:calc(100% - 22px) 22px,calc(100% - 16px) 22px;background-size:6px 6px;background-repeat:no-repeat;padding-right:40px}
+.fld input::placeholder,.fld textarea::placeholder{color:#6f78a0}
+.fld input:focus,.fld select:focus,.fld textarea:focus{outline:0;border-color:#818cf8;box-shadow:0 0 0 4px #6366f130}
+.fld.good input,.fld.good select,.fld.good textarea{border-color:#34d39980}
+.fld.bad input,.fld.bad select,.fld.bad textarea{border-color:var(--bad);box-shadow:0 0 0 3px #fb718522}
+.fld.busy input{border-color:#fbbf2480}
+.fe{font-size:13px;min-height:0;color:var(--bad)}.fe:empty{display:none}
+.fld.good .fe{color:#6ee7b7}.fld.busy .fe{color:#fcd34d}
+.fe a{color:var(--cy);font-weight:700}
+.sfx{position:relative}.sfx input{padding-right:128px}.sfx em{position:absolute;right:14px;top:0;bottom:0;display:flex;align-items:center;font-style:normal;font-size:13px;color:#7f88b0;pointer-events:none}
+.row2{display:grid;gap:0 14px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+.err{color:#fda4af;font-size:13px;min-height:0;text-align:center}.err:empty{display:none}
+.note{font-size:12px;color:#8089b0;text-align:center;margin-top:14px}
+#ok{margin-top:14px;text-align:center}#ok:empty{display:none}
+#ok.okb{padding:14px 16px;border-radius:14px;background:#34d3991a;border:1px solid #34d39944;color:#c9f8e4;font-size:14px;text-align:start}
+.faq{max-width:660px;margin:auto;display:grid;gap:10px}
+details{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:0 18px;transition:border-color .2s}
+details[open]{border-color:#4b55b8}
+summary{cursor:pointer;font-weight:700;padding:16px 0;list-style:none;display:flex;justify-content:space-between;gap:12px;align-items:center}
+summary::-webkit-details-marker{display:none}
+summary:after{content:"+";font-size:22px;color:var(--cy);line-height:1;transition:transform .2s}
+details[open] summary:after{transform:rotate(45deg)}
+details p{padding:0 0 16px;color:var(--mu);font-size:15px}details a{color:var(--cy)}
+.fine{max-width:660px;margin:28px auto 0;font-size:13px;color:var(--mu)}.fine li{margin:6px 0 6px 18px}
+footer{border-top:1px solid #ffffff10;padding:26px 0 34px;margin-top:56px;text-align:center;font-size:13px;color:var(--mu)}footer a{margin:0 10px;text-decoration:none}footer a:hover{color:var(--tx)}
+.stk{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:15;max-width:520px;margin:auto;box-shadow:0 12px 44px #000c;transition:opacity .2s,transform .2s}
+.stk.off{opacity:0;pointer-events:none;transform:translateY(12px)}
+.js .rv{opacity:0;transform:translateY(16px);transition:opacity .6s,transform .6s}.js .rv.in{opacity:1;transform:none}
 @media(min-width:720px){.stk{display:none}body{padding-bottom:env(safe-area-inset-bottom)}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto}}
-.apply{margin:26px auto;max-width:640px;padding:24px;border-radius:20px;background:var(--card);border:1px solid var(--line)}
-.apply h2{margin:0 0 6px;font-size:22px}.apply>.sm{text-align:center;margin-bottom:16px}
-.fld{display:grid;gap:6px;margin-bottom:12px}.fld label{font-size:13px;font-weight:700;color:var(--mu)}
-.fld input,.fld select{min-height:48px;border-radius:12px;border:1px solid var(--line);background:#0a0d1d;color:var(--tx);padding:0 14px;font:inherit;width:100%}
-.fld input::placeholder{color:#7b83a8}
-.row2{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
-.btn.wa{background:#25d366;border:0;color:#04200f;cursor:pointer}
-.err{color:#fca5a5;font-size:13px;min-height:18px}
+@media(max-width:420px){.apply{padding:24px 16px 22px}.offer{padding:32px 16px 24px}.sfx input{padding-right:116px}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important;scroll-behavior:auto}.js .rv{opacity:1;transform:none}}
 </style></head><body>
 <a class="skip" href="#offer" data-bn="অফারে যান">Skip to the offer</a>
+<header class="top"><div class="w"><nav><a class="logo" href="/">Clas<b>S</b>phera</a><div class="nv"><button class="btn sm" id="lg" type="button" aria-label="Switch language">বাংলা</button><a class="btn sm" href="/" data-bn="সাইন ইন">Sign in</a></div></nav></div></header>
 <div class="w">
-<nav><a class="logo" href="/">Clas<b>S</b>phera</a><div class="nv"><button class="btn sm" id="lg" type="button" aria-label="Switch language">বাংলা</button><a class="btn sm" href="/" data-bn="সাইন ইন">Sign in</a></div></nav>
-<header class="hero">
+<div class="hero">
 <span class="pill" data-bn="__HELLO_BN__">__HELLO_EN__</span>
 <h1 data-bn="__H1_BN__">__H1_EN__</h1>
 <p class="lead" data-bn="__LEAD_BN__">__LEAD_EN__</p>
-</header>
+<div class="chips"><span data-bn="💳 কার্ড লাগে না">💳 No card needed</span><span data-bn="📅 ১২ মাস">📅 12 months</span><span data-bn="🗣️ বাংলা ও ইংরেজি">🗣️ Bangla &amp; English</span><span data-bn="📲 bKash · Nagad · Rocket">📲 bKash · Nagad · Rocket</span></div>
+</div>
 <main id="main">
-<section class="offer" id="offer" aria-live="polite">
-<span class="pill" data-bn="__PILL_BN__">__PILL_EN__</span>
+<section class="offer rv" id="offer" aria-live="polite">
+<span class="tag" data-bn="__PILL_BN__">__PILL_EN__</span>
 <div class="big" data-bn="__BIG_BN__">__BIG_EN__</div>
 <p class="val" id="val"></p>
 <p class="sm" id="sub"></p>
-
-<p class="sm" id="left"></p>
+<span id="left"></span>
 <div class="acts"><a class="btn wa" id="cta" href="#apply"></a><a class="btn" id="cta3" href="/?promo=__CODE__&amp;open=signup" data-bn="আগে বিনামূল্যে ওয়ার্কস্পেস খুলুন">Create a free workspace first</a></div>
 </section>
-<section class="apply" id="apply" aria-labelledby="ah">
+<div class="stats rv"><div><b data-bn="৪,০০০">4,000</b><small data-bn="শিক্ষার্থী পর্যন্ত">students</small></div><div><b data-bn="১২ মাস">12 mo</b><small data-bn="বিনামূল্যে">free</small></div><div><b data-bn="২৪ ঘণ্টা">24 h</b><small data-bn="সহায়তার উত্তর">support reply</small></div></div>
+<section class="apply rv" id="apply" aria-labelledby="ah">
 <h2 id="ah" data-bn="__APPLYT_BN__">__APPLYT_EN__</h2>
-<p class="sm" data-bn="ফর্ম পূরণ করলে আবেদনটি সাজানো অবস্থায় WhatsApp খুলবে। আমরা নিশ্চিত না করা পর্যন্ত কিছুই চালু হয় না।">The form opens WhatsApp with your application ready to send. Nothing is switched on until we confirm it.</p>
+<p class="sm" data-bn="সব ঘর পূরণ করতে হবে। ফর্ম পূরণ করলে আবেদনটি সাজানো অবস্থায় WhatsApp খুলবে। আমরা নিশ্চিত না করা পর্যন্ত কিছুই চালু হয় না।">All fields are required. The form opens WhatsApp with your application ready to send. Nothing is switched on until we confirm it.</p>
+<div class="prog" aria-hidden="true"><i><b id="pb"></b></i><span id="pt"></span></div>
 <div class="row2">
-<div class="fld"><label for="fn" data-bn="আপনার নাম *">Your name *</label><input id="fn" autocomplete="name" maxlength="80"></div>
-<div class="fld"><label for="fr" data-bn="আপনার পদ">Your role</label><input id="fr" maxlength="60" placeholder="Principal, owner, administrator" data-phbn="অধ্যক্ষ, মালিক, অ্যাডমিন"></div>
+<div class="fld" id="w_fn"><label for="fn" data-bn="আপনার নাম <span class=&quot;rq&quot;>*</span>">Your name <span class="rq">*</span></label><input id="fn" autocomplete="name" maxlength="80" required aria-required="true" aria-describedby="e_fn"><p class="fe" id="e_fn"></p></div>
+<div class="fld" id="w_fr"><label for="fr" data-bn="আপনার পদ <span class=&quot;rq&quot;>*</span>">Your role <span class="rq">*</span></label><input id="fr" autocomplete="organization-title" maxlength="60" required aria-required="true" aria-describedby="e_fr" placeholder="Principal, owner, administrator" data-phbn="অধ্যক্ষ, মালিক, অ্যাডমিন"><p class="fe" id="e_fr"></p></div>
 </div>
-<div class="fld"><label for="fi" data-bn="প্রতিষ্ঠানের নাম *">Institution name *</label><input id="fi" autocomplete="organization" maxlength="120"></div>
+<div class="fld" id="w_fi"><label for="fi" data-bn="প্রতিষ্ঠানের নাম <span class=&quot;rq&quot;>*</span>">Institution name <span class="rq">*</span></label><input id="fi" autocomplete="organization" maxlength="120" required aria-required="true" aria-describedby="e_fi"><p class="fe" id="e_fi"></p></div>
+<div class="fld" id="w_fa"><label for="fa" data-bn="পূর্ণ ঠিকানা <span class=&quot;rq&quot;>*</span>">Full address <span class="rq">*</span></label><textarea id="fa" rows="2" maxlength="200" autocomplete="street-address" required aria-required="true" aria-describedby="e_fa" placeholder="House / road, area, upazila or city, district, country" data-phbn="বাড়ি/রাস্তা, এলাকা, উপজেলা বা শহর, জেলা, দেশ"></textarea><p class="fe" id="e_fa"></p></div>
 <div class="row2">
-<div class="fld"><label for="fl" data-bn="শহর ও দেশ">City / country</label><input id="fl" maxlength="80" placeholder="Dhaka, Bangladesh" data-phbn="ঢাকা, বাংলাদেশ"></div>
-<div class="fld"><label for="fs" data-bn="শিক্ষার্থীর সংখ্যা">Number of students</label><select id="fs"><option value="" data-bn="বেছে নিন">Select</option><option>Up to 100</option><option>101 to 500</option><option>501 to 1,500</option><option>1,501 to 4,000</option><option value="More than 4,000" data-bn="৪,০০০-এর বেশি">More than 4,000</option></select></div>
+<div class="fld" id="w_fs"><label for="fs" data-bn="শিক্ষার্থীর সংখ্যা <span class=&quot;rq&quot;>*</span>">Number of students <span class="rq">*</span></label><select id="fs" required aria-required="true" aria-describedby="e_fs"><option value="" data-bn="বেছে নিন">Select</option><option>Up to 100</option><option>101 to 500</option><option>501 to 1,500</option><option>1,501 to 4,000</option><option value="More than 4,000" data-bn="৪,০০০-এর বেশি">More than 4,000</option></select><p class="fe" id="e_fs"></p></div>
+<div class="fld" id="w_fw"><label for="fw" data-bn="ওয়ার্কস্পেসের নাম <span class=&quot;rq&quot;>*</span>">Workspace name <span class="rq">*</span></label><div class="sfx"><input id="fw" maxlength="80" required aria-required="true" aria-describedby="e_fw" placeholder="my-school" data-phbn="my-school" autocapitalize="none" autocorrect="off" spellcheck="false" inputmode="url"><em>.classphera.com</em></div><p class="fe" id="e_fw" role="status"></p></div>
 </div>
-<div class="fld"><label for="fw" data-bn="ওয়ার্কস্পেসের নাম (থাকলে)">Workspace name (if you have one)</label><input id="fw" maxlength="60" placeholder="my-school" data-phbn="my-school"></div>
 <p class="err" id="er" role="alert"></p>
 <div class="acts"><button class="btn wa" id="go" type="button" data-bn="WhatsApp-এ আবেদন পাঠান">Send application on WhatsApp</button><button class="btn" id="cp" type="button" data-bn="বার্তা কপি করুন">Copy message</button></div>
 <p class="sm" id="ok" aria-live="polite"></p>
+<p class="note" data-bn="আপনার উত্তর শুধু আপনার পাঠানো WhatsApp বার্তায় যায়; এই পেজে কিছু সংরক্ষণ করা হয় না।">Your answers go only into the WhatsApp message you send. Nothing is stored on this page.</p>
 </section>
-<h2 data-bn="__INCL_BN__">__INCL_EN__</h2>
-<section class="grid" aria-label="Plan features">
+<h2 class="rv" data-bn="__INCL_BN__">__INCL_EN__</h2>
+<section class="grid rv" aria-label="Plan features">
 __FEATURES__
 </section>
-<h2 data-bn="কীভাবে কাজ করে">How it works</h2>
-<ol>
-<li><span data-bn="প্রতিষ্ঠানের জন্য বিনামূল্যে একটি ওয়ার্কস্পেস খুলুন (আগে থেকে থাকলে এটি বাদ দিন)।">Create a free workspace for your institution (skip this if you already have one).</span></li>
-<li><span data-bn="নিচের ফর্ম পূরণ করে WhatsApp-এ আবেদন পাঠান।">Fill in the form below and send your application on WhatsApp.</span></li>
+<h2 class="rv" data-bn="কীভাবে কাজ করে">How it works</h2>
+<ol class="steps rv">
+<li><span data-bn="আপনার প্রতিষ্ঠানের জন্য বিনামূল্যে একটি ওয়ার্কস্পেস খুলুন। আবেদনের জন্য এটি আগে থেকেই থাকতে হবে।">Create a free workspace for your institution. You need it before you can apply.</span></li>
+<li><span data-bn="ওপরের ফর্ম পূরণ করুন। ওয়ার্কস্পেসের নামটি সঙ্গে সঙ্গে যাচাই হয়, তারপর WhatsApp-এ আবেদন পাঠান।">Fill in the form above. Your workspace name is checked instantly, then send the application on WhatsApp.</span></li>
 <li><span data-bn="আমরা আবেদন দেখে WhatsApp-এ জানাই এবং আপনার ওয়ার্কস্পেসে Campus প্ল্যান ১২ মাসের জন্য চালু করি।">We review it, confirm on WhatsApp, and switch the Campus plan on for 12 months.</span></li>
 </ol>
-<h2 data-bn="সাধারণ প্রশ্ন">Questions</h2>
-<section class="faq" aria-label="FAQ">
+<h2 class="rv" data-bn="সাধারণ প্রশ্ন">Questions</h2>
+<section class="faq rv" aria-label="FAQ">
 __FAQ__
 </section>
 <ul class="fine">
@@ -1563,12 +1608,14 @@ __FAQ__
 <script>
 (function(){
 var D=document,$=function(i){return D.getElementById(i)},L='en',S=null,ST='load',WA='__WA__',CODE='__CODE__',HW=false;
-var REF='PH-'+Math.random().toString(36).slice(2,7).toUpperCase();
+var REF=(CODE==='producthunt'?'PH':CODE.toUpperCase().slice(0,4))+'-'+Math.random().toString(36).slice(2,7).toUpperCase();
 var nl=/^bn/i.test(navigator.language||'');
 try{var sv=localStorage.getItem('cs_ph_lang');L=(sv==='bn'||sv==='en')?sv:(nl?'bn':'en')}catch(e){L=nl?'bn':'en'}
+function tx(en,bn){return L==='bn'?bn:en}
 function n(x){try{return Number(x).toLocaleString(L==='bn'?'bn-BD':'en-US')}catch(e){return String(x)}}
 function dt(s){try{return new Date(s+'T00:00:00Z').toLocaleDateString(L==='bn'?'bn-BD':'en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})}catch(e){return s}}
 function dl(s){return Math.ceil((Date.parse(s+'T23:59:59Z')-Date.now())/864e5)}
+/* ---------- offer status ---------- */
 function render(){
  var bn=L==='bn',closed=ST==='closed',left,sub,cta,d;
  if(ST==='open'&&S){d=dl(S.end);
@@ -1584,6 +1631,90 @@ function render(){
  var v=$('val');
  if(!closed&&S&&S.value&&S.value.bdt){v.innerHTML=bn?'সাধারণ মূল্য বছরে <s>৳'+n(S.value.bdt)+'</s> বা <s>$'+n(S.value.usd)+'</s>':'Normally <s>৳'+n(S.value.bdt)+'</s> or <s>$'+n(S.value.usd)+'</s> a year'}else{v.textContent=''}
 }
+/* ---------- form: every field is required ---------- */
+var REQ=['fn','fr','fi','fa','fs','fw'],shown={};
+var WS={sub:'',st:'idle',seq:0,p:null,tm:0};
+var RXS=/^[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])$/,RES=['www','app','api','admin','mail','ftp','root','support','status','cdn','static','login','signup','classphera','classsphera','qvmpxt'];
+function v(id){return ($(id).value||'').replace(/\s+/g,' ').trim()}
+function norm(x){return String(x||'').trim().toLowerCase().replace(/^https?:\/\//,'').replace(/[\/?#].*$/,'').replace(/\.classphera\.(com|pages\.dev)$/,'')}
+function fieldState(id){
+ var x=v(id);
+ if(id==='fn')return x.length>=2?null:['Please enter your full name.','আপনার পুরো নাম লিখুন।'];
+ if(id==='fr')return x.length>=2?null:['Please enter your role, for example Principal or Owner.','আপনার পদ লিখুন, যেমন অধ্যক্ষ বা মালিক।'];
+ if(id==='fi')return x.length>=3?null:['Please enter the institution name.','প্রতিষ্ঠানের নাম লিখুন।'];
+ if(id==='fa')return x.length>=10?null:['Please enter the full address, with area, district and country.','এলাকা, জেলা ও দেশসহ পূর্ণ ঠিকানা লিখুন।'];
+ if(id==='fs')return x?null:['Please choose the number of students.','শিক্ষার্থীর সংখ্যা বেছে নিন।'];
+ return WS.st==='found'?null:['Please enter a workspace that exists.','এমন একটি ওয়ার্কস্পেসের নাম দিন যা আছে।']}
+function paint(id){
+ if(id==='fw'){wsPaint();return}
+ var w=$('w_'+id),e=$('e_'+id),r=fieldState(id),i=$(id);
+ if(shown[id]&&r){w.className='fld bad';e.textContent=tx(r[0],r[1]);i.setAttribute('aria-invalid','true')}
+ else{w.className='fld'+(!r&&v(id)?' good':'');e.textContent='';i.removeAttribute('aria-invalid')}}
+function wsPaint(){
+ var w=$('w_fw'),e=$('e_fw'),i=$('fw'),x=v('fw'),st=WS.st,dm=WS.sub+'.classphera.com',c='fld',h='',t='';
+ if(!x){if(shown.fw){c='fld bad';t=tx('Please enter your workspace name. You need a free workspace to apply.','ওয়ার্কস্পেসের নাম লিখুন। আবেদনের জন্য বিনামূল্যে একটি ওয়ার্কস্পেস লাগবে।')}}
+ else if(st==='busy'||st==='idle'){c='fld busy';t=tx('Checking '+dm+' …',dm+' যাচাই হচ্ছে…')}
+ else if(st==='found'){c='fld good';t=tx('✓ '+dm+' found. The plan will be switched on here.','✓ '+dm+' পাওয়া গেছে। এই ওয়ার্কস্পেসেই প্ল্যান চালু করা হবে।')}
+ else if(st==='free'){c='fld bad';h=tx('✗ No workspace named '+dm+' exists yet. <a href="/?open=signup">Create your free workspace</a> first, then apply.','✗ '+dm+' নামে কোনো ওয়ার্কস্পেস নেই। আগে <a href="/?open=signup">বিনামূল্যে ওয়ার্কস্পেস খুলুন</a>, তারপর আবেদন করুন।')}
+ else if(st==='invalid'){c='fld bad';t=tx('✗ This is not a valid workspace name. Use 3 to 30 lowercase letters, numbers or hyphens.','✗ ওয়ার্কস্পেসের নামটি সঠিক নয়। ৩ থেকে ৩০টি ইংরেজি ছোট হাতের অক্ষর, সংখ্যা বা হাইফেন ব্যবহার করুন।')}
+ else{c='fld bad';t=tx('Could not verify with the server. Check your connection and try again.','সার্ভারের সাথে যাচাই করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।')}
+ w.className=c;if(h)e.innerHTML=h;else e.textContent=t;
+ if(c==='fld bad')i.setAttribute('aria-invalid','true');else i.removeAttribute('aria-invalid')}
+function prog(){
+ var k=0;REQ.forEach(function(id){if(!fieldState(id))k++});
+ $('pb').style.width=Math.round(k/REQ.length*100)+'%';
+ $('pt').textContent=tx(k+' of '+REQ.length+' completed',n(REQ.length)+'টির মধ্যে '+n(k)+'টি সম্পূর্ণ')}
+function wsRun(){
+ var x=norm($('fw').value);WS.sub=x;clearTimeout(WS.tm);var q=++WS.seq;
+ if(!x){WS.st='idle';WS.p=null;wsPaint();prog();return Promise.resolve('idle')}
+ if(!RXS.test(x)||RES.indexOf(x)>-1){WS.st='invalid';WS.p=null;wsPaint();prog();return Promise.resolve('invalid')}
+ WS.st='busy';wsPaint();
+ var ac=window.AbortController?new AbortController():null,tm=setTimeout(function(){if(ac)ac.abort()},12000);
+ WS.p=fetch('/api/subdomain/check',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sub:x}),signal:ac?ac.signal:undefined}).then(function(r){return r.json().catch(function(){return{}}).then(function(j){return[r.status,j]})}).then(function(a){
+  clearTimeout(tm);if(q!==WS.seq)return WS.st;
+  var j=a[1]||{};
+  if(a[0]!==200)WS.st='err';else if(!j.valid)WS.st='invalid';else if(j.available&&!j.legacy)WS.st='free';else WS.st='found';
+  wsPaint();prog();return WS.st}).catch(function(){clearTimeout(tm);if(q===WS.seq){WS.st='err';wsPaint();prog()}return WS.st});
+ return WS.p}
+function wsType(){
+ var x=norm($('fw').value);WS.sub=x;WS.seq++;clearTimeout(WS.tm);
+ if(!x){WS.st='idle';wsPaint();prog();return}
+ if(!RXS.test(x)||RES.indexOf(x)>-1){WS.st='invalid';wsPaint();prog();return}
+ WS.st='busy';wsPaint();prog();WS.tm=setTimeout(wsRun,450)}
+function build(){
+ var l=[__WAMSG__,'','Reference: '+REF,'Name: '+v('fn'),'Role: '+v('fr'),'Institution: '+v('fi'),'Full address: '+v('fa'),'Students: '+v('fs'),'Workspace: '+WS.sub+'.classphera.com'];
+ return l.join('\n')}
+function gate(go){
+ var bad=REQ.filter(function(i){return i!=='fw'&&fieldState(i)});
+ REQ.forEach(function(i){shown[i]=true});
+ var fin=function(){REQ.forEach(paint);prog();if(WS.st!=='found'){$('fw').focus();return}$('er').textContent='';go(build())};
+ if(bad.length){REQ.forEach(paint);$('er').textContent=tx('Please complete every field marked *.','* চিহ্নিত সব ঘর পূরণ করুন।');$(bad[0]).focus();return}
+ if(WS.st==='found'){fin();return}
+ if(v('fw')&&(WS.st==='busy'||WS.st==='idle'||WS.st==='err')){
+  $('er').textContent=tx('Checking your workspace…','আপনার ওয়ার্কস্পেস যাচাই হচ্ছে…');
+  (WS.st==='busy'&&WS.p?WS.p:wsRun()).then(function(){$('er').textContent='';fin()});return}
+ fin()}
+function showOk(copied){
+ var o=$('ok');o.className='okb';
+ o.textContent=copied?(tx('Copied. Paste it into WhatsApp to +','কপি হয়েছে। এটি +')+WA+tx('. Reference: ','-এ পাঠান। রেফারেন্স: ')+REF):(tx('Your reference: ','আপনার রেফারেন্স: ')+REF+tx(' · Send the message in WhatsApp to finish.',' · WhatsApp-এ বার্তাটি পাঠিয়ে দিন।'))}
+$('go').onclick=function(){gate(function(t){
+ var u='https://wa.me/'+WA+'?text='+encodeURIComponent(t),w=null;
+ showOk(false);
+ try{w=window.open(u,'_blank')}catch(e){}
+ if(w){try{w.opener=null}catch(e){}}else location.href=u})};
+$('cp').onclick=function(){gate(function(t){
+ var ok=function(){showOk(true)},no=function(){var o=$('ok');o.className='okb';o.textContent=t};
+ try{navigator.clipboard.writeText(t).then(ok,no)}catch(e){no()}})};
+REQ.forEach(function(id){
+ var el=$(id);
+ el.addEventListener(id==='fs'?'change':'input',function(){
+  if(id==='fw'){wsType();return}
+  if(shown[id])paint(id);else if(fieldState(id)===null)paint(id);
+  prog()});
+ el.addEventListener('blur',function(){
+  if(id==='fw'){var x=norm(el.value);if(x&&x!==el.value)el.value=x;shown.fw=true;if(WS.st==='idle'&&x)wsRun();else wsPaint();return}
+  if(v(id)||shown[id]){shown[id]=true;paint(id)}prog()})});
+/* ---------- language ---------- */
 function apply(){
  D.documentElement.lang=L;
  var els=D.querySelectorAll('[data-bn]'),i,e;
@@ -1592,32 +1723,19 @@ function apply(){
  for(i=0;i<ph.length;i++){e=ph[i];if(e.getAttribute('data-ph')===null)e.setAttribute('data-ph',e.getAttribute('placeholder')||'');e.setAttribute('placeholder',L==='bn'?e.getAttribute('data-phbn'):e.getAttribute('data-ph'))}
  $('lg').textContent=L==='bn'?'English':'বাংলা';
  $('lg').setAttribute('aria-label',L==='bn'?'Switch to English':'বাংলায় দেখুন');
- render();
-}
+ render();REQ.forEach(paint);prog();
+ if($('ok').className==='okb'&&$('ok').textContent)showOk($('ok').textContent.indexOf('+')>-1)}
 $('lg').onclick=function(){L=L==='bn'?'en':'bn';try{localStorage.setItem('cs_ph_lang',L)}catch(e){}apply()};
-function val(i){return ($(i).value||'').replace(/\s+/g,' ').trim().slice(0,120)}
-function build(){
- var l=[__WAMSG__,'','Reference: '+REF,'Name: '+val('fn')];
- [['fr','Role'],['fi','Institution'],['fl','City / country'],['fs','Students'],['fw','Workspace']].forEach(function(x){var v=val(x[0]);if(v)l.push(x[1]+': '+v)});
- return l.join('\n')}
-function check(){
- var bn=L==='bn',er=$('er');
- if(!val('fn')||!val('fi')){er.textContent=bn?'আপনার নাম ও প্রতিষ্ঠানের নাম লিখুন।':'Please enter your name and the institution name.';(val('fn')?$('fi'):$('fn')).focus();return ''}
- er.textContent='';return build()}
-$('go').onclick=function(){
- var t=check();if(!t)return;
- var u='https://wa.me/'+WA+'?text='+encodeURIComponent(t),w=null;
- $('ok').textContent=(L==='bn'?'আপনার রেফারেন্স: ':'Your reference: ')+REF+(L==='bn'?' · WhatsApp-এ বার্তাটি পাঠিয়ে দিন।':' · Send the message in WhatsApp to finish.');
- try{w=window.open(u,'_blank','noopener')}catch(e){}
- if(!w)location.href=u};
-$('cp').onclick=function(){
- var t=check();if(!t)return;
- var ok=function(){$('ok').textContent=(L==='bn'?'কপি হয়েছে। এটি +':'Copied. Paste it into WhatsApp to +')+WA+(L==='bn'?'-এ পাঠান। রেফারেন্স: ':'. Reference: ')+REF},
- no=function(){$('ok').textContent=t};
- try{navigator.clipboard.writeText(t).then(ok,no)}catch(e){no()}};
 apply();
-try{var wsq=new URLSearchParams(location.search).get('ws');if(wsq&&/^[a-z0-9-]{2,40}$/i.test(wsq)){$('fw').value=wsq;HW=true;render()}}catch(e){}
+try{var wsq=new URLSearchParams(location.search).get('ws');if(wsq&&/^[a-z0-9-]{2,40}$/i.test(wsq)){$('fw').value=wsq.toLowerCase();HW=true;render();wsRun()}}catch(e){}
+/* ---------- motion ---------- */
+try{if('IntersectionObserver' in window&&!matchMedia('(prefers-reduced-motion:reduce)').matches){
+ D.documentElement.className+=' js';
+ var ro=new IntersectionObserver(function(a){a.forEach(function(e){if(e.isIntersecting){e.target.classList.add('in');ro.unobserve(e.target)}})},{threshold:.08});
+ D.querySelectorAll('.rv').forEach(function(e){ro.observe(e)});
+ setTimeout(function(){D.querySelectorAll('.rv').forEach(function(e){e.classList.add('in')})},4000)}}catch(e){}
 try{if('IntersectionObserver' in window){var vis={},io=new IntersectionObserver(function(a){a.forEach(function(e){vis[e.target.id]=e.isIntersecting});$('cta2').classList.toggle('off',!!(vis.offer||vis.apply))});io.observe($('offer'));io.observe($('apply'))}}catch(e){}
+/* ---------- status ---------- */
 var ac=window.AbortController?new AbortController():null,tm=setTimeout(function(){if(ac)ac.abort()},8000);
 fetch('/api/promo/status',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:CODE}),signal:ac?ac.signal:undefined}).then(function(r){return r.json()}).then(function(j){
  clearTimeout(tm);if(!j||!j.ok)throw 0;S=j;ST=j.open?'open':'closed';render();
