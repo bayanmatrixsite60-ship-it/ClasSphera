@@ -288,11 +288,55 @@ async function instResolve(C){
 /* Telegram sender. Fixes the silent failures: secrets are cleaned (stray spaces/newlines, quotes, a pasted "bot" prefix),
    long text is cut on a line boundary (a cut tag made Telegram answer 400), an HTML parse error is retried once as plain text,
    a 429 is retried once, and the real reason Telegram gave is written to the Worker logs (the token is never logged). */
+/* Bangla explanation added under every founder Telegram message: what happened, why, and whether it is normal or a problem */
+const BN_LV={ok:'🩵 <b>স্বাভাবিক</b> — চিন্তার কিছু নেই',warn:'🟡 <b>নজর রাখুন</b> — জরুরি নয়, তবে বারবার এলে দেখুন',bad:'🔴 <b>সমস্যা</b> — দেখা দরকার'};
+const BN_CAT=[
+ [/EMERGENCY SHIELD.*IP blocked/i,'ok','সিস্টেম একটা IP ঠিকানাকে কিছু সময়ের জন্য আটকে দিয়েছে।','ঐ ঠিকানা থেকে সন্দেহজনক অনুরোধ এসেছিল, যেমন ঠিকানায় আক্রমণের মতো লেখা (/userfiles/x)। এগুলো সাধারণত স্বয়ংক্রিয় বট, যারা ইন্টারনেটের সব সাইটে ফাঁক খোঁজে।','কিছু করতে হবে না। সুরক্ষা ব্যবস্থা নিজেই কাজ করেছে। একই কারণে অনেক IP বারবার আটকালে Cloudflare-এ বট সুরক্ষা বাড়ানো ভালো।'],
+ [/EMERGENCY SHIELD.*NOT blocked/i,'warn','সন্দেহজনক অনুরোধ বারবার আসছে, কিন্তু আটকানো হয়নি।','অনুরোধগুলো আসল ব্রাউজার থেকে এসেছে, তাই ভুল করে সাধারণ ব্যবহারকারীকে আটকানো এড়ানো হয়েছে।','বারবার এলে অডিট লগ দেখুন। একই ঠিকানা হলে হাতে ব্লক করুন।'],
+ [/EMERGENCY SHIELD.*(BACK TO NORMAL|CLEARED|IP UNBLOCKED|INSTITUTION OPENED)/i,'ok','জরুরি সুরক্ষা অবস্থা শেষ হয়ে সাইট আবার স্বাভাবিক চলছে।','আপনি (বা সিস্টেম) নিয়ন্ত্রণ কক্ষ থেকে সুরক্ষা তুলে নিয়েছেন।','কিছু করতে হবে না। এটা আপনি না করলে পাসওয়ার্ড বদলে দিন।'],
+ [/EMERGENCY SHIELD.*PANIC/i,'bad','পুরো সাইটে জরুরি তালা (লকডাউন) লেগেছে এবং সবার সেশন শেষ হয়েছে।','কেউ নিয়ন্ত্রণ কক্ষ থেকে "প্যানিক" বোতাম চেপেছে।','এটা আপনি করে থাকলে ঠিক আছে। না করে থাকলে এখনই নিয়ন্ত্রণ কক্ষের পাসওয়ার্ড বদলান।'],
+ [/EMERGENCY SHIELD.*GUARD ON/i,'warn','স্বয়ংক্রিয় সুরক্ষা ২০ মিনিটের জন্য চালু হয়েছে।','অনেক নেটওয়ার্ক থেকে একসাথে ভুল পাসওয়ার্ডে প্রবেশের চেষ্টা হয়েছে (পাসওয়ার্ড অনুমানের আক্রমণ)।','২০ মিনিট পর নিজে বন্ধ হবে। লগইন সমস্যার অভিযোগ এলে বুঝবেন এটাই কারণ।'],
+ [/EMERGENCY SHIELD.*(INSTITUTION FROZEN|SESSIONS ENDED|MOVE|ON\b)/i,'warn','একটা জরুরি সুরক্ষা ব্যবস্থা চালু বা বদলানো হয়েছে।','নিয়ন্ত্রণ কক্ষ থেকে কেউ এটা করেছে, বার্তায় তার সময় ও কারণ আছে।','আপনি করে থাকলে কিছু করতে হবে না। না করে থাকলে নিয়ন্ত্রণ কক্ষের পাসওয়ার্ড বদলান।'],
+ [/EMERGENCY SHIELD/i,'warn','জরুরি সুরক্ষা ব্যবস্থা কিছু একটা করেছে।','বার্তার নিচের বিবরণে কারণ লেখা আছে।','বিবরণ পড়ে দেখুন।'],
+ [/NEW INSTITUTION REGISTERED|New Institution Registered/i,'ok','একটা নতুন প্রতিষ্ঠান নিবন্ধন করেছে।','কেউ সাইন-আপ ফর্ম পূরণ করে নতুন ওয়ার্কস্পেস খুলেছে। এটাই আপনার প্রচারের ফল।','প্রতিষ্ঠানের নাম, ফোন ও ইমেইল দেখে প্রয়োজনে যোগাযোগ করে স্বাগত জানান।'],
+ [/RUNTIME_ERROR/,'warn','কারো ব্রাউজারে সাইটের একটা JavaScript ত্রুটি হয়েছে।','সাধারণ কারণ: ব্রাউজার বা ফোনের সমস্যা, দুর্বল নেটওয়ার্ক, অথবা Facebook/Messenger-এর ভেতরের ব্রাউজার।','একবার এলে ঠিক আছে। একই ত্রুটি বারবার এলে, বা Chrome থেকেও এলে, ডেভেলপারকে বিবরণ দিন।',p=>/FB_IAB|FBAV|Script error/i.test(p)?['ok','Facebook বা Messenger-এর ভেতরের ব্রাউজারে "Script error." এসেছে। এর বিস্তারিত ব্রাউজার লুকিয়ে রাখে।','সাইট নিজে ঠিক আছে। এটা আপনার কোডের ত্রুটি নয়। শেয়ার করা লিংক Chrome-এ খুলতে বললে এটা কমে।']:null],
+ [/PERF_SLOW/,'warn','একটা অনুরোধ সাধারণের চেয়ে ধীরে সাড়া দিয়েছে (৪ সেকেন্ডের বেশি)।','সার্ভারে বেশি চাপ, ভারী কাজ, বা ডাটাবেস ধীর হলে এমন হয়।','একবার এলে চিন্তা নেই। একই পথে বারবার এলে ডেভেলপারকে জানান।',p=>{const m=/(\S+) took (\d+) ms/.exec(p);if(!m)return null;const ms=+m[2],heavy=/import|export|backup|restore|report|migrate|bulk/i.test(m[1]);return heavy&&ms<30000?['ok',`"${m[1]}" ভারী কাজ (ডেটা ইমপোর্ট বা ব্যাকআপ)। এতে ${Math.round(ms/1000)} সেকেন্ড লাগা স্বাভাবিক।`,'কিছু করতে হবে না।']:ms>=15000?['bad',`"${m[1]}" ${Math.round(ms/1000)} সেকেন্ড নিয়েছে, যা অনেক বেশি।`,'ডেভেলপারকে এই পথের নাম জানান। বারবার হলে ব্যবহারকারীরা সাইট আটকে যাচ্ছে বলবে।']:null}],
+ [/WORKER_EXCEPTION|PAGE_EXCEPTION/,'bad','সার্ভারের কোডে একটা অপ্রত্যাশিত ত্রুটি হয়েছে।','কোডের ভুল, অথবা ডেটাবেস বা বাইরের সেবা থেকে অস্বাভাবিক উত্তর আসা।','কোন পথে হয়েছে তা বার্তায় আছে। বারবার হলে ডেভেলপারকে পাঠান। একবার হয়ে আর না এলে চিন্তা কম।'],
+ [/API_SCHEMA_MISMATCH/,'warn','কারো ব্রাউজারে সাইটের পুরোনো সংস্করণ খোলা আছে।','নতুন সংস্করণ আপলোডের পর কারো ফোনে আগের সংস্করণ জমা (cache) থাকলে এমন হয়।','কিছু করতে হবে না। পেজ রিফ্রেশ করলে ঠিক হয়। আপলোডের কিছুক্ষণ পর এমন বার্তা আসা স্বাভাবিক।'],
+ [/HEALTH_DEGRADED/,'bad','সাইটের স্বাস্থ্য পরীক্ষায় কোনো অংশ ঠিকমতো কাজ করছে না।','ডাটাবেস, ফাইল সংরক্ষণ বা অন্য কোনো সেবা সাড়া দিচ্ছে না।','Cloudflare ড্যাশবোর্ডে D1, KV ও R2 ঠিক আছে কি না দেখুন। ডেভেলপারকে জানান।'],
+ [/DB_CAPACITY/,'warn','ডাটাবেসের জায়গা সীমার কাছে পৌঁছাচ্ছে।','প্রতিষ্ঠান ও ডেটা বাড়ছে। এটা সাইট বড় হওয়ার লক্ষণও।','R2 সংযুক্ত করুন, পুরোনো অপ্রয়োজনীয় ডেটা সরান। সীমা পেরোলে সাইট থেমে যেতে পারে।'],
+ [/DATA_MIGRATION_FAILED/,'bad','একটা প্রতিষ্ঠানের ডেটা নতুন কাঠামোতে বদলানো যায়নি।','ডেটা আপডেটের সময় ত্রুটি হয়েছে।','সংশ্লিষ্ট প্রতিষ্ঠানের নাম বার্তায় আছে। এখনই ডেভেলপারকে জানান।'],
+ [/MAINTENANCE_FAILED/,'bad','নিয়মিত স্বয়ংক্রিয় রক্ষণাবেক্ষণ কাজ ব্যর্থ হয়েছে।','ডাটাবেস বা সার্ভারের সাময়িক সমস্যা হতে পারে।','একবার হলে পরেরবার ঠিক হয়ে যায়। বারবার এলে ডেভেলপারকে জানান।'],
+ [/FEE BOOK TAMPERED|FINANCE LEDGER TAMPERED/,'bad','ফি বা হিসাবের খাতায় অনুমোদনহীন বদল ধরা পড়েছে।','খাতার নিরাপত্তা যাচাই (চেকসাম) মেলেনি, অর্থাৎ ডেটা বদলানো হয়েছে অথবা নষ্ট হয়েছে।','এখনই ঐ প্রতিষ্ঠানের অডিট লগ দেখুন, ব্যাকআপ থেকে মিলিয়ে নিন। এটা সবচেয়ে গুরুতর সতর্কতাগুলোর একটি।'],
+ [/Fee change refused|Waiver refused|Finance edit blocked/,'warn','কেউ ফি বা মওকুফ বদলাতে চেয়েছিল, সিস্টেম অনুমতি দেয়নি।','ঐ ব্যবহারকারীর ভূমিকায় এই কাজের অনুমতি নেই।','সাধারণত কেউ ভুল করে বা কৌতূহলে চেষ্টা করেছে। একই ব্যক্তি বারবার করলে প্রতিষ্ঠানকে জানান।'],
+ [/IP banned \(brute force\)/,'ok','একটা IP ১৫ মিনিটের জন্য আটকানো হয়েছে।','ঐ ঠিকানা থেকে অল্প সময়ে অনেকবার ভুল তথ্য দেওয়া হয়েছে।','কিছু করতে হবে না, সুরক্ষা কাজ করেছে।'],
+ [/Admin credentials reset from the QVMPXT/,'warn','নিয়ন্ত্রণ কক্ষ থেকে একটা প্রতিষ্ঠানের অ্যাডমিনের লগইন তথ্য রিসেট হয়েছে।','এটা শুধু আপনি নিয়ন্ত্রণ কক্ষ থেকে করতে পারেন।','আপনি না করে থাকলে এখনই নিয়ন্ত্রণ কক্ষের পাসওয়ার্ড বদলান।'],
+ [/Password reset with recovery code/,'warn','কেউ রিকভারি কোড দিয়ে পাসওয়ার্ড বদলেছে।','প্রতিষ্ঠানের অ্যাডমিন পাসওয়ার্ড ভুলে গিয়ে রিকভারি কোড ব্যবহার করেছেন।','সাধারণ ঘটনা। প্রতিষ্ঠান জানে না বললে তাদের সাথে যোগাযোগ করুন।'],
+ [/Workspace key mismatch/,'bad','একটা ওয়ার্কস্পেসের নিরাপত্তা কী মেলেনি।','ভুল কী দিয়ে প্রবেশের চেষ্টা, অথবা ডেটার সাথে কী-র গরমিল।','ঐ প্রতিষ্ঠানের অবস্থা দেখুন, প্রয়োজনে ডেভেলপারকে জানান।'],
+ [/Workspace restored/,'warn','একটা ওয়ার্কস্পেস ব্যাকআপ থেকে ফিরিয়ে আনা হয়েছে।','আপনি বা সিস্টেম একটা সংরক্ষিত কপি থেকে ডেটা পুনরুদ্ধার করেছেন।','আপনি করে থাকলে ঠিক আছে।'],
+ [/Old-workspace move refused/,'ok','পুরোনো ওয়ার্কস্পেস সরানোর অনুরোধ নাম না মেলায় ফিরিয়ে দেওয়া হয়েছে।','অন্য প্রতিষ্ঠানের ডেটা দখলের চেষ্টা আটকানো হয়েছে।','কিছু করতে হবে না।'],
+ [/লগইন ব্যর্থ/,'warn','একটা প্রতিষ্ঠানের ব্যবহারকারী লগইন করতে পারেননি।','কারণ বার্তায় লেখা আছে, যেমন ভুল পাসওয়ার্ড বা ফোন নম্বর।','সাধারণত ভুল টাইপ। ৫ বার ভুল হলে ১৫ মিনিটের জন্য লক হয়।'],
+ [/লগইন লক/,'warn','একটা প্রতিষ্ঠানের লগইন ১৫ মিনিটের জন্য আটকানো হয়েছে।','৫ বার ভুল পাসওয়ার্ড দেওয়া হয়েছে।','প্রতিষ্ঠানের কেউ আটকে গেলে ১৫ মিনিট অপেক্ষা করতে বলুন। অচেনা ফোন থেকে বারবার হলে আক্রমণের সন্দেহ করুন।'],
+ [/Payment \S+ confirmed/,'ok','একটা পেমেন্ট নিশ্চিত করা হয়েছে।','আপনি বা সিস্টেম লেনদেন যাচাই করে অনুমোদন দিয়েছেন।','কিছু করতে হবে না।'],
+ [/SMS TrxID .* found but sender or amount differs/,'warn','পেমেন্টের SMS পাওয়া গেছে, কিন্তু প্রেরক বা টাকার অঙ্ক মেলেনি।','ব্যবহারকারী ভুল TrxID বা ভুল টাকার অঙ্ক দিয়েছেন, অথবা SMS-এ প্রেরকের নম্বর পড়া যায়নি।','নিজে bKash/Nagad অ্যাপে লেনদেন দেখে মিলিয়ে অনুমোদন দিন বা বাতিল করুন।'],
+ [/Payment \S+/,'ok','একটা নতুন পেমেন্টের অনুরোধ এসেছে।','কেউ প্ল্যান কিনতে চায়। এটাই আয়ের লক্ষণ।','"auto-verified" লেখা থাকলে সিস্টেম নিজেই মিলিয়েছে। না থাকলে TrxID নিজে যাচাই করে অনুমোদন দিন।',p=>/auto-verified/.test(p)?['ok','পেমেন্টটি স্বয়ংক্রিয়ভাবে মিলেছে।','কিছু করতে হবে না।']:['warn','পেমেন্ট এসেছে, কিন্তু এখনো যাচাই হয়নি।','bKash/Nagad-এ লেনদেন দেখে অনুমোদন দিন, না হলে ব্যবহারকারী অপেক্ষায় থাকবেন।']],
+ [/FEEDBACK/,'ok','কেউ আপনাকে মতামত বা অভিযোগ পাঠিয়েছে।','"Talk to the Founder" ফর্ম থেকে এসেছে।','মেসেজ পড়ে উত্তর দিন। নাম ও যোগাযোগের তথ্য বার্তাতেই আছে।'],
+ [/UNKNOWN_DEVICE/,'warn','একটা অচেনা ডিভাইস থেকে প্রবেশের ঘটনা ধরা পড়েছে।','ব্যবহারকারী নতুন ফোন বা ব্রাউজার ব্যবহার করেছেন।','নতুন ফোন কিনলে বা ব্রাউজার বদলালে এটা স্বাভাবিক। অচেনা দেশ বা সময় হলে প্রতিষ্ঠানকে জিজ্ঞেস করুন।'],
+ [/THREAT/,'bad','ব্রাউজারের নিরাপত্তা সেন্সর কোনো সন্দেহজনক কাজ ধরেছে।','কেউ সাইটের কোড ঘাঁটাঘাঁটি বা অস্বাভাবিক কাজ করেছে। তবে সাইন-ইন ছাড়া পাঠানো বার্তা জাল হতে পারে।','"signed in" লেখা থাকলে গুরুত্ব দিন। "UNVERIFIED" থাকলে একবার এলে এড়িয়ে যেতে পারেন।'],
+ [/🩺/,'warn','সাইটের স্বয়ংক্রিয় পর্যবেক্ষণ একটা সতর্কতা পাঠিয়েছে।','বার্তার প্রথম শব্দটাই ধরন।','একবার এলে চিন্তা নেই। বারবার এলে ডেভেলপারকে জানান।'],
+];
+function bnNote(raw){
+ try{const p=String(raw).replace(/<[^>]*>/g,'').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
+  for(const r of BN_CAT){if(!r[0].test(p))continue;let l=r[1],b=r[3],c=r[4];
+   if(r[5]){const o=r[5](p);if(o){l=o[0];b=o[1];c=o[2]}}
+   return `\n━━━━━━━━━━━━━━━━━━\n📖 <b>বাংলায় ব্যাখ্যা</b>\n${BN_LV[l]}\n❓ <b>কী হয়েছে:</b> ${X(r[2])}\n🔎 <b>কারণ:</b> ${X(b)}\n🛠 <b>করণীয়:</b> ${X(c)}`}}catch{}
+ return ''}
 async function tg(env,text){
  const clean=v=>String(v==null?'':v).trim().replace(/^["']+|["']+$/g,'').trim(),tok=clean(env&&env.TG_TOKEN).replace(/^bot/i,''),chat=clean(env&&env.TG_CHAT);
  if(!tok||!chat){console.error('[ClasSphera] Telegram not sent: '+(!tok?'TG_TOKEN':'TG_CHAT')+' is empty or missing in this environment. Set it for the environment that is live (Pages: Production and Preview are separate), then redeploy.');return false}
  let t=String(text==null?'':text);
- if(t.length>4000){const c=t.lastIndexOf('\n',3950);t=t.slice(0,c>500?c:3950)+'\n…'}
+ const note=bnNote(t);if(t.length>3300){const c=t.lastIndexOf('\n',3250);t=t.slice(0,c>500?c:3250)+'\n…'}
+ t+=note;
  const plain=s=>s.replace(/<[^>]*$/,'').replace(/<[^>]*>/g,'').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
  const url=`https://api.telegram.org/bot${tok}/sendMessage`;
  const send=async extra=>{
@@ -1230,6 +1274,370 @@ async function payInbox(C){
   sq(env,"SELECT x FROM portal_out WHERE sub=?1 AND k='m' AND at>?2 AND x LIKE '%Ref P%' ORDER BY at DESC LIMIT 600",s.sub,from)]);
  const done=new Set();for(const r of d.results||[]){const m=/Ref (P[0-9A-F]{8})/.exec(String(r.x||''));if(m)done.add(m[1])}
  return J({ok:true,pay:(p.results||[]).map(r=>({sid:r.sid,x:r.x,at:r.at})),done:[...done]})}
+/* ═════════════════════════════════════════════════════════════════════════════════════════════════════════════
+   OFFER MODULE: every launch offer lives in THIS one block (Product Hunt today). Nothing else in the file mentions an offer.
+   NEW OFFER  → copy the object inside OFFERS, change `id`, `paths`, `env` (prefix of its Cloudflare variables), the plan and the wording, save. No other edit.
+   CLOSE ONE  → set <env>_ON to "0" in Cloudflare, or let its end date pass; the page, the banner and the status call close by themselves.
+   REMOVE ONE → delete its object from OFFERS (its page then answers 404, its banner disappears on its own).
+   Cloudflare variables per offer (prefix = `env`, e.g. PH_): <env>_ON ("0" closes applications) · <env>_END (last day YYYY-MM-DD) · <env>_WA (WhatsApp number, digits only)
+   · <env>_SEATS (optional number shown as "limited to N institutions"; display only, the founder decides who gets it).
+   Offers are granted BY APPLICATION: the visitor applies on WhatsApp from the offer page and the founder switches the plan on from the QVMPXT Control Room
+   (plan order with an end date of `months`). Nothing is ever granted automatically. The status call reads configuration only (no database),
+   so a launch-day rush costs nothing. Text fields are [English, Bangla]; `big`, `h1` may hold <em>/<span>. ═════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
+const OFFERS=[{
+ "id": "producthunt",
+ "aliases": [
+  "ph"
+ ],
+ "paths": [
+  "/producthunt",
+  "/ph"
+ ],
+ "env": "PH",
+ "plan": "Campus",
+ "priceItem": "Campus plan annual",
+ "months": 12,
+ "defaultEnd": "2027-03-31",
+ "defaultWa": "8801347272307",
+ "image": "/icon-512.png",
+ "title": "Hello Product Hunt | ClasSphera: Campus plan free for 1 year",
+ "desc": "ClasSphera runs fees, attendance, results and guardian messages for schools and madrasas, in Bangla and English. Product Hunt launch offer: Campus plan free for one year.",
+ "ogTitle": "ClasSphera on Product Hunt: Campus plan free for 1 year",
+ "ogDesc": "Fees, attendance, results and guardian messages in one place, built for schools and madrasas.",
+ "hello": [
+  "👋 Hello Product Hunt",
+  "👋 হ্যালো প্রোডাক্ট হান্ট"
+ ],
+ "h1": [
+  "One place for fees, attendance, results and <em>guardian messages</em>",
+  "ফি আদায়, হাজিরা, ফলাফল ও <em>অভিভাবক-বার্তা</em> এক জায়গায়"
+ ],
+ "lead": [
+  "ClasSphera is built for schools, madrasas and colleges. Phone-first, in Bangla and English, with bKash, Nagad and Rocket payments.",
+  "ClasSphera স্কুল, মাদ্রাসা ও কলেজের জন্য তৈরি। ফোন-কেন্দ্রিক, বাংলা ও ইংরেজিতে, bKash, Nagad ও Rocket পেমেন্টসহ।"
+ ],
+ "pill": [
+  "Launch offer for the Product Hunt community",
+  "প্রোডাক্ট হান্ট কমিউনিটির জন্য লঞ্চ অফার"
+ ],
+ "big": [
+  "Campus plan, <span>free for 1 year</span>",
+  "Campus প্ল্যান, <span>১ বছর বিনামূল্যে</span>"
+ ],
+ "applyTitle": [
+  "Apply for the Campus offer",
+  "Campus অফারের জন্য আবেদন"
+ ],
+ "includes": [
+  "What the Campus plan includes",
+  "Campus প্ল্যানে যা পাচ্ছেন"
+ ],
+ "waMessage": "Hello ClasSphera! I would like to apply for the Product Hunt offer: Campus plan, free for 1 year.",
+ "closed": [
+  "Applications for this launch offer are closed. Thank you, Product Hunt!",
+  "এই লঞ্চ অফারের আবেদন বন্ধ। ধন্যবাদ, প্রোডাক্ট হান্ট!"
+ ],
+ "banner": [
+  "Product Hunt offer: Campus plan free for 1 year",
+  "প্রোডাক্ট হান্ট অফার: Campus প্ল্যান ১ বছর বিনামূল্যে"
+ ],
+ "features": [
+  [
+   "Up to 4,000 students",
+   "৪,০০০ জন শিক্ষার্থী পর্যন্ত",
+   "Large schools, colleges and madrasa networks, with every limit enforced by the server.",
+   "বড় স্কুল, কলেজ ও মাদ্রাসা নেটওয়ার্কের জন্য; প্রতিটি সীমা সার্ভার নিজেই কার্যকর করে।"
+  ],
+  [
+   "Multi-campus dashboard",
+   "মাল্টি-ক্যাম্পাস ড্যাশবোর্ড",
+   "Attendance, results, income and salary cost reports by campus.",
+   "ক্যাম্পাসভিত্তিক হাজিরা, ফলাফল, আয় ও বেতন-ব্যয়ের রিপোর্ট।"
+  ],
+  [
+   "Fees and receipts",
+   "ফি ও রশিদ",
+   "Dues by class and fee head, MFS TrxID checks and numbered receipts with a verify QR.",
+   "শ্রেণি ও ফি-খাতভিত্তিক বকেয়া, MFS TrxID যাচাই এবং যাচাইযোগ্য QR-সহ নম্বরযুক্ত রশিদ।"
+  ],
+  [
+   "Guardian and student portals",
+   "অভিভাবক ও শিক্ষার্থী পোর্টাল",
+   "PIN-protected views with notices, fees and messages on any phone.",
+   "PIN-সুরক্ষিত ভিউতে যেকোনো ফোনে নোটিশ, ফি ও বার্তা।"
+  ],
+  [
+   "Bulk print and ID cards",
+   "বাল্ক প্রিন্ট ও আইডি কার্ড",
+   "Certificates, admit cards and payslips for a whole class, with 3 ID card designs.",
+   "পুরো শ্রেণির সনদ, প্রবেশপত্র ও পে-স্লিপ একসঙ্গে, সঙ্গে ৩টি আইডি কার্ড ডিজাইন।"
+  ],
+  [
+   "1,500 AI generations a month",
+   "মাসে ১,৫০০ এআই জেনারেশন",
+   "An AI report assistant for your daily paperwork.",
+   "দৈনন্দিন কাগজপত্রের কাজে এআই রিপোর্ট সহকারী।"
+  ],
+  [
+   "Full Enterprise Suite",
+   "পূর্ণ এন্টারপ্রাইজ স্যুট",
+   "Version history with rollback, access control, audit trail and custom fields.",
+   "রোলব্যাকসহ ভার্সন হিস্টোরি, অ্যাক্সেস নিয়ন্ত্রণ, অডিট ট্রেইল ও কাস্টম ফিল্ড।"
+  ],
+  [
+   "Priority support and training",
+   "অগ্রাধিকার সহায়তা ও প্রশিক্ষণ",
+   "Replies within 24 hours and an online training session for your team.",
+   "২৪ ঘণ্টার মধ্যে উত্তর এবং আপনার টিমের জন্য অনলাইন প্রশিক্ষণ সেশন।"
+  ]
+ ],
+ "faq": [
+  [
+   "Do I need a card or any payment?",
+   "কার্ড বা কোনো পেমেন্ট লাগবে কি?",
+   "No. The Campus plan is added to your workspace at no cost, with no card on file.",
+   "না। কোনো কার্ড ছাড়াই, বিনা খরচে আপনার ওয়ার্কস্পেসে Campus প্ল্যান যুক্ত হয়।"
+  ],
+  [
+   "Who can apply?",
+   "কারা আবেদন করতে পারবেন?",
+   "The owner or administrator of a school, madrasa or college, once per institution. If you already have a workspace, include its name in the application. If not, create a free one first.",
+   "স্কুল, মাদ্রাসা ও কলেজের মালিক বা অ্যাডমিন, প্রতিষ্ঠানপ্রতি একবার। ওয়ার্কস্পেস আগে থেকে থাকলে নাম বা লিংক আবেদনে দিন। না থাকলে বিনামূল্যে একটি খুলে নিন।"
+  ],
+  [
+   "What happens after 12 months?",
+   "১২ মাস পর কী হবে?",
+   "The workspace returns to the Free plan (up to 100 students). Your data stays in your workspace and can be exported to Excel, CSV or PDF. We email the Admin during the last 7 days so you can renew.",
+   "ওয়ার্কস্পেস Free প্ল্যানে (১০০ জন শিক্ষার্থী পর্যন্ত) ফিরে যায়। আপনার তথ্য ওয়ার্কস্পেসেই থাকে এবং Excel, CSV বা PDF-এ এক্সপোর্ট করা যায়। শেষ ৭ দিনে অ্যাডমিনকে ইমেইল পাঠানো হয়, যাতে নবায়ন করতে পারেন।"
+  ],
+  [
+   "How is my data protected?",
+   "আমার তথ্য কীভাবে সুরক্ষিত থাকে?",
+   "Every institution gets an isolated workspace with passkey and MFA sign-in. See the <a href=\"/privacy\">Privacy page</a> for what we collect and why.",
+   "প্রতিটি প্রতিষ্ঠান পাসকি ও MFA সাইন-ইনসহ আলাদা ওয়ার্কস্পেস পায়। আমরা কী তথ্য নিই ও কেন, তা <a href=\"/privacy\">প্রাইভেসি পেজে</a> দেখুন।"
+  ],
+  [
+   "How will I know it is approved?",
+   "অনুমোদন হলে কীভাবে জানব?",
+   "We reply on WhatsApp and switch the Campus plan on in your workspace. You will see it under Plans.",
+   "আমরা WhatsApp-এ জানাব এবং আপনার ওয়ার্কস্পেসে Campus প্ল্যান চালু করে দেব। আপনি Plans অংশে এটি দেখতে পাবেন।"
+  ]
+ ]
+}];
+/* ───────────── offer engine (no need to edit below when adding an offer) ───────────── */
+const offerByCode=c=>{c=String(c||'').toLowerCase().slice(0,30);return OFFERS.find(o=>o.id===c||(o.aliases||[]).includes(c))||null};
+const offerByPath=p=>OFFERS.find(o=>o.paths.includes(p))||null;
+const offerCfg=(env,o)=>{const k=o.env,end=/^\d{4}-\d{2}-\d{2}$/.test(String(env[k+'_END']||''))?String(env[k+'_END']):o.defaultEnd,seats=parseInt(env[k+'_SEATS'],10)||0,wa=String(env[k+'_WA']||o.defaultWa).replace(/\D/g,'').slice(0,15);return{on:String(env[k+'_ON']||'1')!=='0'&&Date.now()<=Date.parse(end+'T23:59:59Z'),end,wa,seats:seats>0?Math.min(100000,seats):0}};
+async function offerStatus(C){const o=offerByCode(C.b&&C.b.code)||(C.b&&C.b.code?null:OFFERS[0]);
+ if(!o)return J({ok:false,error:'unknown offer'},404,{'cache-control':'no-store'});
+ const c=offerCfg(C.env,o);
+ return J({ok:true,code:o.id,open:c.on,end:c.end,seats:c.seats,plan:o.plan,months:o.months,path:o.paths[0],banner:{en:o.banner[0],bn:o.banner[1]},value:{usd:planUsd(o.priceItem),bdt:planBdt(o.priceItem)}},200,{'cache-control':'no-store'})}
+const OFFER_TPL=String.raw`<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>__TITLE__</title>
+<meta name="description" content="__DESC__">
+<meta name="robots" content="noindex,follow">
+<meta name="color-scheme" content="dark">
+<link rel="canonical" href="__URL__">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ClasSphera by QVMPXT">
+<meta property="og:url" content="__URL__">
+<meta property="og:title" content="__OGTITLE__">
+<meta property="og:description" content="__OGDESC__">
+<meta property="og:image" content="__IMAGE__">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="__OGTITLE__">
+<meta name="twitter:image" content="__IMAGE__">
+<meta name="theme-color" content="#070812">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+:root{--bg:#070812;--card:#0e1124;--line:#232845;--tx:#eef1ff;--mu:#a4acce;--mint:#34d399;--ind:#6366f1;--cy:#22d3ee;--gold:#fbbf24;color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{background:radial-gradient(900px 480px at 80% -10%,#1b1f5a66,transparent),radial-gradient(700px 380px at 0 0,#0f766e24,transparent),var(--bg);color:var(--tx);font:16px/1.65 Inter,system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Bengali","Hind Siliguri",sans-serif;padding-bottom:calc(86px + env(safe-area-inset-bottom))}
+a{color:inherit}
+.w{max-width:1040px;margin:auto;padding:0 20px}
+.skip{position:absolute;left:-9999px;top:8px;background:var(--gold);color:#111;padding:8px 14px;border-radius:8px;z-index:20;font-weight:700}.skip:focus{left:12px}
+nav{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px 0}
+.logo{font-weight:800;letter-spacing:.04em;text-decoration:none}.logo b{color:var(--mint)}
+.nv{display:flex;gap:10px;align-items:center}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 22px;border-radius:12px;font-weight:700;font-size:15px;line-height:1;font-family:inherit;border:1px solid var(--line);background:var(--card);cursor:pointer;color:var(--tx);text-decoration:none;text-align:center}
+.btn.sm{min-height:40px;padding:0 14px;font-size:14px;color:var(--tx)}
+.btn.p{background:linear-gradient(135deg,var(--ind),var(--cy));border:0;color:#04061a}
+.btn:hover{filter:brightness(1.08)}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px;border-radius:8px}
+.hero{padding:40px 0 20px;text-align:center}
+.pill{display:inline-block;border:1px solid var(--line);background:#ffffff08;border-radius:99px;padding:6px 14px;font-size:13px;color:var(--mu)}
+h1{font-size:clamp(30px,6vw,52px);line-height:1.15;margin:18px auto 12px;letter-spacing:-.02em;max-width:820px}
+h1 em{font-style:normal;color:var(--mint)}
+.lead{max-width:660px;margin:0 auto 8px;color:var(--mu)}
+.offer{margin:26px auto;max-width:640px;padding:28px 24px;border-radius:22px;background:linear-gradient(160deg,#141a44,#0b0e22);border:1px solid #3a4190;text-align:center;box-shadow:0 24px 70px #0009}
+.big{font-size:clamp(26px,5vw,38px);font-weight:800;line-height:1.2;margin:10px 0 4px}.big span{color:var(--gold)}
+.val{font-size:14px;color:var(--mu);min-height:22px}.val s{opacity:.8}
+.sm{font-size:13px;color:var(--mu)}
+.meter{height:8px;border-radius:9px;background:#ffffff14;overflow:hidden;margin:18px 0 8px}.meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--mint),var(--cy));transition:width .8s}
+.acts{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:20px}
+h2{font-size:24px;margin:40px 0 16px;text-align:center}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));margin:0 0 10px}
+.c{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px}.c h3{font-size:16px;margin-bottom:6px}.c p{font-size:14px;color:var(--mu)}
+ol{counter-reset:s;display:grid;gap:12px;max-width:640px;margin:auto;list-style:none;padding:0}
+ol li{counter-increment:s;display:flex;gap:14px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+ol li:before{content:counter(s);flex:none;width:28px;height:28px;border-radius:50%;background:var(--ind);display:grid;place-items:center;font-weight:800;font-size:14px}
+.faq{max-width:640px;margin:auto;display:grid;gap:10px}
+details{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:0 16px}
+summary{cursor:pointer;font-weight:700;padding:14px 0;list-style-position:inside}
+details p{padding:0 0 14px;color:var(--mu);font-size:15px}details a{color:var(--cy)}
+.fine{max-width:640px;margin:26px auto 0;font-size:13px;color:var(--mu)}.fine li{margin:6px 0 6px 18px}
+footer{border-top:1px solid var(--line);padding:22px 0 30px;margin-top:40px;text-align:center;font-size:13px;color:var(--mu)}footer a{margin:0 8px}
+.stk{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:10;max-width:520px;margin:auto;box-shadow:0 10px 40px #000a;transition:opacity .2s,transform .2s}
+.stk.off{opacity:0;pointer-events:none;transform:translateY(10px)}
+@media(min-width:720px){.stk{display:none}body{padding-bottom:env(safe-area-inset-bottom)}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto}}
+.apply{margin:26px auto;max-width:640px;padding:24px;border-radius:20px;background:var(--card);border:1px solid var(--line)}
+.apply h2{margin:0 0 6px;font-size:22px}.apply>.sm{text-align:center;margin-bottom:16px}
+.fld{display:grid;gap:6px;margin-bottom:12px}.fld label{font-size:13px;font-weight:700;color:var(--mu)}
+.fld input,.fld select{min-height:48px;border-radius:12px;border:1px solid var(--line);background:#0a0d1d;color:var(--tx);padding:0 14px;font:inherit;width:100%}
+.fld input::placeholder{color:#7b83a8}
+.row2{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+.btn.wa{background:#25d366;border:0;color:#04200f;cursor:pointer}
+.err{color:#fca5a5;font-size:13px;min-height:18px}
+</style></head><body>
+<a class="skip" href="#offer" data-bn="অফারে যান">Skip to the offer</a>
+<div class="w">
+<nav><a class="logo" href="/">Clas<b>S</b>phera</a><div class="nv"><button class="btn sm" id="lg" type="button" aria-label="Switch language">বাংলা</button><a class="btn sm" href="/" data-bn="সাইন ইন">Sign in</a></div></nav>
+<header class="hero">
+<span class="pill" data-bn="__HELLO_BN__">__HELLO_EN__</span>
+<h1 data-bn="__H1_BN__">__H1_EN__</h1>
+<p class="lead" data-bn="__LEAD_BN__">__LEAD_EN__</p>
+</header>
+<main id="main">
+<section class="offer" id="offer" aria-live="polite">
+<span class="pill" data-bn="__PILL_BN__">__PILL_EN__</span>
+<div class="big" data-bn="__BIG_BN__">__BIG_EN__</div>
+<p class="val" id="val"></p>
+<p class="sm" id="sub"></p>
+
+<p class="sm" id="left"></p>
+<div class="acts"><a class="btn wa" id="cta" href="#apply"></a><a class="btn" id="cta3" href="/?promo=__CODE__&amp;open=signup" data-bn="আগে বিনামূল্যে ওয়ার্কস্পেস খুলুন">Create a free workspace first</a></div>
+</section>
+<section class="apply" id="apply" aria-labelledby="ah">
+<h2 id="ah" data-bn="__APPLYT_BN__">__APPLYT_EN__</h2>
+<p class="sm" data-bn="ফর্ম পূরণ করলে আবেদনটি সাজানো অবস্থায় WhatsApp খুলবে। আমরা নিশ্চিত না করা পর্যন্ত কিছুই চালু হয় না।">The form opens WhatsApp with your application ready to send. Nothing is switched on until we confirm it.</p>
+<div class="row2">
+<div class="fld"><label for="fn" data-bn="আপনার নাম *">Your name *</label><input id="fn" autocomplete="name" maxlength="80"></div>
+<div class="fld"><label for="fr" data-bn="আপনার পদ">Your role</label><input id="fr" maxlength="60" placeholder="Principal, owner, administrator" data-phbn="অধ্যক্ষ, মালিক, অ্যাডমিন"></div>
+</div>
+<div class="fld"><label for="fi" data-bn="প্রতিষ্ঠানের নাম *">Institution name *</label><input id="fi" autocomplete="organization" maxlength="120"></div>
+<div class="row2">
+<div class="fld"><label for="fl" data-bn="শহর ও দেশ">City / country</label><input id="fl" maxlength="80" placeholder="Dhaka, Bangladesh" data-phbn="ঢাকা, বাংলাদেশ"></div>
+<div class="fld"><label for="fs" data-bn="শিক্ষার্থীর সংখ্যা">Number of students</label><select id="fs"><option value="" data-bn="বেছে নিন">Select</option><option>Up to 100</option><option>101 to 500</option><option>501 to 1,500</option><option>1,501 to 4,000</option><option value="More than 4,000" data-bn="৪,০০০-এর বেশি">More than 4,000</option></select></div>
+</div>
+<div class="fld"><label for="fw" data-bn="ওয়ার্কস্পেসের নাম (থাকলে)">Workspace name (if you have one)</label><input id="fw" maxlength="60" placeholder="my-school" data-phbn="my-school"></div>
+<p class="err" id="er" role="alert"></p>
+<div class="acts"><button class="btn wa" id="go" type="button" data-bn="WhatsApp-এ আবেদন পাঠান">Send application on WhatsApp</button><button class="btn" id="cp" type="button" data-bn="বার্তা কপি করুন">Copy message</button></div>
+<p class="sm" id="ok" aria-live="polite"></p>
+</section>
+<h2 data-bn="__INCL_BN__">__INCL_EN__</h2>
+<section class="grid" aria-label="Plan features">
+__FEATURES__
+</section>
+<h2 data-bn="কীভাবে কাজ করে">How it works</h2>
+<ol>
+<li><span data-bn="প্রতিষ্ঠানের জন্য বিনামূল্যে একটি ওয়ার্কস্পেস খুলুন (আগে থেকে থাকলে এটি বাদ দিন)।">Create a free workspace for your institution (skip this if you already have one).</span></li>
+<li><span data-bn="নিচের ফর্ম পূরণ করে WhatsApp-এ আবেদন পাঠান।">Fill in the form below and send your application on WhatsApp.</span></li>
+<li><span data-bn="আমরা আবেদন দেখে WhatsApp-এ জানাই এবং আপনার ওয়ার্কস্পেসে Campus প্ল্যান ১২ মাসের জন্য চালু করি।">We review it, confirm on WhatsApp, and switch the Campus plan on for 12 months.</span></li>
+</ol>
+<h2 data-bn="সাধারণ প্রশ্ন">Questions</h2>
+<section class="faq" aria-label="FAQ">
+__FAQ__
+</section>
+<ul class="fine">
+<li data-bn="প্রতিটি প্রতিষ্ঠানের জন্য একটি ওয়ার্কস্পেসে অফার চালু হয়; আমরা আবেদন দেখে নিজে চালু করি।">One workspace per institution. We review each application and switch the plan on ourselves.</li>
+<li data-bn="অফারের সংখ্যা সীমিত ও একটি শেষ তারিখ আছে। আবেদন মানেই অনুমোদন নয়।">Offers are limited and there is a closing date. Applying does not guarantee approval.</li>
+</ul>
+</main>
+<footer><a href="/privacy" data-bn="প্রাইভেসি">Privacy</a><a href="/terms" data-bn="শর্তাবলি">Terms</a><a href="/pricing" data-bn="মূল্য তালিকা">Pricing</a><div style="margin-top:10px">A Sovereign Ecosystem by QVMPXT</div></footer>
+</div>
+<a class="btn wa stk off" id="cta2" href="#apply"></a>
+<script>
+(function(){
+var D=document,$=function(i){return D.getElementById(i)},L='en',S=null,ST='load',WA='__WA__',CODE='__CODE__',HW=false;
+var REF='PH-'+Math.random().toString(36).slice(2,7).toUpperCase();
+var nl=/^bn/i.test(navigator.language||'');
+try{var sv=localStorage.getItem('cs_ph_lang');L=(sv==='bn'||sv==='en')?sv:(nl?'bn':'en')}catch(e){L=nl?'bn':'en'}
+function n(x){try{return Number(x).toLocaleString(L==='bn'?'bn-BD':'en-US')}catch(e){return String(x)}}
+function dt(s){try{return new Date(s+'T00:00:00Z').toLocaleDateString(L==='bn'?'bn-BD':'en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})}catch(e){return s}}
+function dl(s){return Math.ceil((Date.parse(s+'T23:59:59Z')-Date.now())/864e5)}
+function render(){
+ var bn=L==='bn',closed=ST==='closed',left,sub,cta,d;
+ if(ST==='open'&&S){d=dl(S.end);
+  left=bn?'আবেদন চলছে · শেষ তারিখ '+dt(S.end)+(d>0&&d<=120?' · আর '+n(d)+' দিন':''):'Applications open · closes '+dt(S.end)+(d>0&&d<=120?' · '+n(d)+' days left':'');
+  if(S.seats>0)left+=bn?' · সীমিত '+n(S.seats)+'টি প্রতিষ্ঠান':' · limited to '+n(S.seats)+' institutions'}
+ else if(closed){left=bn?__CLOSED_BN__:__CLOSED_EN__}
+ else{left=bn?'আবেদন করুন, নিশ্চিতকরণ আসবে WhatsApp-এ।':'Apply, and we confirm on WhatsApp.'}
+ sub=closed?(bn?'আপনি এখনও বিনামূল্যে শুরু করে যেকোনো সময় আপগ্রেড করতে পারেন।':'You can still start free and upgrade any time.'):(bn?'কার্ডের প্রয়োজন নেই। আমরা প্রতিটি আবেদন নিজে দেখে WhatsApp-এ জানাই, তারপর প্ল্যান চালু করি।':'No card needed. We review every application ourselves, confirm on WhatsApp, then switch the plan on.');
+ cta=closed?(bn?'বিনামূল্যে শুরু করুন':'Start free'):(bn?'WhatsApp-এ আবেদন করুন':'Apply on WhatsApp');
+ $('left').textContent=left;$('sub').textContent=sub;
+ ['cta','cta2'].forEach(function(i){$(i).textContent=cta;$(i).setAttribute('href',closed?'/?open=signup':'#apply')});
+ $('cta3').style.display=(closed||HW)?'none':'';$('apply').style.display=closed?'none':'';
+ var v=$('val');
+ if(!closed&&S&&S.value&&S.value.bdt){v.innerHTML=bn?'সাধারণ মূল্য বছরে <s>৳'+n(S.value.bdt)+'</s> বা <s>$'+n(S.value.usd)+'</s>':'Normally <s>৳'+n(S.value.bdt)+'</s> or <s>$'+n(S.value.usd)+'</s> a year'}else{v.textContent=''}
+}
+function apply(){
+ D.documentElement.lang=L;
+ var els=D.querySelectorAll('[data-bn]'),i,e;
+ for(i=0;i<els.length;i++){e=els[i];if(e.getAttribute('data-en')===null)e.setAttribute('data-en',e.innerHTML);e.innerHTML=L==='bn'?e.getAttribute('data-bn'):e.getAttribute('data-en')}
+ var ph=D.querySelectorAll('[data-phbn]');
+ for(i=0;i<ph.length;i++){e=ph[i];if(e.getAttribute('data-ph')===null)e.setAttribute('data-ph',e.getAttribute('placeholder')||'');e.setAttribute('placeholder',L==='bn'?e.getAttribute('data-phbn'):e.getAttribute('data-ph'))}
+ $('lg').textContent=L==='bn'?'English':'বাংলা';
+ $('lg').setAttribute('aria-label',L==='bn'?'Switch to English':'বাংলায় দেখুন');
+ render();
+}
+$('lg').onclick=function(){L=L==='bn'?'en':'bn';try{localStorage.setItem('cs_ph_lang',L)}catch(e){}apply()};
+function val(i){return ($(i).value||'').replace(/\s+/g,' ').trim().slice(0,120)}
+function build(){
+ var l=[__WAMSG__,'','Reference: '+REF,'Name: '+val('fn')];
+ [['fr','Role'],['fi','Institution'],['fl','City / country'],['fs','Students'],['fw','Workspace']].forEach(function(x){var v=val(x[0]);if(v)l.push(x[1]+': '+v)});
+ return l.join('\n')}
+function check(){
+ var bn=L==='bn',er=$('er');
+ if(!val('fn')||!val('fi')){er.textContent=bn?'আপনার নাম ও প্রতিষ্ঠানের নাম লিখুন।':'Please enter your name and the institution name.';(val('fn')?$('fi'):$('fn')).focus();return ''}
+ er.textContent='';return build()}
+$('go').onclick=function(){
+ var t=check();if(!t)return;
+ var u='https://wa.me/'+WA+'?text='+encodeURIComponent(t),w=null;
+ $('ok').textContent=(L==='bn'?'আপনার রেফারেন্স: ':'Your reference: ')+REF+(L==='bn'?' · WhatsApp-এ বার্তাটি পাঠিয়ে দিন।':' · Send the message in WhatsApp to finish.');
+ try{w=window.open(u,'_blank','noopener')}catch(e){}
+ if(!w)location.href=u};
+$('cp').onclick=function(){
+ var t=check();if(!t)return;
+ var ok=function(){$('ok').textContent=(L==='bn'?'কপি হয়েছে। এটি +':'Copied. Paste it into WhatsApp to +')+WA+(L==='bn'?'-এ পাঠান। রেফারেন্স: ':'. Reference: ')+REF},
+ no=function(){$('ok').textContent=t};
+ try{navigator.clipboard.writeText(t).then(ok,no)}catch(e){no()}};
+apply();
+try{var wsq=new URLSearchParams(location.search).get('ws');if(wsq&&/^[a-z0-9-]{2,40}$/i.test(wsq)){$('fw').value=wsq;HW=true;render()}}catch(e){}
+try{if('IntersectionObserver' in window){var vis={},io=new IntersectionObserver(function(a){a.forEach(function(e){vis[e.target.id]=e.isIntersecting});$('cta2').classList.toggle('off',!!(vis.offer||vis.apply))});io.observe($('offer'));io.observe($('apply'))}}catch(e){}
+var ac=window.AbortController?new AbortController():null,tm=setTimeout(function(){if(ac)ac.abort()},8000);
+fetch('/api/promo/status',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:CODE}),signal:ac?ac.signal:undefined}).then(function(r){return r.json()}).then(function(j){
+ clearTimeout(tm);if(!j||!j.ok)throw 0;S=j;ST=j.open?'open':'closed';render();
+}).catch(function(){clearTimeout(tm);ST='err';render()});
+})();
+</script></body></html>
+`;
+const offerA=x=>String(x).replace(/&/g,'&amp;').replace(/"/g,'&quot;');
+const offerT=x=>String(x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const offerJs=x=>JSON.stringify(String(x)).replace(/</g,'\\u003c');
+const offerPage=(o,env)=>{const c=offerCfg(env,o),m=new Map([
+ ['__TITLE__',offerT(o.title)],['__DESC__',offerA(o.desc)],['__OGTITLE__',offerA(o.ogTitle)],['__OGDESC__',offerA(o.ogDesc)],['__URL__',SITE+o.paths[0]],['__IMAGE__',SITE+o.image],
+ ['__HELLO_EN__',o.hello[0]],['__HELLO_BN__',offerA(o.hello[1])],['__H1_EN__',o.h1[0]],['__H1_BN__',offerA(o.h1[1])],['__LEAD_EN__',o.lead[0]],['__LEAD_BN__',offerA(o.lead[1])],
+ ['__PILL_EN__',o.pill[0]],['__PILL_BN__',offerA(o.pill[1])],['__BIG_EN__',o.big[0]],['__BIG_BN__',offerA(o.big[1])],['__APPLYT_EN__',o.applyTitle[0]],['__APPLYT_BN__',offerA(o.applyTitle[1])],
+ ['__INCL_EN__',o.includes[0]],['__INCL_BN__',offerA(o.includes[1])],['__WAMSG__',offerJs(o.waMessage)],['__CLOSED_EN__',offerJs(o.closed[0])],['__CLOSED_BN__',offerJs(o.closed[1])],
+ ['__FEATURES__',o.features.map(f=>`<div class="c"><h3 data-bn="${offerA(f[1])}">${f[0]}</h3><p data-bn="${offerA(f[3])}">${f[2]}</p></div>`).join('\n')],
+ ['__FAQ__',o.faq.map(f=>`<details><summary data-bn="${offerA(f[1])}">${f[0]}</summary><p data-bn="${offerA(f[3])}">${f[2]}</p></details>`).join('\n')],
+ ['__CODE__',o.id],['__WA__',c.wa]]);
+ return OFFER_TPL.replace(/__[A-Z0-9_]+__/g,k=>m.has(k)?m.get(k):k)};
+
 async function sessCheck(C){const s=await need(C);return J({ok:true,sub:s.sub,exp:s.exp})}
 async function sessLogout(C){return J({ok:true},200,{'set-cookie':'cs_s=; Path=/api; Max-Age=0; HttpOnly; Secure; SameSite=Strict'})}
 async function devList(C){const s=await need(C,['Admin']),env=C.env;
@@ -2367,7 +2775,7 @@ async function health(C){
 const R={
  '/api/telegram':telegram,'/api/qv/admin-reset':qvAdminReset,'/api/qv/inbox':qvInbox,'/api/oauth/claim':oauthClaim,'/api/id/new':idNew,'/api/subdomain/check':subCheck,
  '/api/ws/create':wsCreate,'/api/ws/find':wsFind,'/api/ws/salt':wsSalt,'/api/ws/login':wsLogin,'/api/ws/load':wsLoad,'/api/ws/save':wsSave,'/api/ws/recover':wsRecover,'/api/ws/recover/enroll':recEnroll,
- '/api/otp/verify':otpVerify,'/api/session/check':sessCheck,'/api/session/logout':sessLogout,'/api/devices/list':devList,'/api/devices/revoke':devRevoke,'/api/devices/users':devUsers,'/api/devices/approve':devApprove,'/api/devices/clear':devClear,'/api/devices/risk':riskSet,
+ '/api/otp/verify':otpVerify,'/api/session/check':sessCheck,'/api/promo/status':offerStatus,'/api/session/logout':sessLogout,'/api/devices/list':devList,'/api/devices/revoke':devRevoke,'/api/devices/users':devUsers,'/api/devices/approve':devApprove,'/api/devices/clear':devClear,'/api/devices/risk':riskSet,
  '/api/passkey/challenge':pkChallenge,'/api/passkey/register':pkRegister,'/api/passkey/verify':pkVerify,'/api/mfa/totp/enable':totpEnable,'/api/mfa/totp/verify':totpVerify,
  '/api/preferences':prefs,'/api/schema/fields':schemaFields,'/api/audit':clientEvent,'/api/sync':clientEvent,
  '/api/notify':notifyLegacy,'/api/notify/sms':notifyCh,'/api/notify/whatsapp':notifyCh,'/api/notify/push':notifyCh,
@@ -3742,7 +4150,7 @@ const V='cs-${APP_V}';
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.add(new Request('/',{cache:'reload'}))).catch(()=>{}).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('cs-')&&x!==V).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
 self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET')return;const u=new URL(r.url);if(u.origin!==location.origin||u.pathname.startsWith('/api/')||u.pathname.startsWith('/__qvmpxt/'))return;
- if(r.mode==='navigate'){e.respondWith(fetch(r).then(x=>{if(x.ok){const c=x.clone();caches.open(V).then(h=>h.put('/',c))}return x}).catch(()=>caches.match('/').then(x=>x||new Response('Offline',{status:503,headers:{'content-type':'text/plain'}}))));return}
+ if(r.mode==='navigate'){e.respondWith(fetch(r).then(x=>{if(x.ok&&u.pathname==='/'){const c=x.clone();caches.open(V).then(h=>h.put('/',c))}return x}).catch(()=>caches.match('/').then(x=>x||new Response('Offline',{status:503,headers:{'content-type':'text/plain'}}))));return}
  if(/\\.(png|svg|ico|webmanifest|woff2?|css|js)$/.test(u.pathname)&&u.pathname!=='/sw.js'&&u.pathname!=='/manifest.webmanifest'&&u.pathname!=='/apple-touch-icon.png'&&!u.pathname.startsWith('/app-icon')){e.respondWith(caches.open(V).then(c=>c.match(r).then(h=>{const f=fetch(r).then(x=>{if(x.ok)c.put(r,x.clone());return x}).catch(()=>h);return h||f})))}});
 const CSL={notice:'📢 নোটিস',urgent:'🚨 জরুরি নোটিস',attendance:'✅ হাজিরা',fee:'💳 ফি',result:'🎓 রেজাল্ট'};
 function csShow(d){d=d||{};const p=CSL[d.k],b=(p?p+'\\n':'')+(d.b||'You have a new message');return self.registration.showNotification(d.t||'ClasSphera',{body:b,icon:d.i||'/icon-192.png',badge:d.qv?'/qv-badge.png':'/icon-192.png',actions:d.qv?[{action:'open',title:'বার্তা দেখুন'},{action:'later',title:'পরে দেখব'}]:[],tag:d.g||'cs-msg',renotify:true,requireInteraction:d.k==='urgent'||!!d.u||!!d.qv,vibrate:(d.u||d.qv)?[220,90,220,90,320]:[120,60,120],timestamp:d.at||Date.now(),lang:'bn',data:d})}
@@ -4090,6 +4498,7 @@ async function site(req,env,ctx,u,host,main,tenant){
  const am=/^\/apply\/([a-z0-9][a-z0-9-]{1,28}[a-z0-9])(?:\/[a-z]{2})?\/?$/.exec(path); /* fallback admission link: /apply/<institution>[/bn] */
  if(am&&!RESERVED.includes(am[1])){let name='';try{await migrate(env);const r=await dbInst(env,am[1]);if(r&&r.name)name=String(r.name)}catch{}
   const label=name||am[1];return page(req,env,ctx,u,main,BYPATH['/'],{sub:am[1],host,title:`${label} | Online Admission · ${BRAND}`,desc:`${TAG} Apply online to ${label} through ${BRAND}.`})}
+ {const of=main&&!tenant&&offerByPath(path);if(of)return new Response(offerPage(of,env),{headers:htmlHeaders(true,{'cache-control':'public, max-age=300'},env)})}
  const p=BYPATH[path];if(p)return page(req,env,ctx,u,main,p);
  if(/\.[a-z0-9]{2,8}$/i.test(path)){
   const r=await env.ASSETS.fetch(req),ct=r.headers.get('content-type')||'';
