@@ -767,7 +767,7 @@ function canWrite(role,k){if(k==='id'||k==='created')return false;if(role==='Adm
 /* Settings > Access in index.html (saved in xc.acl, Admin only). It widens or narrows what a role may save.
    Guardians are never widened; the ledger stays with Admin and Accountant. Keep the lists equal to index.html. */
 const ACL_ADMIN=new Set(['settings','system','cfg','bkp','brand','campus','web','brep','bulk','exec','audit']),ACL_LEDGER=new Set(['finance','sadaqah','rcpt','ovr']);
-const ACL_OWN={students:['students'],marks:['students'],attend:['att','tatt'],staff:['staff'],exam:['m_exam'],lib:['m_lib'],tt:['m_tt'],ntc:['m_ntc']};
+const ACL_OWN={students:['students'],marks:['students','rx'],attend:['att','tatt'],staff:['staff'],exam:['m_exam'],lib:['m_lib'],tt:['m_tt'],ntc:['m_ntc']};
 const ACL_NODATA=new Set(['overview','chat','portal','ai','aia','notes','fbk','finance']);
 function aclWrite(role,k,acl,ph){
  /* switches are per person: acl['u:'+phone] overrides the role default acl[role] (keys the person has not set fall back to the role) */
@@ -800,6 +800,7 @@ function tabOn(role,k,acl,ph){
  const o=aclOf(acl,role,ph);return aclStrict(acl,role,ph)?o[k]===true:o[k]!==false}
 const SHELL=new Set(['id','created','inst','plan','cur','sn','users','xc','brand','xm']); /* needed just to open the app; users/xc/xm are filtered per person below */
 const PART_TABS={
+rx:['marks','exam','rcard'],
  students:['students','marks','attend','portal','ai','aia','finance','ovr','rcard','grade','gpa','credit','thesis','batch','mcq','idc','hifz','dept','mess','leave','ptm','ptt','hw','adm','trn','hst','alu','inv','exam','tt','cert','rep','fbk','notes'],
  staff:['staff','attend','hr','tt','exam','trn'],
  att:['attend','leave','rep'],tatt:['attend','hr'],notes:['notes'],fbk:['fbk'],chat:['chat'],routine:['tt','ptt'],hw:['hw'],
@@ -1933,7 +1934,7 @@ async function pkVerify(C){
   const cnt=new DataView(ad.buffer,ad.byteOffset+33,4).getUint32(0);if(pk.counter>0&&cnt<=pk.counter)return await bad();
   if(!(await verifyAssertion(pk,ad,cdj,sig)))return await bad();
   await sq(env,'UPDATE passkeys SET counter=? WHERE id=?',cnt,id).run();await trustDevice(env,sub,phone,fp,ip,netOf(C.req));
-  await r2log(env,'Passkey sign-in',`${sub} ${phone}`,ip);return sessResp(await issue(C,{sub,ph:phone,role:u.role},fp),{ok:true})
+  await r2log(env,'Passkey sign-in',`${sub} ${phone}`,ip);return sessResp(await issue(C,{sub,ph:phone,role:u.role},fp),{ok:true,phone})
  }catch(e){if(e instanceof Err)throw e;return await bad()}}
 const B32='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 function unb32(s){s=String(s).toUpperCase().replace(/[^A-Z2-7]/g,'');let bits=0,v=0;const o=[];for(const c of s){v=(v<<5)|B32.indexOf(c);bits+=5;if(bits>=8){o.push((v>>>(bits-8))&255);bits-=8}v&=(1<<bits)-1}return new Uint8Array(o)}
@@ -3003,11 +3004,30 @@ async function fRestore(C){
  await alert(env,ip,'Workspace restored',`${sub} from ${key}`);return J({ok:true,restored:keys.length})}
 
 /* ───────────── OAuth (Google redirect flow) ───────────── */
-async function oauthCallback(env,u){
+const ckv=(req,n)=>{const m=String(req.headers.get('cookie')||'').match(new RegExp('(?:^|;\\s*)'+n+'=([a-f0-9]{16,64})'));return m?m[1]:''};
+const G_STATE='cs_os=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax';
+/* accounts that carry the Google-verified e-mail; phone numbers never leave the server from here */
+async function gRows(env,mail){
+ const rows=(await sq(env,"SELECT sub,phone,role FROM ws_index WHERE mail=? ORDER BY CASE role WHEN 'Admin' THEN 0 ELSE 1 END,sub,phone LIMIT 20",mail).all()).results||[],n={};
+ return rows.map(r=>({...r,acct:(n[r.sub]=(n[r.sub]??-1)+1)}))}
+async function gTicket(C){const k=ckv(C.req,'cs_gk');return k?{k,t:JSON.parse(await C.env.KV.get('gk:'+k)||'null')}:{k,t:null}}
+async function oauthSession(C){
+ if(hitMem('gs:'+C.ip,30,600000))throw new Err(429,'rate limited');
+ const{t}=await gTicket(C);if(!t)throw new Err(410,'Google sign-in expired. Try again.',{code:'google_expired'});
+ return J({email:t.email,accounts:(await gRows(C.env,t.email)).map(r=>({sub:r.sub,role:r.role,acct:r.acct,tail:String(r.phone).slice(-3)}))})}
+/* {google:true} on a sign-in call: the server itself fills in the e-mail and phone. Password / passkey, lock-out and device code checks run unchanged. */
+const G_PATHS=new Set(['/api/ws/salt','/api/ws/login','/api/passkey/challenge','/api/passkey/verify']);
+async function gIdentity(C){
+ if(C.b.google!==true||!G_PATHS.has(C.path))return;
+ const{k,t}=await gTicket(C),sub=str(C.b.sub,40).toLowerCase();
+ const r=t&&(await gRows(C.env,t.email)).find(x=>x.sub===sub&&x.acct===(+C.b.acct||0));
+ if(!r)throw new Err(410,'Google sign-in expired. Try again.',{code:'google_expired'});
+ C.b.phone=r.phone;C.b.mail=t.email;C.gk=k}
+async function oauthCallback(env,u,req){
  const bad=c=>{c=String(c||'failed').replace(/[^\w-]/g,'').slice(0,48)||'failed';console.warn('[ClasSphera] Google sign-in failed: '+c);return Response.redirect(u.origin+'/#oauth_error:'+c,302)};
  try{const g=gcfg(env);if(!g.ok){console.warn('[ClasSphera] Google sign-in is not configured. Missing: '+g.missing.join(', '));return bad('not_configured')}
   const st=u.searchParams.get('state')||'',code=u.searchParams.get('code')||'',ge=u.searchParams.get('error');
-  const okState=st?!!(await env.KV.get('os:'+st)):false;if(st)await env.KV.delete('os:'+st);
+  const kind=st&&ckv(req,'cs_os')===st?await env.KV.get('os:'+st):null,okState=!!kind;if(okState)await env.KV.delete('os:'+st); /* only the browser that started the sign-in may finish it */
   if(ge)return bad(ge==='access_denied'?'access_denied':'google_'+ge);
   if(!okState)return bad('state_expired');
   if(!code)return bad('no_code');
@@ -3016,7 +3036,10 @@ async function oauthCallback(env,u){
   const pr=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:{authorization:'Bearer '+t.access_token}}),p=await pr.json().catch(()=>({}));
   if(!p.email)return bad('profile');
   if(p.email_verified!==true)return bad('email_not_verified');
-  const c=rnd(16);await env.KV.put('oc:'+c,JSON.stringify({email:p.email,name:p.name||''}),{expirationTtl:300});return Response.redirect(u.origin+'/#oauth:'+c,302)}
+  const go=(hash,extra)=>{const h=new Headers({location:u.origin+'/'+hash,'cache-control':'no-store'});h.append('set-cookie',G_STATE);if(extra)h.append('set-cookie',extra);return new Response(null,{status:302,headers:h})};
+  if(kind==='login'){const k=rnd(24);await env.KV.put('gk:'+k,JSON.stringify({email:String(p.email).toLowerCase()}),{expirationTtl:600});
+   return go('#google_login','cs_gk='+k+'; Path=/api; Max-Age=600; HttpOnly; Secure; SameSite=Strict')}
+  const c=rnd(16);await env.KV.put('oc:'+c,JSON.stringify({email:p.email,name:p.name||''}),{expirationTtl:300});return go('#oauth:'+c)}
  catch(e){console.error('[ClasSphera] Google callback exception: '+(e&&e.message));return bad('failed')}}
 async function oauthClaim(C){const k='oc:'+String(C.b.code||'').slice(0,40),v=await C.env.KV.get(k);if(!v)throw new Err(410,'expired');await C.env.KV.delete(k);return JR(v)}
 async function health(C){
@@ -3031,7 +3054,7 @@ async function health(C){
 
 /* ───────────── API router ───────────── */
 const R={
- '/api/telegram':telegram,'/api/qv/admin-reset':qvAdminReset,'/api/qv/inbox':qvInbox,'/api/oauth/claim':oauthClaim,'/api/id/new':idNew,'/api/subdomain/check':subCheck,
+ '/api/telegram':telegram,'/api/qv/admin-reset':qvAdminReset,'/api/qv/inbox':qvInbox,'/api/oauth/claim':oauthClaim,'/api/oauth/session':oauthSession,'/api/id/new':idNew,'/api/subdomain/check':subCheck,
  '/api/ws/create':wsCreate,'/api/ws/find':wsFind,'/api/ws/salt':wsSalt,'/api/ws/login':wsLogin,'/api/ws/load':wsLoad,'/api/ws/save':wsSave,'/api/ws/recover':wsRecover,'/api/ws/recover/enroll':recEnroll,
  '/api/otp/verify':otpVerify,'/api/session/check':sessCheck,'/api/promo/status':offerStatus,'/api/offer/apply':offerApply,'/api/session/logout':sessLogout,'/api/devices/list':devList,'/api/devices/revoke':devRevoke,'/api/devices/users':devUsers,'/api/devices/approve':devApprove,'/api/devices/clear':devClear,'/api/devices/risk':riskSet,
  '/api/passkey/challenge':pkChallenge,'/api/passkey/register':pkRegister,'/api/passkey/verify':pkVerify,'/api/mfa/totp/enable':totpEnable,'/api/mfa/totp/verify':totpVerify,
@@ -4307,9 +4330,9 @@ async function api(req,env,ctx,u,ip,tenant){
    if(p==='/api/oauth/google/start'){
     const g=gcfg(env);
     if(!g.ok){console.warn('[ClasSphera] Google sign-in is not configured. Missing Worker binding(s): '+g.missing.join(', '));return J({error:'Google sign-in is not configured on the server. Missing: '+g.missing.join(', ')+'.',missing:g.missing},503)}
-    const st=rnd(16);await env.KV.put('os:'+st,'1',{expirationTtl:600});
-    return J({url:'https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id:g.id,redirect_uri:u.origin+(u.searchParams.get('cb')==='auth'?'/auth/callback':'/api/oauth/google/callback'),response_type:'code',scope:'openid email profile',state:st,prompt:'select_account'})})}
-   if(p==='/api/oauth/google/callback')return await oauthCallback(env,u);
+    const st=rnd(16);await env.KV.put('os:'+st,u.searchParams.get('p')==='login'?'login':'signup',{expirationTtl:600});
+    return J({url:'https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id:g.id,redirect_uri:u.origin+(u.searchParams.get('cb')==='auth'?'/auth/callback':'/api/oauth/google/callback'),response_type:'code',scope:'openid email profile',state:st,prompt:'select_account'})},200,{'set-cookie':'cs_os='+st+'; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Lax'})}
+   if(p==='/api/oauth/google/callback')return await oauthCallback(env,u,req);
    if(p==='/api/inst/logo')return await instLogo(C);
    if(p==='/api/fee/verify')return await feeVerify(C);
    if(p==='/api/doc/verify')return await bxDocVerify(C);
@@ -4334,8 +4357,10 @@ async function api(req,env,ctx,u,ip,tenant){
   /* sign-in may name the institution by its Sovereign ID (links always use the address) */
   if(p!=='/api/ws/create'&&p!=='/api/subdomain/check'){const v=C.b.sub;if(typeof v==='string'&&SOVRX.test(v.trim())){const s=await sovSub(env,v);if(s)C.b.sub=s}}
   bg(C,pushDrain(env)); /* any request moves waiting notification batches along (throttled inside) */
+  await gIdentity(C);
   {const qb=await qvScope(C);if(qb)return qb}
   const res=await h(C),dur=Date.now()-t0;
+  if(C.gk&&res.headers.has('set-cookie'))await env.KV.delete('gk:'+C.gk); /* signed in: the Google ticket is used up */
   qvNote(C,res);
   if(dur>(+env.SLOW_MS||4000))bg(C,sysAlert(env,'PERF_SLOW',`${p} took ${dur} ms`,{key:p,ttl:1800,ip}));
   return res
@@ -4811,7 +4836,7 @@ const csApp={
   env=withKV(env);
   const u=new URL(req.url),host=u.hostname.toLowerCase(),ip=req.headers.get('cf-connecting-ip')||'unknown',tenant=tenantSub(host),main=host===APEX||!!tenant;
   if(u.protocol==='http:'&&main)return Response.redirect('https://'+u.host+u.pathname+u.search,301);
-  if(u.pathname==='/auth/callback'&&(req.method==='GET'||req.method==='HEAD'))return await oauthCallback(env,u);
+  if(u.pathname==='/auth/callback'&&(req.method==='GET'||req.method==='HEAD'))return await oauthCallback(env,u,req);
   if(u.pathname==='/otp-copy'&&(req.method==='GET'||req.method==='HEAD'))return new Response(req.method==='HEAD'?null:OTP_COPY_PAGE,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','x-robots-tag':'noindex, nofollow','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"}});
   if(u.pathname==='/2fa-guide'&&(req.method==='GET'||req.method==='HEAD'))return new Response(req.method==='HEAD'?null:otpGuidePage(u.searchParams.get('lang')),{headers:{'content-type':'text/html; charset=utf-8','cache-control':'public, max-age=300','referrer-policy':'no-referrer','x-robots-tag':'noindex, nofollow','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"}});
   if(u.pathname.startsWith('/api/'))return api(req,env,ctx,u,ip,tenant);
