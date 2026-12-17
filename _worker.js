@@ -2233,7 +2233,7 @@ async function planAuto(C){
  if(!trial){payId='PAY-'+rnd(5).toUpperCase();await sq(env,'INSERT INTO payments(id,sub,gateway,item,usd,txid,status,at) VALUES(?,?,?,?,?,?,?,?)',payId,sub,gw,item,usd,'stripe-auto','pending',iso()).run()}
  const ss=await stripeCall(env,'checkout/sessions','POST',arParams({item,usd,cur:'USD',sub,origin:u.origin,payId,trialEnd:trial}));
  return J({...view(),url:ss.url||null,trial:!!trial,firstCharge:trial?new Date(trial*1000).toISOString():null})}
-Object.assign(R,{'/api/plan/auto':planAuto});
+/* '/api/plan/auto' is registered below, right after R is defined (R is a const declared later in the file; using it here crashed the Worker at startup) */
 async function fRemind(C){
  const{b,env,ip}=C;if(!env.MASTER_KEY||!eq(b.key||'',env.MASTER_KEY)){await fail(env,ip,'founder reminders');throw new Err(403,'rejected')}
  return J({ok:true,sent:await planRemind(env)})}
@@ -3066,7 +3066,7 @@ async function pzDraftRoute(C){const t=await feeWho(C),{env,b}=C,who=t.who==='st
   await sq(env,'INSERT INTO pz_drafts(sub,sid,who,body,updated) VALUES(?,?,?,?,?) ON CONFLICT(sub,sid,who) DO UPDATE SET body=excluded.body,updated=excluded.updated',t.sub,t.sid,who,body,Date.now()).run();
   return J({ok:true})}
  throw new Err(400,'bad request')}
-Object.assign(R,{'/api/receipt/sign':pzRcSign,'/api/receipt/verify':pzRcVerify,'/api/g/draft':pzDraftRoute});
+Object.assign(R,{'/api/plan/auto':planAuto});Object.assign(R,{'/api/receipt/sign':pzRcSign,'/api/receipt/verify':pzRcVerify,'/api/g/draft':pzDraftRoute});
 /* ───────────── Brand Studio: signed document QR + public brand profile ─────────────
    POST /api/doc/sign   {sub,id,key,ds:[{i,t,n,w,a,d}]}  -> {items:[{j,s}]}   (Institution+; Admin/Teacher/Accountant)
    GET  /api/doc/verify?j=<b64url json>&s=<sig>          -> public verification page
