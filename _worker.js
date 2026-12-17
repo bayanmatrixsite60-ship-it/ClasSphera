@@ -882,12 +882,21 @@ async function planRemind(env,only){
   const until=r.until,left=Math.ceil((until-now)/864e5);
   if(!(until>now&&left>=1&&left<=7))continue;
   const k='prem:'+r.sub+':'+day;try{if(await env.KV.get(k))continue}catch{}
+  const pf=await arGet(env,r.sub);if(pf&&pf.on&&pf.mode==='card'&&left!==7&&left!==2)continue; /* card auto-renew: one notice a week before and one two days before the charge */
   if(tried++>=150)break;
   const us=await getJson(env,r.sub,'users'),a=Array.isArray(us)?us.find(u=>u&&u.role==='Admin'&&MAILRX.test(String(u.mail||''))):null;if(!a)continue;
   const pn=((/^(starter|institution pro|institution|campus|sovereign)/i.exec(String(r.item))||[])[0]||'Paid').replace(/\b\w/g,c=>c.toUpperCase()),end=new Date(until).toISOString().slice(0,10),url='https://'+r.sub+'.classphera.com';
   const en=`Your ClasSphera ${pn} plan ends in ${left} day${left>1?'s':''} (on ${end}). After that the workspace returns to the Free plan (up to 100 student records). Your data stays safe, but you cannot add students beyond the Free limit until you renew. Renew from Plans and pricing inside your workspace: ${url}`,
    bn=`আপনার ClasSphera ${pn} প্ল্যান আর ${left} দিন পরে (${end}) শেষ হবে। এরপর ওয়ার্কস্পেস ফ্রী প্ল্যানে (সর্বোচ্চ ১০০ শিক্ষার্থী) ফিরে যাবে। আপনার তথ্য নিরাপদ থাকবে, কিন্তু নবায়ন না করা পর্যন্ত ফ্রী সীমার বেশি শিক্ষার্থী যোগ করা যাবে না। ওয়ার্কস্পেসের Plans and pricing থেকে নবায়ন করুন: ${url}`;
-  const ok=await sendMail(env,a.mail,`ClasSphera: your ${pn} plan ends in ${left} day${left>1?'s':''}`,`<p>${X(en)}</p><p>${X(bn)}</p>`,en+'\n\n'+bn);
+  let sj=`ClasSphera: your ${pn} plan ends in ${left} day${left>1?'s':''}`,en2=en,bn2=bn;
+   if(pf&&pf.on){const amt=pf.cur==='BDT'?'৳'+(planBdt(pf.item)||'')+'':'$'+pf.usd,tm=arTerm(pf.item)==='annual'?['year','বছরের']:['month','মাসের'];
+    if(pf.mode==='card'){sj=`ClasSphera: your ${pn} plan renews on ${end}`;
+     en2=`Auto-renew is on. On ${end} your saved card will be charged ${amt} for the same ${pn} plan (one ${tm[0]}). You do not need to do anything. To stop it, open Plans and pricing in your workspace and switch Auto-renew off before that date: ${url}`;
+     bn2=`অটো-রিনিউ চালু আছে। ${end} তারিখে আপনার সংরক্ষিত কার্ড থেকে একই ${pn} প্ল্যানের (এক ${tm[1]}) জন্য ${amt} কাটা হবে। আপনাকে কিছু করতে হবে না। বন্ধ করতে চাইলে ওই তারিখের আগে ওয়ার্কস্পেসের Plans and pricing-এ গিয়ে Auto-renew বন্ধ করুন: ${url}`}
+    else{sj=`ClasSphera: renew your ${pn} plan in one tap`;
+     en2=`Your ${pn} plan ends in ${left} day${left>1?'s':''} (on ${end}). You asked for a renewal reminder, so your plan, price (${amt}) and payment method (${pf.gateway}) are already chosen. Open ${url}/#renew and finish the payment. Your remaining days are added to the new period. If you do not renew, the workspace returns to the Free plan.`;
+     bn2=`আপনার ${pn} প্ল্যান আর ${left} দিন পরে (${end}) শেষ হবে। আপনি নবায়নের রিমাইন্ডার চেয়েছিলেন, তাই প্ল্যান, দাম (${amt}) আর পেমেন্ট মাধ্যম (${pf.gateway}) আগেই ঠিক করা আছে। ${url}/#renew খুলে পেমেন্টটুকু শেষ করুন। বাকি দিনগুলো নতুন মেয়াদের সাথে যোগ হবে। নবায়ন না করলে ওয়ার্কস্পেস ফ্রী প্ল্যানে ফিরে যাবে।`}}
+  const ok=await sendMail(env,a.mail,sj,`<p>${X(en2)}</p><p>${X(bn2)}</p>`,en2+'\n\n'+bn2);
   if(ok){sent++;try{await env.KV.put(k,'1',{expirationTtl:172800})}catch{}}}
  return sent}
 /* ───────────── non-destructive data migrations + snapshots ───────────── */
@@ -1502,7 +1511,7 @@ nav{display:flex;justify-content:space-between;align-items:center;gap:12px;heigh
 :focus-visible{outline:3px solid var(--gold);outline-offset:2px;border-radius:8px}
 .hero{padding:46px 0 10px;text-align:center}
 .pill{display:inline-flex;align-items:center;gap:6px;border:1px solid #ffffff1c;background:#ffffff0a;border-radius:99px;padding:6px 14px;font-size:13px;color:#c9d0f0}
-h1{font-size:clamp(32px,6.4vw,58px);line-height:1.12;margin:20px auto 14px;letter-spacing:-.025em;max-width:860px;font-weight:800}
+h1{font-size:clamp(19px,6.2vw,52px);line-height:1.3;margin:20px auto 14px;letter-spacing:-.025em;max-width:980px;font-weight:800;text-wrap:balance}
 h1 em{font-style:normal;background:linear-gradient(90deg,var(--mint),var(--cy));-webkit-background-clip:text;background-clip:text;color:transparent}
 .lead{max-width:680px;margin:0 auto;color:var(--mu);font-size:17px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:22px 0 0}
@@ -2082,6 +2091,7 @@ async function checkout(C){
  if(await hit(env,'pay:'+ip,20,3600))throw new Err(429,'rate limited');
  const id='PAY-'+rnd(5).toUpperCase(),s=await auth(C),sub=s?s.sub:(wsn(b.sub)||null),txid=loc?trx+'|'+sender:str(b.txid,80);let url=null;
  if(/plan/i.test(item)&&!sub)throw new Err(401,'Sign in to your workspace to buy a plan');
+ const auto=b.auto===true&&/plan/i.test(item)&&!!sub;
  if(loc){let dup=null;try{dup=await sq(env,"SELECT id FROM payments WHERE txid LIKE ? AND status IN ('pending','paid') LIMIT 1",trx+'|%').first()}catch{}
   if(dup)throw new Err(409,'This TrxID was already submitted')}
  if(loc)await payIdx(env);
@@ -2091,12 +2101,14 @@ async function checkout(C){
    :await sq(env,'INSERT INTO payments(id,sub,gateway,item,usd,txid,status,at) VALUES(?,?,?,?,?,?,?,?)',id,sub,gw,item,usd,txid,'pending',iso()).run()}
  catch(e){if(/UNIQUE/i.test(String(e&&e.message)))throw new Err(409,'This TrxID was already submitted');throw new Err(503,'The server could not record this payment right now. The details were kept on this device.',{fallback:'local'})}
  if(loc&&!(ins&&ins.meta&&ins.meta.changes))throw new Err(409,'This TrxID was already submitted')
- if((gw==='Stripe'||gw==='Visa'||gw==='Mastercard')&&env.STRIPE_KEY){try{const r=await fetch('https://api.stripe.com/v1/checkout/sessions',{method:'POST',headers:{authorization:'Bearer '+env.STRIPE_KEY,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({mode:'payment','line_items[0][price_data][currency]':cur.toLowerCase(),'line_items[0][price_data][product_data][name]':item,'line_items[0][price_data][unit_amount]':String(Math.round(usd*100)),'line_items[0][quantity]':'1',success_url:C.u.origin+'/#dash',cancel_url:C.u.origin+'/#dash','metadata[payment_id]':id})});url=(await r.json()).url||null}catch{url=null}}
+ let autoOn=false,autoMode=null;
+ if(auto){try{const q=await arSave(env,sub,{gateway:gw,item:str(b.item,100),usd,cur});autoOn=true;autoMode=q.mode}catch(e){console.error('[ClasSphera] auto-renew preference not saved: '+(e&&e.message))}}
+ if((gw==='Stripe'||gw==='Visa'||gw==='Mastercard')&&env.STRIPE_KEY){try{const r=await fetch('https://api.stripe.com/v1/checkout/sessions',{method:'POST',headers:{authorization:'Bearer '+env.STRIPE_KEY,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams(autoOn&&autoMode==='card'?arParams({item:str(b.item,100),usd,cur,sub,origin:C.u.origin,payId:id}):{mode:'payment','line_items[0][price_data][currency]':cur.toLowerCase(),'line_items[0][price_data][product_data][name]':item,'line_items[0][price_data][unit_amount]':String(Math.round(usd*100)),'line_items[0][quantity]':'1',success_url:C.u.origin+'/#dash',cancel_url:C.u.origin+'/#dash','metadata[payment_id]':id})});url=(await r.json()).url||null}catch{url=null}}
  /* the wallet SMS may have been forwarded before this form was submitted */
  let paid=false;
  if(loc){try{const m=await env.KV.get('paysms:'+trx);if(m&&smsMatch(JSON.parse(m),{sender,taka})){await markPaid(C,id,'sms');paid=true}}catch{}}
  await tg(env,`💳 <b>Payment ${id}</b>${paid?' ✅ auto-verified':''}\n${X(item)} · ${cur==='BDT'?'৳'+taka+' (≈$'+usd+')':'$'+usd}\n${X(gw)} · TxID ${X(loc?trx:(txid||'-'))}${loc?' · from '+X(sender):''}\nWorkspace: ${X(sub||'visitor')}${b.institutionId?' · '+X(str(b.institutionId,40)):''}`);
- return J({status:paid?'verified':'pending',id,ref:id,gateway:gw,currency:cur,amount:cur==='BDT'?taka:usd,payTo:loc?PAY_NO(env):undefined,url,message:paid?'Payment confirmed':url?'Redirecting to secure checkout':loc?'Payment received for verification. Your plan turns on as soon as the transfer to '+PAY_NO(env)+' is confirmed.':'Payment recorded. Access activates once the founder verifies it.'})}
+ return J({status:paid?'verified':'pending',id,ref:id,gateway:gw,currency:cur,amount:cur==='BDT'?taka:usd,payTo:loc?PAY_NO(env):undefined,url,auto:autoOn?autoMode:false,message:paid?'Payment confirmed':url?'Redirecting to secure checkout':loc?'Payment received for verification. Your plan turns on as soon as the transfer to '+PAY_NO(env)+' is confirmed.':'Payment recorded. Access activates once the founder verifies it.'})}
 async function checkoutVerify(C){
  const{b,env,ip}=C;if(await hit(env,'payv:'+ip,240,3600))throw new Err(429,'rate limited');
  const id=str(b.ref,40).toUpperCase();if(!/^PAY-[A-Z0-9]{4,12}$/.test(id))throw new Err(400,'invalid reference');
@@ -2143,6 +2155,85 @@ async function markPaid(C,id,by){
  {const up=await sq(env,"UPDATE payments SET status='paid' WHERE id=? AND status<>'paid'",id).run();if(!(up.meta&&up.meta.changes))return r} /* two confirmations at the same moment: only the first one switches the plan on */
  if(r.sub&&/plan/i.test(r.item)){const plan={name:r.item,gateway:r.gateway,status:'paid',ref:r.id,until:new Date(Date.now()+(/annual/i.test(r.item)?366:31)*864e5).toISOString()};try{const eff=await confirmedPlan(env,r.sub).catch(()=>null);await mutatePart(env,r.sub,'plan',()=>eff||plan)}catch{}}
  await tg(env,`✅ <b>Payment ${X(id)} confirmed</b> by ${X(by)}\n${X(r.item)} · ${X(r.sub||'-')}`);return r}
+
+/* ───────────── auto-renew (opt-in, off until the administrator switches it on) ─────────────
+   Card (Stripe): a real Stripe subscription. Stripe charges the same card the same amount every month or year until it is switched off,
+   and every paid invoice becomes a normal 'paid' plan period (so periods stack exactly like a manual early renewal).
+   Stripe dashboard → Webhooks must send: checkout.session.completed, invoice.paid, invoice.payment_failed, customer.subscription.deleted.
+   bKash, Nagad, Rocket, PayPal and the rest cannot be charged by anyone but the payer: there the institution keeps a ready-made one-tap
+   renewal (same plan, same price, same method) and gets reminders by e-mail, and pays itself. Nothing here ever charges a wallet. */
+const ARK=sub=>'arn:'+sub,AR_CARD=new Set(['Stripe','Visa','Mastercard']);
+const arTerm=item=>/annual/i.test(String(item))?'annual':'monthly';
+async function arGet(env,sub){try{const v=await env.KV.get(ARK(sub));return v?JSON.parse(v):null}catch{return null}}
+async function arPut(env,sub,o){await env.KV.put(ARK(sub),JSON.stringify(o))}
+async function stripeCall(env,path,method,params){
+ const r=await fetch('https://api.stripe.com/v1/'+path,{method,headers:{authorization:'Bearer '+env.STRIPE_KEY,'content-type':'application/x-www-form-urlencoded'},body:params?new URLSearchParams(params):undefined}),j=await r.json().catch(()=>({}));
+ if(!r.ok){const e=new Err(502,(j.error&&j.error.message)||'Stripe request failed');e.code=j.error&&j.error.code;throw e}return j}
+async function arCancelStripe(env,id){if(!id||!env.STRIPE_KEY)return;try{await stripeCall(env,'subscriptions/'+encodeURIComponent(id),'DELETE')}catch(e){if(e.code!=='resource_missing')throw e}}
+async function arMail(env,sub,subject,en,bn){
+ try{const us=await getJson(env,sub,'users'),a=Array.isArray(us)?us.find(u=>u&&u.role==='Admin'&&MAILRX.test(String(u.mail||''))):null;if(!a)return false;
+  return await sendMail(env,a.mail,subject,`<p>${X(en)}</p><p>${X(bn)}</p>`,en+'\n\n'+bn)}catch{return false}}
+const arParams=o=>{const p={mode:'subscription',client_reference_id:o.sub,success_url:o.origin+'/#dash',cancel_url:o.origin+'/#dash','metadata[sub]':o.sub,'metadata[auto]':'1','subscription_data[metadata][sub]':o.sub,'subscription_data[metadata][auto]':'1',payment_method_collection:'always',
+  'line_items[0][price_data][currency]':String(o.cur||'USD').toLowerCase(),'line_items[0][price_data][product_data][name]':o.item+' (auto-renew)','line_items[0][price_data][unit_amount]':String(Math.round(o.usd*100)),'line_items[0][price_data][recurring][interval]':arTerm(o.item)==='annual'?'year':'month','line_items[0][quantity]':'1'};
+ if(o.payId)p['metadata[payment_id]']=o.payId;if(o.trialEnd)p['subscription_data[trial_end]']=String(o.trialEnd);return p};
+/* remember what the institution chose: same plan, same price, same method. For a card the preference turns 'on' only when Stripe confirms the card (webhook). */
+async function arSave(env,sub,f){
+ const old=await arGet(env,sub)||{},card=AR_CARD.has(f.gateway)&&!!env.STRIPE_KEY;
+ if(!card&&old.stripeSub){await arCancelStripe(env,old.stripeSub);old.stripeSub=''}
+ const live=!!(old.on&&old.mode==='card'&&old.stripeSub),p={...old,...f,mode:card?'card':'remind',on:card?live:true,pending:card&&!live,at:iso()};
+ await arPut(env,sub,p);return p}
+async function arActivate(env,sub,o){
+ const p=await arGet(env,sub);if(!p||!AR_CARD.has(p.gateway)||!o.subscription)return;
+ const prev=p.stripeSub&&p.stripeSub!==o.subscription?p.stripeSub:'';
+ await arPut(env,sub,{...p,on:true,pending:false,mode:'card',stripeSub:String(o.subscription),stripeCust:String(o.customer||''),since:iso(),fail:null});
+ await env.KV.put('ars:'+o.subscription,sub);
+ if(prev){try{await arCancelStripe(env,prev)}catch(e){console.error('[ClasSphera] old subscription not cancelled: '+(e&&e.message))}}
+ await arMail(env,sub,'ClasSphera: auto-renew is on',`Auto-renew is now on for your ${p.item}. Your card will be charged ${'$'+p.usd} every ${arTerm(p.item)==='annual'?'year':'month'} for the same plan until you switch it off in Plans and pricing.`,`আপনার ${p.item}-এর অটো-রিনিউ চালু হয়েছে। আপনি Plans and pricing থেকে বন্ধ না করা পর্যন্ত একই প্ল্যানের জন্য প্রতি ${arTerm(p.item)==='annual'?'বছর':'মাসে'} আপনার কার্ড থেকে ${'$'+p.usd} কাটা হবে।`)}
+async function arRenewed(C,o){
+ const env=C.env,sub=await env.KV.get('ars:'+o.subscription);if(!sub)return;
+ const p=await arGet(env,sub);if(!p||!p.item)return;
+ const tx='inv:'+str(o.id,60),dup=await sq(env,'SELECT id FROM payments WHERE txid=? LIMIT 1',tx).first();if(dup)return; /* Stripe may send an event twice: one invoice is one period */
+ const id='PAY-'+rnd(5).toUpperCase();
+ await sq(env,'INSERT INTO payments(id,sub,gateway,item,usd,txid,status,at) VALUES(?,?,?,?,?,?,?,?)',id,sub,p.gateway||'Stripe',p.item,p.usd,tx,'pending',iso()).run();
+ await markPaid(C,id,'auto-renew');
+ await arPut(env,sub,{...p,fail:null,last:{at:iso(),id,amount:Math.round(+(o.amount_paid||0))/100}});
+ await arMail(env,sub,'ClasSphera: your plan was renewed',`Your ${p.item} was renewed automatically. We charged $${p.usd} to your saved card. Receipt reference: ${id}.`,`আপনার ${p.item} স্বয়ংক্রিয়ভাবে নবায়ন হয়েছে। সংরক্ষিত কার্ড থেকে $${p.usd} কাটা হয়েছে। রশিদ রেফারেন্স: ${id}।`)}
+async function arFailed(C,o){
+ const env=C.env,sub=await env.KV.get('ars:'+o.subscription);if(!sub)return;const p=await arGet(env,sub);if(!p)return;
+ await arPut(env,sub,{...p,fail:{at:iso()}});
+ const url='https://'+sub+'.classphera.com';
+ await arMail(env,sub,'ClasSphera: auto-renew payment failed',`We could not charge your card for the automatic renewal of your ${p.item}. Stripe will try again in the next days. You can also renew by hand any time: ${url}`,`${p.item}-এর অটো-রিনিউয়ের জন্য আপনার কার্ড থেকে টাকা কাটা যায়নি। Stripe আগামী কয়েক দিনে আবার চেষ্টা করবে। চাইলে নিজেও যেকোনো সময় নবায়ন করতে পারেন: ${url}`);
+ await tg(env,`⚠️ <b>Auto-renew failed</b>\n${X(p.item)} · ${X(sub)}`)}
+async function arEnded(C,o){
+ const env=C.env,sub=await env.KV.get('ars:'+o.id);if(!sub)return;const p=await arGet(env,sub);
+ if(!p||p.stripeSub!==o.id)return; /* switched off by the institution itself: already recorded */
+ await arPut(env,sub,{...p,on:false,pending:false,stripeSub:'',ended:iso()});
+ await arMail(env,sub,'ClasSphera: auto-renew stopped',`Auto-renew for your ${p.item} has stopped because the card payment could not be completed. Your plan stays active until its end date. Renew from Plans and pricing: https://${sub}.classphera.com`,`কার্ড পেমেন্ট সম্পন্ন না হওয়ায় ${p.item}-এর অটো-রিনিউ বন্ধ হয়ে গেছে। মেয়াদ শেষ হওয়া পর্যন্ত প্ল্যান চালু থাকবে। Plans and pricing থেকে নবায়ন করুন: https://${sub}.classphera.com`)}
+async function planAuto(C){
+ const{b,env,u}=C,sub=wsn(b.sub);if(!SUBRX.test(sub))throw new Err(401,'unauthorized');
+ await tenantAuth(C,sub,['Admin']);await qvGuard(C,sub);
+ if(await hit(env,'planauto:'+C.ip,60,3600))throw new Err(429,'rate limited');
+ const act=String(b.action||'get'),cur=await paidPlan(env,sub);let p=await arGet(env,sub);
+ const view=()=>({ok:true,on:!!(p&&p.on),pending:!!(p&&p.pending&&!p.on),mode:p&&p.mode||null,gateway:p&&p.gateway||null,item:p&&p.item||null,usd:p&&p.usd||null,cur:p&&p.cur||null,fail:p&&p.fail||null,last:p&&p.last||null,plan:cur?cur.name:null,until:cur?cur.until:null,card:!!env.STRIPE_KEY});
+ if(act==='get')return J(view());
+ if(act==='off'){
+  if(p&&p.stripeSub){await arCancelStripe(env,p.stripeSub)} /* if Stripe cannot be reached this throws, so the screen never says 'off' while the card could still be charged */
+  p={...(p||{}),on:false,pending:false,stripeSub:'',off_at:iso()};await arPut(env,sub,p);
+  bg(C,dbAudit(env,'AUTO_RENEW_OFF',sub,C.ip));return J(view())}
+ if(act!=='on')throw new Err(400,'unknown action');
+ if(!cur||planTierOf(cur.name)<1)throw new Err(409,'Buy a plan first, then switch on auto-renew');
+ const gw=gateOf(b.gateway)||(p&&p.gateway)||gateOf(cur.gateway);if(!gw||!GATES.includes(gw))throw new Err(400,'Choose a payment method');
+ const item=str(cur.name,100).replace(/\s*\[(?:BDT|USD)\]\s*$/,''),usd=planUsd(item);if(usd==null)throw new Err(409,'This plan cannot be renewed automatically');
+ const loc=MANUAL_GW.has(gw),cc=loc?'BDT':'USD',card=AR_CARD.has(gw)&&!!env.STRIPE_KEY;
+ if(card&&p&&p.on&&p.mode==='card'&&p.stripeSub&&p.gateway===gw)return J(view());
+ p=await arSave(env,sub,{gateway:gw,item,usd,cur:cc});
+ if(!card){bg(C,dbAudit(env,'AUTO_RENEW_ON',sub,C.ip));return J(view())}
+ /* card: the card is collected now. When the paid period still has more than 2 days left, the first charge waits for its end date (Stripe trial_end); otherwise it is charged now and the days are added after the current period. */
+ const until=Date.parse(cur.until),trial=until-Date.now()>49*36e5?Math.floor(until/1000):0;let payId='';
+ if(!trial){payId='PAY-'+rnd(5).toUpperCase();await sq(env,'INSERT INTO payments(id,sub,gateway,item,usd,txid,status,at) VALUES(?,?,?,?,?,?,?,?)',payId,sub,gw,item,usd,'stripe-auto','pending',iso()).run()}
+ const ss=await stripeCall(env,'checkout/sessions','POST',arParams({item,usd,cur:'USD',sub,origin:u.origin,payId,trialEnd:trial}));
+ return J({...view(),url:ss.url||null,trial:!!trial,firstCharge:trial?new Date(trial*1000).toISOString():null})}
+Object.assign(R,{'/api/plan/auto':planAuto});
 async function fRemind(C){
  const{b,env,ip}=C;if(!env.MASTER_KEY||!eq(b.key||'',env.MASTER_KEY)){await fail(env,ip,'founder reminders');throw new Err(403,'rejected')}
  return J({ok:true,sent:await planRemind(env)})}
@@ -2157,7 +2248,13 @@ async function stripeHook(C){
  const k=await crypto.subtle.importKey('raw',u8(sec),{name:'HMAC',hash:'SHA-256'},false,['sign']);
  if(!eq(hex(await crypto.subtle.sign('HMAC',k,u8(t[1]+'.'+raw))),v[1]))throw new Err(400,'bad signature');
  let ev={};try{ev=JSON.parse(raw)}catch{}
- if(ev.type==='checkout.session.completed'){const id=ev.data&&ev.data.object&&ev.data.object.metadata&&ev.data.object.metadata.payment_id;if(id)await markPaid(C,String(id).slice(0,40),'stripe')}
+ const o=(ev.data&&ev.data.object)||{},md=o.metadata||{};
+ if(ev.type==='checkout.session.completed'){
+  if(md.payment_id&&o.payment_status!=='unpaid')await markPaid(C,String(md.payment_id).slice(0,40),'stripe');
+  if(o.mode==='subscription'&&md.auto==='1'&&SUBRX.test(wsn(md.sub))&&o.subscription)await arActivate(env,wsn(md.sub),o)}
+ else if(ev.type==='invoice.paid'&&o.billing_reason==='subscription_cycle'&&o.subscription)await arRenewed(C,o); /* the first invoice of a new subscription is the purchase itself (handled above) */
+ else if(ev.type==='invoice.payment_failed'&&o.subscription)await arFailed(C,o);
+ else if(ev.type==='customer.subscription.deleted')await arEnded(C,o)
  return J({received:true})}
 
 /* ───────────── backups (R2) ───────────── */
@@ -2176,7 +2273,7 @@ function normFees(f){f=isO(f)?f:{};const items=(Array.isArray(f.items)?f.items:[
  return{...f,items,cur:/^[A-Z]{3}$/.test(String(f.cur||''))?f.cur:'BDT'}}
 function proj(d,who){
  d=JSON.parse(JSON.stringify(d||{}));
- if(who==='student'){const r=d.rec||{},i=d.inst||{},s=d.stu||{};d={v:d.v,at:d.at,inst:{name:i.name,type:i.type,logo:i.logo,cctv:false},stu:{id:s.id,name:s.name,cls:s.cls,house:s.house,photo:s.photo},marks:d.marks||{},rec:{lesson:r.lesson||[],module:r.module||[],task:r.task||[]},quran:d.quran||'',board:Array.isArray(d.board)?d.board.slice(0,20):[]}}
+ if(who==='student'){const r=d.rec||{},i=d.inst||{},s=d.stu||{};d={v:d.v,at:d.at,inst:{name:i.name,type:i.type,logo:i.logo,cctv:false},stu:{id:s.id,name:s.name,cls:s.cls,house:s.house,photo:s.photo},marks:d.marks||{},rec:{lesson:r.lesson||[],module:r.module||[],task:r.task||[]},quran:d.quran||'',board:Array.isArray(d.board)?d.board.slice(0,20):[],tier:Math.max(0,Math.min(5,Math.floor(+d.tier)||0)),att:isO(d.att)?d.att:{},exams:Array.isArray(d.exams)?d.exams.slice(0,10):[],fees:(()=>{const f=normFees(d.fees);return{items:f.items,paid:f.paid==null?null:+f.paid||0,cur:f.cur}})()}} /* the student sees only his own attendance, exam dates and fee status (no payment numbers, no CCTV); tier is set by the server in gSync from the confirmed plan */
  else{if(!(d.inst&&d.inst.cctv))d.cam='';d.fees=normFees(d.fees)}
  return d}
 const hx=(v,n)=>typeof v==='string'&&new RegExp('^[0-9a-f]{'+n+'}$').test(v);
@@ -2188,6 +2285,8 @@ async function gSync(C){
   rows.push({id,ph:String(s.ph||'').replace(/\D/g,'').slice(-10),gh:hx(s.gh,64)?s.gh:'',gs:hx(s.gs,16)?s.gs:'',sh:hx(s.sh,64)?s.sh:'',ss:hx(s.ss,16)?s.ss:'',gk:hx(s.gk,64)?s.gk:'',sk:hx(s.sk,64)?s.sk:'',d:s.d})}
  if(list.length&&!rows.length)throw new Err(400,'no valid students');
  /* the guardian portal shows what the server's fee book says: the fee list, this month's payment and every unpaid month or due. The app's own copy is not used for them. */
+ const cpl=await confirmedPlan(env,sub).catch(()=>null),ptier=planTierOf(cpl&&cpl.name); /* the plan decides which student tools open in the student portal; a value sent by the app is overwritten */
+ for(const r of rows)r.d.tier=ptier;
  if(rows.length){await dueSeedBulk(env,C.ip,sub,2000);const book=await finBook(env,sub),stm=await dueStatements(env,book,rows.map(r=>r.id)),now=dueYM();
   for(const r of rows){const x=stm.get(r.id);if(!x)continue;const f=isO(r.d.fees)?r.d.fees:(r.d.fees={}),cu=/^[A-Z]{3}$/.test(String(f.cur||''))?f.cur:'BDT';
    f.items=x.items;f.paid=x.paidNow;
@@ -4258,8 +4357,8 @@ const ALLSOL=[['Student records','Profiles, guardians, residence and results.'],
 const OSL=[['Data layer','One isolated workspace per institution, stored under its own subdomain.'],['Identity layer','Four roles with separate permissions and token sessions that end on inactivity.'],['Intelligence layer','AI papers, lesson plans, merit lists and progress analytics.'],['Communication layer','Guardian alerts under your branded sender name and secure messaging.']];
 const HELP=[['Set up your institution','Sign up, choose a subdomain, and save the recovery code shown once at the end.'],['Add team members','Settings and team: add teachers and accountants and choose what each can open.'],['Add students and staff','Lists start empty. Press Add on Students or Staff.'],['Enter marks','Marksheets: type a subject, enter scores, and the merit list updates.'],['Collect fees','Finance vault lists students with a fee set. Press Collect to log it and print a receipt.'],['Locked out?','Contact the QVMPXT founder. A master key regenerates the administrator password.']];
 const TRUST=[['Isolated workspaces','Each institution lives on its own subdomain with its own data, never shared.'],['Role-based access','Admins, teachers, accountants and guardians each see only what they need.'],['Encrypted ledger','Finance records are sealed with AES-256 before they are stored.'],['Founder threat alerts','Suspicious sign-ins and injection attempts are logged and reported at once.']];
-const TERMS=['ClasSphera is operated by QVMPXT. Each institution owns the records it enters and must keep its administrator credentials and recovery code safe.','Subscriptions renew on the cycle you choose. A payment counts as received only after the payment gateway confirms it.','Attempts to break into or tamper with any workspace are logged and reported to the founder.'];
-const PRIVACY=['Last updated: 17 December 2026. This is a plain-language summary of how ClasSphera handles information. It applies worldwide.','Who we are. ClasSphera is operated by QVMPXT. For student, guardian and staff records, the institution that uses ClasSphera decides what is entered and why, and we process it on its behalf. For account, billing, security and website data, we decide how it is used.','How we use it. To provide and run the service, send the alerts your institution chooses, protect accounts and investigate abuse, process payments and send renewal reminders, answer support, and meet legal obligations. We do not use student or guardian data for advertising or marketing profiles, and we never sell personal data.','Legal bases. Where laws such as the GDPR apply: performing our contract with your institution, our legitimate interest in security and preventing abuse, your consent for optional features such as Sign in with Google, and legal obligations.','Who we share it with. Cloudflare (hosting, database, network security, bot protection and the AI report assistant), Resend (service e-mails), Telegram (security alerts and feedback to the founder, which carry device and browser details so abuse can be looked into), Stripe (card payments), Google (optional sign-in and web fonts), WhatsApp (only when you or your institution choose to send a message there) and public directories used when an institution is looked up (only the search text is sent). The AI report assistant sends the figures you choose to an AI model on Cloudflare to draft text; ClasSphera does not use your records to train AI models.','International transfers. Our providers run on global networks, so information may be processed in other countries. Where the law requires it, we rely on safeguards such as standard contractual clauses.','Security. Each institution lives in its own isolated workspace. Admins, teachers, accountants and guardians each see only what they need. Finance records are sealed with AES-256 before they are stored. Sign-in supports passkeys and one-time codes, with trusted devices and session locks. Locked out? Each institution gets a recovery code when it signs up and can use it to get back in. If an institution has lost everything and has nothing left, the founder can take the necessary steps once the institution applies for it, so nothing is lost and nothing is leaked. No system is perfectly secure; if an incident affects your data we will tell the affected institution and, where the law requires, the authorities.','Retention. We keep information while an institution’s account is active. Institutions can export their records and ask us to delete them; deleted data leaves our live systems and then ages out of backups. Billing records and security logs are kept only as long as needed for legal, accounting and security reasons.','Your rights. You can ask to access, correct, delete, restrict or object to the use of your information, receive it in a portable format, and withdraw consent at any time. You may also complain to your local data-protection authority. Students and guardians should contact their institution first. We do not sell or share personal information as defined by California privacy law.','Children and student data. ClasSphera is a tool for institutions, and much of its data concerns minors. The institution is responsible for having the right to enter that data and for informing guardians. We do not market to children.','Cookies and local storage. We use a secure session cookie, trusted-device records, your language and theme choices and an on-device copy of your workspace for offline use. Cloudflare’s bot check may set its own cookies. We use no advertising or cross-site tracking cookies.','Changes. When we make material changes we update the date above and notify institutions in the app or by e-mail before they take effect.','Contact. marufchowdhury579@gmail.com or +880 1347-272307, or use the Feedback portal in the app. This page is a plain-language summary and is not legal advice.'];
+const TERMS=["Last updated: 17 December 2026.", "Accepting these terms. These terms apply when you create a workspace or use ClasSphera, which is operated by QVMPXT. If you do not agree, please do not use the service. Whoever registers an institution must be an adult and authorised to act for it.", "Accounts and security. Give correct information and keep it up to date. Keep passwords, one-time codes, PINs and the recovery code secret. The institution decides who gets which role, and removes access when someone leaves. Tell us quickly if you suspect someone else has got into your account.", "Your data. Each institution owns the records it enters. We claim no ownership of them. We use them only to run, protect and support the service. The institution must have the right to enter the data, especially children’s data, and must inform guardians. You can export your records as Excel, CSV or PDF. Keep your own copy of important records.", "What is not allowed. Breaking into, probing or tampering with any workspace or the service. Uploading unlawful, harmful or abusive content, or anything you have no right to use. Sending spam, or messaging guardians without a proper reason. Copying, reselling or imitating ClasSphera without written permission. Attempts to break in or tamper are logged and reported to the founder.", "Free and paid plans. The Free plan covers up to 100 student records and needs no card. Each plan has its own limits and features, shown on the Pricing page. Add-ons such as transport or devices are agreed and billed separately. Special offers follow the conditions shown with the offer.", "Payment and renewal. Paid plans are bought monthly or yearly. A payment counts only after it is confirmed. Auto-renew is optional and off until you switch it on; with a card it charges the same card the same amount each period, and you can switch it off any time. Without it, you choose when to renew. If you renew early, your remaining days are added. When a plan ends, the workspace returns to the Free plan. Your data stays, but you cannot add students beyond the Free limit. A new price never changes a period you have already paid for.", "Payment problems and refunds. If you were charged twice, paid the wrong amount or your plan did not start, write to us with the transaction ID. We will check it and put right any mistake. Any refund right you have under the law stays unaffected.", "Messages, AI and outside services. The institution is responsible for what it sends to guardians, students and staff. AI drafts can be wrong. Check them before you use them. Payment, messaging and sign-in services run by others follow their own terms.", "Availability and changes. We work to keep ClasSphera running and safe, but cannot promise it will never stop or have errors. Maintenance, networks and events beyond our control can interrupt it. We may improve, change or retire features, and will give notice of major changes.", "Suspension and closing. You may stop using ClasSphera at any time and ask us to delete your workspace. Export your records first. We may limit or suspend a workspace that breaks these terms, puts others at risk or breaks the law. Where it is safe and lawful, we will tell you why and let you respond.", "Limits of liability. As far as the law allows, we are not liable for indirect losses, and our total liability is limited to what you paid us in the previous 12 months. Nothing here removes a right that the law does not allow to be removed.", "Disputes and updates. If there is a disagreement, write to us first so we can try to settle it. Applicable law still protects you. When we make important changes, we update the date and tell institutions in the app or by e-mail before they take effect.", "Contact. marufchowdhury579@gmail.com or +880 1347-272307."];
+const PRIVACY=['Last updated: 17 December 2026. This is a plain-language summary of how ClasSphera handles information. It applies worldwide.','Who we are. ClasSphera is operated by QVMPXT. For student, guardian and staff records, the institution that uses ClasSphera decides what is entered and why, and we process it on its behalf. For account, billing, security and website data, we decide how it is used.','How we use it. To provide and run the service, send the alerts your institution chooses, protect accounts and investigate abuse, process payments and send renewal reminders, answer support, and meet legal obligations. We do not use student or guardian data for advertising or marketing profiles, and we never sell personal data.','Legal bases. Where laws such as the GDPR apply: performing our contract with your institution, our legitimate interest in security and preventing abuse, your consent for optional features such as Sign in with Google, and legal obligations.','International transfers. Our providers run on global networks, so information may be processed in other countries. Where the law requires it, we rely on safeguards such as standard contractual clauses.','Security. Each institution lives in its own isolated workspace. Admins, teachers, accountants and guardians each see only what they need. Finance records are sealed with AES-256 before they are stored. Sign-in supports passkeys and one-time codes, with trusted devices and session locks. Locked out? Each institution gets a recovery code when it signs up and can use it to get back in. If an institution has lost everything and has nothing left, the founder can take the necessary steps once the institution applies for it, so nothing is lost and nothing is leaked. No system is perfectly secure; if an incident affects your data we will tell the affected institution and, where the law requires, the authorities.','Retention. We keep information while an institution’s account is active. Institutions can export their records and ask us to delete them; deleted data leaves our live systems and then ages out of backups. Billing records and security logs are kept only as long as needed for legal, accounting and security reasons.','Your rights. You can ask to access, correct, delete, restrict or object to the use of your information, receive it in a portable format, and withdraw consent at any time. You may also complain to your local data-protection authority. Students and guardians should contact their institution first. We do not sell or share personal information as defined by California privacy law.','Children and student data. ClasSphera is a tool for institutions, and much of its data concerns minors. The institution is responsible for having the right to enter that data and for informing guardians. We do not market to children.','Cookies and local storage. We use a secure session cookie, trusted-device records, your language and theme choices and an on-device copy of your workspace for offline use. Our bot check may set its own cookies. We use no advertising or cross-site tracking cookies.','Changes. When we make material changes we update the date above and notify institutions in the app or by e-mail before they take effect.','Contact. marufchowdhury579@gmail.com or +880 1347-272307, or use the Feedback portal in the app. This page is a plain-language summary and is not legal advice.'];
 const ENT=[
 ["ver","Version History & One-Click Rollback","Integrity-checked copies of your records saved on your device. Compare a copy with today and restore it."],
 ["rbac","Access Control & Activity Log","See who has access, what each of the four roles can open, and a log of finance and device actions."],
@@ -4292,7 +4391,7 @@ const PAGES=[
  pg('/help','help','','Help & Support','Your plan and support','Sign in to ClasSphera to see your institution plan, everything it includes, your usage and how to reach support.',()=>`${H1('Your plan and support')}<p class="text-sm mu">Sign in to your workspace to see your current plan and everything it includes.</p><p class="mt-3"><a href="mailto:${FOUNDER_MAIL}">${FOUNDER_MAIL}</a> · <a href="tel:${FOUNDER_PHONE}">${FOUNDER_PHONE}</a></p>`,'0.6'),
  pg('/feedback','fb','','Feedback Portal','Feedback portal','Send ideas, problems or praise privately to the ClasSphera founder together with your institution’s details.',()=>`${H1('Feedback portal')}<p class="text-sm mb-4 mu">Sent privately to the founder with your institution’s details.</p>`,'0.3','yearly'),
  pg('/terms','terms','','Terms of Use','Terms of use','Terms of use for ClasSphera, operated by QVMPXT: record ownership, subscriptions, payments and workspace security.',()=>`${H1('Terms of use')}${paras(TERMS)}`,'0.3','yearly'),
- pg('/privacy','privacy','','Privacy','Privacy','ClasSphera privacy policy: what we collect, how we use it, who we share it with, how it is secured and your rights. Applies worldwide.',()=>`${H1('Privacy')}${paras(PRIVACY)}`,'0.3','yearly')];
+ pg('/privacy','privacy','','Privacy','Privacy','ClasSphera privacy policy: what we collect, how we use it, how it is secured and your rights. Applies worldwide.',()=>`${H1('Privacy')}${paras(PRIVACY)}`,'0.3','yearly')];
 const BYPATH=Object.fromEntries(PAGES.map(p=>[p.path,p]));
 const VIEWPATH={home:'/',products:'/products',sol:'/solutions',price:'/pricing',os:'/connected-os',help:'/help',fb:'/feedback',terms:'/terms',privacy:'/privacy',connect:'/connect',admit:'/admission',enterprise:'/enterprise',guard:'/guardian-signup'};
 const INITHASH=Object.fromEntries(PAGES.filter(p=>p.path!=='/'&&(p.hash||p.v!=='home')).map(p=>[p.path,p.hash||(p.v==='enterprise'&&p.path!=='/enterprise'?'enterprise:'+p.path.split('/')[2]:p.v)]));
@@ -6007,7 +6106,7 @@ async function emgRoute(req, env, ctx, ip) {
 }
 
 const EMG_GUARD_POST = new Set(['/api/ws/salt', '/api/ws/login', '/api/ws/recover', '/api/ws/recover/enroll', '/api/ws/create', '/api/oauth/claim', '/api/otp/verify', '/api/passkey/challenge', '/api/passkey/verify', '/api/passkey/register',
-  '/api/mfa/totp/verify', '/api/mfa/totp/enable', '/api/g/login', '/api/g/otp', '/api/g/quick', '/api/devices/approve', '/api/qv/admin-reset', '/api/checkout', '/api/checkout/verify', '/api/pay/sms']);
+  '/api/mfa/totp/verify', '/api/mfa/totp/enable', '/api/g/login', '/api/g/otp', '/api/g/quick', '/api/devices/approve', '/api/qv/admin-reset', '/api/checkout', '/api/checkout/verify', '/api/pay/sms', '/api/plan/auto']);
 const EMG_GUARD_GET = new Set(['/api/oauth/google/start', '/api/oauth/google/callback', '/auth/callback']);
 const emgSay = (api, code, status, msg) => api
   ? new Response(JSON.stringify({ error: msg, code }), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'retry-after': '300' } })
