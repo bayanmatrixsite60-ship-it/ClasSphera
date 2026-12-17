@@ -226,7 +226,7 @@ const SCHEMA=[
  'DROP TABLE IF EXISTS stu_alias']] /* no trace of an old key is kept, only the fact that an institution's keys were replaced */
 ,['5.3',['ALTER TABLE admission_extra ADD COLUMN brn TEXT']] /* birth registration number of an online admission form */
 ,['5.4',['CREATE TABLE IF NOT EXISTS web_inst(id TEXT PRIMARY KEY,name TEXT NOT NULL,type TEXT NOT NULL DEFAULT \'Others\',city TEXT NOT NULL DEFAULT \'\',country TEXT NOT NULL DEFAULT \'\',web TEXT NOT NULL DEFAULT \'\',fb TEXT NOT NULL DEFAULT \'\',li TEXT NOT NULL DEFAULT \'\',ig TEXT NOT NULL DEFAULT \'\',src TEXT NOT NULL DEFAULT \'web\',hay TEXT NOT NULL DEFAULT \'\',hits INTEGER NOT NULL DEFAULT 1,created INTEGER NOT NULL,seen_at INTEGER NOT NULL)','CREATE TABLE IF NOT EXISTS web_tok(t TEXT NOT NULL,id TEXT NOT NULL,PRIMARY KEY(t,id)) WITHOUT ROWID']] /* own institution directory grown from web finds (Facebook, LinkedIn, Instagram, sites): web_tok is a word index so a search reads only the matching words, never the whole table */
-,['5.5',['ALTER TABLE web_inst ADD COLUMN ext TEXT NOT NULL DEFAULT \'\'','CREATE INDEX IF NOT EXISTS idx_web_inst_ext ON web_inst(ext)']] /* ext = the source's own id (OSM node/way/relation or Wikidata Q-number) so a renamed institution is recognised and updated instead of duplicated */
+,['5.5',['ALTER TABLE web_inst ADD COLUMN ext TEXT NOT NULL DEFAULT \'\'','CREATE INDEX IF NOT EXISTS idx_web_inst_ext ON web_inst(ext)']] /* ext = the source's own id (OSM node/way/relation or Wikidata Q-number) so a renamed institution is recognised and updated instead of duplicated */,['5.6',["CREATE TABLE IF NOT EXISTS offer_apps(id TEXT PRIMARY KEY,offer TEXT NOT NULL,sub TEXT NOT NULL,name TEXT,role TEXT,inst TEXT,addr TEXT,students TEXT,at TEXT,status TEXT NOT NULL DEFAULT 'new',ip TEXT,UNIQUE(offer,sub))",'CREATE INDEX IF NOT EXISTS idx_offer_apps_offer ON offer_apps(offer,status,at)']] /* launch-offer applications: one per workspace per offer; status new | approved | rejected (a rejected one frees its seat) */
 ];
 let MIGRATED=null;
 function migrate(env){
@@ -1297,24 +1297,24 @@ const OFFERS=[{
  "plan": "Campus",
  "priceItem": "Campus plan annual",
  "months": 12,
- "defaultEnd": "2027-03-31",
+ "defaultEnd": "2027-01-31",
  "defaultWa": "8801347272307",
  "image": "/icon-512.png",
  "title": "Hello Product Hunt | ClasSphera: Campus plan free for 1 year",
- "desc": "ClasSphera runs fees, attendance, results and guardian messages for schools and madrasas, in Bangla and English. Product Hunt launch offer: Campus plan free for one year.",
+ "desc": "ClasSphera runs fees, attendance, results and guardian messages for schools and madrasas, in 13 languages with 10 ways to pay. Product Hunt launch offer: Campus plan free for one year.",
  "ogTitle": "ClasSphera on Product Hunt: Campus plan free for 1 year",
- "ogDesc": "Fees, attendance, results and guardian messages in one place, built for schools and madrasas.",
+ "ogDesc": "Every fee, every attendance, every guardian in one quiet system. 13 languages, 10 ways to pay.",
  "hello": [
   "👋 Hello Product Hunt",
   "👋 হ্যালো প্রোডাক্ট হান্ট"
  ],
  "h1": [
-  "One place for fees, attendance, results and <em>guardian messages</em>",
-  "ফি আদায়, হাজিরা, ফলাফল ও <em>অভিভাবক-বার্তা</em> এক জায়গায়"
+  "Every fee. Every attendance. Every guardian. <em>One system that quietly remembers.</em>",
+  "প্রতিটি ফি, প্রতিটি হাজিরা, প্রতিটি অভিভাবক। <em>একটি ব্যবস্থা, যা নীরবে সব মনে রাখে।</em>"
  ],
  "lead": [
-  "ClasSphera is built for schools, madrasas and colleges. Phone-first, in Bangla and English, with bKash, Nagad and Rocket payments.",
-  "ClasSphera স্কুল, মাদ্রাসা ও কলেজের জন্য তৈরি। ফোন-কেন্দ্রিক, বাংলা ও ইংরেজিতে, bKash, Nagad ও Rocket পেমেন্টসহ।"
+  "A campus without borders. It speaks 13 languages, takes payment 10 ways, from bKash and Nagad to Visa, PayPal and Bitcoin, and keeps working even when the network goes quiet.",
+  "সীমানাহীন এক ক্যাম্পাস। ১৩টি ভাষায় কথা বলে, ১০টি উপায়ে পেমেন্ট নেয়, bKash ও Nagad থেকে Visa, PayPal আর Bitcoin পর্যন্ত। নেটওয়ার্ক চুপ করে গেলেও থেমে থাকে না।"
  ],
  "pill": [
   "Launch offer for the Product Hunt community",
@@ -1430,8 +1430,35 @@ const offerByPath=p=>OFFERS.find(o=>o.paths.includes(p))||null;
 const offerCfg=(env,o)=>{const k=o.env,end=/^\d{4}-\d{2}-\d{2}$/.test(String(env[k+'_END']||''))?String(env[k+'_END']):o.defaultEnd,seats=parseInt(env[k+'_SEATS'],10)||0,wa=String(env[k+'_WA']||o.defaultWa).replace(/\D/g,'').slice(0,15);return{on:String(env[k+'_ON']||'1')!=='0'&&Date.now()<=Date.parse(end+'T23:59:59Z'),end,wa,seats:seats>0?Math.min(100000,seats):0}};
 async function offerStatus(C){const o=offerByCode(C.b&&C.b.code)||(C.b&&C.b.code?null:OFFERS[0]);
  if(!o)return J({ok:false,error:'unknown offer'},404,{'cache-control':'no-store'});
- const c=offerCfg(C.env,o);
- return J({ok:true,code:o.id,open:c.on,end:c.end,seats:c.seats,plan:o.plan,months:o.months,path:o.paths[0],banner:{en:o.banner[0],bn:o.banner[1]},value:{usd:planUsd(o.priceItem),bdt:planBdt(o.priceItem)}},200,{'cache-control':'no-store'})}
+ const c=offerCfg(C.env,o);let used=0;
+ if(c.seats>0){try{used=await offerUsed(C.env,o)}catch{}}
+ const left=c.seats>0?Math.max(0,c.seats-used):0,full=c.seats>0&&left<1;
+ return J({ok:true,code:o.id,open:c.on&&!full,full,left,end:c.end,seats:c.seats,plan:o.plan,months:o.months,path:o.paths[0],banner:{en:o.banner[0],bn:o.banner[1]},value:{usd:planUsd(o.priceItem),bdt:planBdt(o.priceItem)}},200,{'cache-control':'no-store'})}
+const offerUsed=async(env,o)=>+((await sq(env,"SELECT COUNT(*) c FROM offer_apps WHERE offer=? AND status<>'rejected'",o.id).first())||{}).c||0;
+const OFFER_STUDENTS=['Up to 100','101 to 500','501 to 1,500','1,501 to 4,000','More than 4,000'];
+/* A launch-offer application is stored first, then WhatsApp opens. The seat limit (<env>_SEATS) is enforced inside the INSERT itself,
+   so two applications arriving at the same instant can never go past it. One application per workspace; sending it again returns the same reference. */
+async function offerApply(C){
+ const{b,env,ip}=C;
+ if(hitMem('oap:'+ip,10,3600000))throw new Err(429,'Too many attempts. Please try again later.');
+ const o=offerByCode(b&&b.code)||(b&&b.code?null:OFFERS[0]);if(!o)throw new Err(404,'Unknown offer');
+ const c=offerCfg(env,o);if(!c.on)throw new Err(410,'This launch offer has ended');
+ const s=(v,n)=>String(v==null?'':v).replace(/[\u0000-\u001f\u007f]+/g,' ').replace(/\s+/g,' ').trim().slice(0,n);
+ const name=s(b.name,80),role=s(b.role,60),inst=s(b.inst,120),addr=s(b.addr,200),students=s(b.students,40);
+ let ws=s(b.ws,80).toLowerCase().replace(/^https?:\/\//,'').replace(/[\/?#].*$/,'').replace(/\.classphera\.(com|pages\.dev)$/,'');
+ if(name.length<2||role.length<2||inst.length<3||addr.length<10||!OFFER_STUDENTS.includes(students))throw new Err(400,'Please complete every field.');
+ if(!SUBRX.test(ws)||SOVRX.test(ws)||RESERVED.includes(ws))throw new Err(400,'This is not a valid workspace name.');
+ if(hitMem('oaw:'+ws,5,3600000))throw new Err(429,'Too many attempts. Please try again later.');
+ if(!(await dbInst(env,ws)))throw new Err(400,'No workspace with this name exists yet. Create your free workspace first.');
+ const have=await sq(env,'SELECT id FROM offer_apps WHERE offer=? AND sub=?',o.id,ws).first();
+ if(have)return J({ok:true,already:true,ref:have.id});
+ const id=o.env+'-'+[...crypto.getRandomValues(new Uint8Array(5))].map(x=>AL[x%32]).join('');
+ await sq(env,"INSERT INTO offer_apps(id,offer,sub,name,role,inst,addr,students,at,status,ip) SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,'new',?10 WHERE NOT EXISTS(SELECT 1 FROM offer_apps WHERE offer=?2 AND sub=?3) AND (?11<=0 OR (SELECT COUNT(*) FROM offer_apps WHERE offer=?2 AND status<>'rejected')<?11)",id,o.id,ws,name,role,inst,addr,students,iso(),String(ip||'').slice(0,64),c.seats).run();
+ const row=await sq(env,'SELECT id FROM offer_apps WHERE offer=? AND sub=?',o.id,ws).first();
+ if(!row)throw new Err(410,'All spots for this offer have been taken');
+ if(row.id===id){const used=c.seats>0?await offerUsed(env,o).catch(()=>0):0;
+  try{await tg(env,'🎓 <b>New launch-offer application</b> '+X(id)+'\n<b>Offer:</b> '+X(o.id)+(c.seats>0?' ('+used+'/'+c.seats+')':'')+'\n<b>Name:</b> '+X(name)+'\n<b>Role:</b> '+X(role)+'\n<b>Institution:</b> '+X(inst)+'\n<b>Address:</b> '+X(addr)+'\n<b>Students:</b> '+X(students)+'\n<b>Workspace:</b> '+X(ws)+'.classphera.com\n<i>Review, then confirm on WhatsApp. To free a seat: UPDATE offer_apps SET status=\'rejected\' WHERE id=\''+X(id)+'\'</i>')}catch{}}
+ return J({ok:true,already:row.id!==id,ref:row.id})}
 const OFFER_TPL=String.raw`<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -1552,7 +1579,7 @@ footer{border-top:1px solid #ffffff10;padding:26px 0 34px;margin-top:56px;text-a
 <span class="pill" data-bn="__HELLO_BN__">__HELLO_EN__</span>
 <h1 data-bn="__H1_BN__">__H1_EN__</h1>
 <p class="lead" data-bn="__LEAD_BN__">__LEAD_EN__</p>
-<div class="chips"><span data-bn="💳 কার্ড লাগে না">💳 No card needed</span><span data-bn="📅 ১২ মাস">📅 12 months</span><span data-bn="🗣️ বাংলা ও ইংরেজি">🗣️ Bangla &amp; English</span><span data-bn="📲 bKash · Nagad · Rocket">📲 bKash · Nagad · Rocket</span></div>
+<div class="chips"><span data-bn="💳 কার্ড লাগে না">💳 No card needed</span><span data-bn="📅 ১২ মাস">📅 12 months</span><span data-bn="🗣️ ১৩টি ভাষা">🗣️ 13 languages</span><span data-bn="🌍 বিকাশ থেকে Bitcoin">🌍 bKash to Bitcoin</span></div>
 </div>
 <main id="main">
 <section class="offer rv" id="offer" aria-live="polite">
@@ -1608,7 +1635,7 @@ __FAQ__
 <script>
 (function(){
 var D=document,$=function(i){return D.getElementById(i)},L='en',S=null,ST='load',WA='__WA__',CODE='__CODE__',HW=false;
-var REF=(CODE==='producthunt'?'PH':CODE.toUpperCase().slice(0,4))+'-'+Math.random().toString(36).slice(2,7).toUpperCase();
+var REF='',LASTU='';
 var nl=/^bn/i.test(navigator.language||'');
 try{var sv=localStorage.getItem('cs_ph_lang');L=(sv==='bn'||sv==='en')?sv:(nl?'bn':'en')}catch(e){L=nl?'bn':'en'}
 function tx(en,bn){return L==='bn'?bn:en}
@@ -1620,7 +1647,7 @@ function render(){
  var bn=L==='bn',closed=ST==='closed',left,sub,cta,d;
  if(ST==='open'&&S){d=dl(S.end);
   left=bn?'আবেদন চলছে · শেষ তারিখ '+dt(S.end)+(d>0&&d<=120?' · আর '+n(d)+' দিন':''):'Applications open · closes '+dt(S.end)+(d>0&&d<=120?' · '+n(d)+' days left':'');
-  if(S.seats>0)left+=bn?' · সীমিত '+n(S.seats)+'টি প্রতিষ্ঠান':' · limited to '+n(S.seats)+' institutions'}
+  if(S.seats>0&&typeof S.left==='number')left+=bn?' · '+n(S.seats)+'টির মধ্যে '+n(S.left)+'টি আসন বাকি':' · '+n(S.left)+' of '+n(S.seats)+' spots left'}
  else if(closed){left=bn?__CLOSED_BN__:__CLOSED_EN__}
  else{left=bn?'আবেদন করুন, নিশ্চিতকরণ আসবে WhatsApp-এ।':'Apply, and we confirm on WhatsApp.'}
  sub=closed?(bn?'আপনি এখনও বিনামূল্যে শুরু করে যেকোনো সময় আপগ্রেড করতে পারেন।':'You can still start free and upgrade any time.'):(bn?'কার্ডের প্রয়োজন নেই। আমরা প্রতিটি আবেদন নিজে দেখে WhatsApp-এ জানাই, তারপর প্ল্যান চালু করি।':'No card needed. We review every application ourselves, confirm on WhatsApp, then switch the plan on.');
@@ -1695,16 +1722,30 @@ function gate(go){
   (WS.st==='busy'&&WS.p?WS.p:wsRun()).then(function(){$('er').textContent='';fin()});return}
  fin()}
 function showOk(copied){
- var o=$('ok');o.className='okb';
- o.textContent=copied?(tx('Copied. Paste it into WhatsApp to +','কপি হয়েছে। এটি +')+WA+tx('. Reference: ','-এ পাঠান। রেফারেন্স: ')+REF):(tx('Your reference: ','আপনার রেফারেন্স: ')+REF+tx(' · Send the message in WhatsApp to finish.',' · WhatsApp-এ বার্তাটি পাঠিয়ে দিন।'))}
-$('go').onclick=function(){gate(function(t){
- var u='https://wa.me/'+WA+'?text='+encodeURIComponent(t),w=null;
- showOk(false);
+ var o=$('ok');o.className='okb';o.textContent='';
+ var p=D.createElement('span');
+ p.textContent=copied?(tx('Copied. Paste it into WhatsApp to +','কপি হয়েছে। এটি +')+WA+tx('. Reference: ','-এ পাঠান। রেফারেন্স: ')+REF):(tx('Application saved. Your reference: ','আবেদন জমা হয়েছে। আপনার রেফারেন্স: ')+REF+tx(' · Send the message in WhatsApp to finish.',' · WhatsApp-এ বার্তাটি পাঠিয়ে দিন।'));
+ o.appendChild(p);
+ if(!copied&&LASTU){var a=D.createElement('a');a.className='btn wa';a.style.cssText='margin-top:12px;display:flex';a.href=LASTU;a.target='_blank';a.rel='noopener';a.textContent=tx('Open WhatsApp','WhatsApp খুলুন');o.appendChild(a)}}
+function register(next){
+ var g=$('go'),c=$('cp');g.disabled=c.disabled=true;$('er').textContent=tx('Saving your application…','আবেদন জমা হচ্ছে…');
+ var fin=function(){g.disabled=c.disabled=false};
+ fetch('/api/offer/apply',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:CODE,name:v('fn'),role:v('fr'),inst:v('fi'),addr:v('fa'),students:v('fs'),ws:WS.sub})}).then(function(r){return r.json().catch(function(){return{}}).then(function(j){return[r.status,j||{}]})}).then(function(a){
+  fin();var st=a[0],j=a[1];
+  if(st===200&&j.ok&&j.ref){REF=j.ref;$('er').textContent='';next();return}
+  if(st===410){S=S||{};S.full=true;ST='closed';$('er').textContent='';render();try{window.scrollTo(0,0)}catch(e){}return}
+  if(st===429){$('er').textContent=tx('Too many attempts. Please try again in a while.','অনেকবার চেষ্টা হয়েছে। কিছুক্ষণ পরে আবার চেষ্টা করুন।');return}
+  if(st===400&&j.error){$('er').textContent=j.error;wsRun();return}
+  $('er').textContent=tx('Could not save your application. Please try again.','আবেদন জমা দেওয়া যায়নি। আবার চেষ্টা করুন।')
+ }).catch(function(){fin();$('er').textContent=tx('No connection. Check your internet and try again.','ইন্টারনেট সংযোগ নেই। সংযোগ দেখে আবার চেষ্টা করুন।')})}
+$('go').onclick=function(){gate(function(){register(function(){
+ var t=build(),u='https://wa.me/'+WA+'?text='+encodeURIComponent(t),w=null;
+ LASTU=u;showOk(false);
  try{w=window.open(u,'_blank')}catch(e){}
- if(w){try{w.opener=null}catch(e){}}else location.href=u})};
-$('cp').onclick=function(){gate(function(t){
- var ok=function(){showOk(true)},no=function(){var o=$('ok');o.className='okb';o.textContent=t};
- try{navigator.clipboard.writeText(t).then(ok,no)}catch(e){no()}})};
+ if(w){try{w.opener=null}catch(e){}}})})};
+$('cp').onclick=function(){gate(function(){register(function(){
+ var t=build(),ok=function(){showOk(true)},no=function(){var o=$('ok');o.className='okb';o.textContent=t};
+ try{navigator.clipboard.writeText(t).then(ok,no)}catch(e){no()}})})};
 REQ.forEach(function(id){
  var el=$(id);
  el.addEventListener(id==='fs'?'change':'input',function(){
@@ -2893,7 +2934,7 @@ async function health(C){
 const R={
  '/api/telegram':telegram,'/api/qv/admin-reset':qvAdminReset,'/api/qv/inbox':qvInbox,'/api/oauth/claim':oauthClaim,'/api/id/new':idNew,'/api/subdomain/check':subCheck,
  '/api/ws/create':wsCreate,'/api/ws/find':wsFind,'/api/ws/salt':wsSalt,'/api/ws/login':wsLogin,'/api/ws/load':wsLoad,'/api/ws/save':wsSave,'/api/ws/recover':wsRecover,'/api/ws/recover/enroll':recEnroll,
- '/api/otp/verify':otpVerify,'/api/session/check':sessCheck,'/api/promo/status':offerStatus,'/api/session/logout':sessLogout,'/api/devices/list':devList,'/api/devices/revoke':devRevoke,'/api/devices/users':devUsers,'/api/devices/approve':devApprove,'/api/devices/clear':devClear,'/api/devices/risk':riskSet,
+ '/api/otp/verify':otpVerify,'/api/session/check':sessCheck,'/api/promo/status':offerStatus,'/api/offer/apply':offerApply,'/api/session/logout':sessLogout,'/api/devices/list':devList,'/api/devices/revoke':devRevoke,'/api/devices/users':devUsers,'/api/devices/approve':devApprove,'/api/devices/clear':devClear,'/api/devices/risk':riskSet,
  '/api/passkey/challenge':pkChallenge,'/api/passkey/register':pkRegister,'/api/passkey/verify':pkVerify,'/api/mfa/totp/enable':totpEnable,'/api/mfa/totp/verify':totpVerify,
  '/api/preferences':prefs,'/api/schema/fields':schemaFields,'/api/audit':clientEvent,'/api/sync':clientEvent,
  '/api/notify':notifyLegacy,'/api/notify/sms':notifyCh,'/api/notify/whatsapp':notifyCh,'/api/notify/push':notifyCh,
@@ -4218,7 +4259,7 @@ const OSL=[['Data layer','One isolated workspace per institution, stored under i
 const HELP=[['Set up your institution','Sign up, choose a subdomain, and save the recovery code shown once at the end.'],['Add team members','Settings and team: add teachers and accountants and choose what each can open.'],['Add students and staff','Lists start empty. Press Add on Students or Staff.'],['Enter marks','Marksheets: type a subject, enter scores, and the merit list updates.'],['Collect fees','Finance vault lists students with a fee set. Press Collect to log it and print a receipt.'],['Locked out?','Contact the QVMPXT founder. A master key regenerates the administrator password.']];
 const TRUST=[['Isolated workspaces','Each institution lives on its own subdomain with its own data, never shared.'],['Role-based access','Admins, teachers, accountants and guardians each see only what they need.'],['Encrypted ledger','Finance records are sealed with AES-256 before they are stored.'],['Founder threat alerts','Suspicious sign-ins and injection attempts are logged and reported at once.']];
 const TERMS=['ClasSphera is operated by QVMPXT. Each institution owns the records it enters and must keep its administrator credentials and recovery code safe.','Subscriptions renew on the cycle you choose. A payment counts as received only after the payment gateway confirms it.','Attempts to break into or tamper with any workspace are logged and reported to the founder.'];
-const PRIVACY=['Last updated: 17 December 2026. This is a plain-language summary of how ClasSphera handles information. It applies worldwide.','Who we are. ClasSphera is operated by QVMPXT. For student, guardian and staff records, the institution that uses ClasSphera decides what is entered and why, and we process it on its behalf. For account, billing, security and website data, we decide how it is used.','What we collect. Account and sign-in details (name, phone, e-mail, role, verification events); the records your institution enters (students, guardians, staff, attendance, marks, hostel and meal records, notices, messages, files); guardian phone numbers, used only to send the alerts your institution triggers; fee records, receipts and transaction IDs; device and security data (IP address, approximate country, browser and device type, time zone); and the feedback you send us.','Security alerts and feedback sent to the founder include device and browser details to help investigate abuse.','How we use it. To provide and run the service, send the alerts your institution chooses, protect accounts and investigate abuse, process payments and send renewal reminders, answer support, and meet legal obligations. We do not use student or guardian data for advertising or marketing profiles, and we never sell personal data.','Legal bases. Where laws such as the GDPR apply: performing our contract with your institution, our legitimate interest in security and preventing abuse, your consent for optional features such as Sign in with Google, and legal obligations.','Who we share it with. Cloudflare (hosting, database, network security, bot protection and the AI report assistant), Resend (service e-mails), Telegram (security alerts and feedback to the founder), Stripe (card payments), Google (optional sign-in and web fonts), WhatsApp (only when you or your institution choose to send a message there) and public directories used when an institution is looked up (only the search text is sent). The AI report assistant sends the figures you choose to an AI model on Cloudflare to draft text; ClasSphera does not use your records to train AI models.','International transfers. Our providers run on global networks, so information may be processed in other countries. Where the law requires it, we rely on safeguards such as standard contractual clauses.','Security. Each institution lives in its own isolated workspace. Admins, teachers, accountants and guardians each see only what they need. Finance records are sealed with AES-256 before they are stored. Sign-in supports passkeys and one-time codes, with trusted devices and session locks. No system is perfectly secure; if an incident affects your data we will tell the affected institution and, where the law requires, the authorities.','Retention. We keep information while an institution’s account is active. Institutions can export their records and ask us to delete them; deleted data leaves our live systems and then ages out of backups. Billing records and security logs are kept only as long as needed for legal, accounting and security reasons.','Your rights. You can ask to access, correct, delete, restrict or object to the use of your information, receive it in a portable format, and withdraw consent at any time. You may also complain to your local data-protection authority. Students and guardians should contact their institution first. We do not sell or share personal information as defined by California privacy law.','Children and student data. ClasSphera is a tool for institutions, and much of its data concerns minors. The institution is responsible for having the right to enter that data and for informing guardians. We do not market to children.','Cookies and local storage. We use a secure session cookie, trusted-device records, your language and theme choices and an on-device copy of your workspace for offline use. Cloudflare’s bot check may set its own cookies. We use no advertising or cross-site tracking cookies.','Changes. When we make material changes we update the date above and notify institutions in the app or by e-mail before they take effect.','Contact. marufchowdhury579@gmail.com or +880 1347-272307, or use the Feedback portal in the app. This page is a plain-language summary and is not legal advice.'];
+const PRIVACY=['Last updated: 17 December 2026. This is a plain-language summary of how ClasSphera handles information. It applies worldwide.','Who we are. ClasSphera is operated by QVMPXT. For student, guardian and staff records, the institution that uses ClasSphera decides what is entered and why, and we process it on its behalf. For account, billing, security and website data, we decide how it is used.','How we use it. To provide and run the service, send the alerts your institution chooses, protect accounts and investigate abuse, process payments and send renewal reminders, answer support, and meet legal obligations. We do not use student or guardian data for advertising or marketing profiles, and we never sell personal data.','Legal bases. Where laws such as the GDPR apply: performing our contract with your institution, our legitimate interest in security and preventing abuse, your consent for optional features such as Sign in with Google, and legal obligations.','Who we share it with. Cloudflare (hosting, database, network security, bot protection and the AI report assistant), Resend (service e-mails), Telegram (security alerts and feedback to the founder, which carry device and browser details so abuse can be looked into), Stripe (card payments), Google (optional sign-in and web fonts), WhatsApp (only when you or your institution choose to send a message there) and public directories used when an institution is looked up (only the search text is sent). The AI report assistant sends the figures you choose to an AI model on Cloudflare to draft text; ClasSphera does not use your records to train AI models.','International transfers. Our providers run on global networks, so information may be processed in other countries. Where the law requires it, we rely on safeguards such as standard contractual clauses.','Security. Each institution lives in its own isolated workspace. Admins, teachers, accountants and guardians each see only what they need. Finance records are sealed with AES-256 before they are stored. Sign-in supports passkeys and one-time codes, with trusted devices and session locks. Locked out? Each institution gets a recovery code when it signs up and can use it to get back in. If an institution has lost everything and has nothing left, the founder can take the necessary steps once the institution applies for it, so nothing is lost and nothing is leaked. No system is perfectly secure; if an incident affects your data we will tell the affected institution and, where the law requires, the authorities.','Retention. We keep information while an institution’s account is active. Institutions can export their records and ask us to delete them; deleted data leaves our live systems and then ages out of backups. Billing records and security logs are kept only as long as needed for legal, accounting and security reasons.','Your rights. You can ask to access, correct, delete, restrict or object to the use of your information, receive it in a portable format, and withdraw consent at any time. You may also complain to your local data-protection authority. Students and guardians should contact their institution first. We do not sell or share personal information as defined by California privacy law.','Children and student data. ClasSphera is a tool for institutions, and much of its data concerns minors. The institution is responsible for having the right to enter that data and for informing guardians. We do not market to children.','Cookies and local storage. We use a secure session cookie, trusted-device records, your language and theme choices and an on-device copy of your workspace for offline use. Cloudflare’s bot check may set its own cookies. We use no advertising or cross-site tracking cookies.','Changes. When we make material changes we update the date above and notify institutions in the app or by e-mail before they take effect.','Contact. marufchowdhury579@gmail.com or +880 1347-272307, or use the Feedback portal in the app. This page is a plain-language summary and is not legal advice.'];
 const ENT=[
 ["ver","Version History & One-Click Rollback","Integrity-checked copies of your records saved on your device. Compare a copy with today and restore it."],
 ["rbac","Access Control & Activity Log","See who has access, what each of the four roles can open, and a log of finance and device actions."],
