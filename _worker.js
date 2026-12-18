@@ -298,7 +298,6 @@ const BN_CAT=[
  [/EMERGENCY SHIELD.*GUARD ON/i,'warn','স্বয়ংক্রিয় সুরক্ষা ২০ মিনিটের জন্য চালু হয়েছে।','অনেক নেটওয়ার্ক থেকে একসাথে ভুল পাসওয়ার্ডে প্রবেশের চেষ্টা হয়েছে (পাসওয়ার্ড অনুমানের আক্রমণ)।','২০ মিনিট পর নিজে বন্ধ হবে। লগইন সমস্যার অভিযোগ এলে বুঝবেন এটাই কারণ।'],
  [/EMERGENCY SHIELD.*(INSTITUTION FROZEN|SESSIONS ENDED|MOVE|ON\b)/i,'warn','একটা জরুরি সুরক্ষা ব্যবস্থা চালু বা বদলানো হয়েছে।','নিয়ন্ত্রণ কক্ষ থেকে কেউ এটা করেছে, বার্তায় তার সময় ও কারণ আছে।','আপনি করে থাকলে কিছু করতে হবে না। না করে থাকলে নিয়ন্ত্রণ কক্ষের পাসওয়ার্ড বদলান।'],
  [/EMERGENCY SHIELD/i,'warn','জরুরি সুরক্ষা ব্যবস্থা কিছু একটা করেছে।','বার্তার নিচের বিবরণে কারণ লেখা আছে।','বিবরণ পড়ে দেখুন।'],
- [/NEW INSTITUTION REGISTERED|New Institution Registered/i,'ok','একটা নতুন প্রতিষ্ঠান নিবন্ধন করেছে।','কেউ সাইন-আপ ফর্ম পূরণ করে নতুন ওয়ার্কস্পেস খুলেছে। এটাই আপনার প্রচারের ফল।','প্রতিষ্ঠানের নাম, ফোন ও ইমেইল দেখে প্রয়োজনে যোগাযোগ করে স্বাগত জানান।'],
  [/RUNTIME_ERROR/,'warn','কারো ব্রাউজারে সাইটের একটা JavaScript ত্রুটি হয়েছে।','সাধারণ কারণ: ব্রাউজার বা ফোনের সমস্যা, দুর্বল নেটওয়ার্ক, অথবা Facebook/Messenger-এর ভেতরের ব্রাউজার।','একবার এলে ঠিক আছে। একই ত্রুটি বারবার এলে, বা Chrome থেকেও এলে, ডেভেলপারকে বিবরণ দিন।',p=>/FB_IAB|FBAV|Script error/i.test(p)?['ok','Facebook বা Messenger-এর ভেতরের ব্রাউজারে "Script error." এসেছে। এর বিস্তারিত ব্রাউজার লুকিয়ে রাখে।','সাইট নিজে ঠিক আছে। এটা আপনার কোডের ত্রুটি নয়। শেয়ার করা লিংক Chrome-এ খুলতে বললে এটা কমে।']:null],
  [/PERF_SLOW/,'warn','একটা অনুরোধ সাধারণের চেয়ে ধীরে সাড়া দিয়েছে (৪ সেকেন্ডের বেশি)।','সার্ভারে বেশি চাপ, ভারী কাজ, বা ডাটাবেস ধীর হলে এমন হয়।','একবার এলে চিন্তা নেই। একই পথে বারবার এলে ডেভেলপারকে জানান।',p=>{const m=/(\S+) took (\d+) ms/.exec(p);if(!m)return null;const ms=+m[2],heavy=/import|export|backup|restore|report|migrate|bulk/i.test(m[1]);return heavy&&ms<30000?['ok',`"${m[1]}" ভারী কাজ (ডেটা ইমপোর্ট বা ব্যাকআপ)। এতে ${Math.round(ms/1000)} সেকেন্ড লাগা স্বাভাবিক।`,'কিছু করতে হবে না।']:ms>=15000?['bad',`"${m[1]}" ${Math.round(ms/1000)} সেকেন্ড নিয়েছে, যা অনেক বেশি।`,'ডেভেলপারকে এই পথের নাম জানান। বারবার হলে ব্যবহারকারীরা সাইট আটকে যাচ্ছে বলবে।']:null}],
  [/WORKER_EXCEPTION|PAGE_EXCEPTION/,'bad','সার্ভারের কোডে একটা অপ্রত্যাশিত ত্রুটি হয়েছে।','কোডের ভুল, অথবা ডেটাবেস বা বাইরের সেবা থেকে অস্বাভাবিক উত্তর আসা।','কোন পথে হয়েছে তা বার্তায় আছে। বারবার হলে ডেভেলপারকে পাঠান। একবার হয়ে আর না এলে চিন্তা কম।'],
@@ -4723,7 +4722,8 @@ const notFound=()=>new Response('<!doctype html><html lang="en"><head><meta char
 function tenantSub(host){for(const r of ROOTS){if(host.endsWith('.'+r)){const s=host.slice(0,-(r.length+1));if(SUBRX.test(s)&&!RESERVED.includes(s))return s}}return null}
 async function page(req,env,ctx,u,main,p,o){
  o=o||{};const host=o.host||u.hostname,cache=typeof caches!=='undefined'?caches.default:null,ck=new Request('https://cache.classphera.invalid/'+APP_V+'/'+host+p.path+(o.sub?'?t='+o.sub+'&n='+encodeURIComponent(o.title||''):''));
- if(cache){const h=await cache.match(ck);if(h)return new Response(h.body,{status:200,headers:htmlHeaders(main,{},env)})}
+ const inm=String(req.headers.get('if-none-match')||''),same=t=>!!t&&inm.split(',').some(x=>x.trim().replace(/^W\//,'')===t); /* same page as the visitor already holds: answer 304 (a few hundred bytes instead of the whole page) */
+ if(cache){const h=await cache.match(ck);if(h){const et=h.headers.get('etag')||'';if(same(et))return new Response(null,{status:304,headers:htmlHeaders(main,{etag:et},env)});return new Response(h.body,{status:200,headers:htmlHeaders(main,et?{etag:et}:{},env)})}}
  const base=await env.ASSETS.fetch(new Request(u.origin+'/'));if(!base.ok)return base;
  const url=o.sub?`https://${host}/`:SITE+(p.path==='/'?'/':p.path),T=o.sub?{title:o.title,desc:o.desc}:p,SD=o.sub?T.desc:T.desc+BN_DESC,set=(a,v)=>({element(e){e.setAttribute(a,v)}});
  const rw=new HTMLRewriter()
@@ -4731,16 +4731,18 @@ async function page(req,env,ctx,u,main,p,o){
   .on('meta[name="description"]',set('content',SD)).on('meta[property="og:title"]',set('content',T.title)).on('meta[property="og:description"]',set('content',SD))
   .on('meta[name="twitter:title"]',set('content',T.title)).on('meta[name="twitter:description"]',set('content',T.desc))
   .on('link[rel="canonical"]',set('href',url)).on('meta[property="og:url"]',set('content',url))
-  .on('script[type="application/ld+json"]',{element(e){e.remove()}});
+  .on('script[type="application/ld+json"]',{element(e){e.remove()}})
+  .on('link[rel="stylesheet"]',{element(e){if(String(e.getAttribute('href')||'').startsWith('https://fonts.googleapis.com/')){e.setAttribute('media','print');e.setAttribute('onload',"this.media='all'")}}});
  const rw2=main?rw:rw.on('meta[name="robots"]',set('content','noindex,nofollow')),
  tenantJs=o.sub?`<script>window.__CS_SUB='${o.sub}';try{if(location.pathname==='/')history.replaceState(null,'',location.pathname+'?sub=${o.sub}'+location.hash)}catch(e){}</script>`:'';
- const out=rw2.on('head',{element(e){e.append('<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="manifest" href="/manifest.webmanifest"><meta property="og:image" content="'+SITE+'/icon-512.png"><meta name="twitter:image" content="'+SITE+'/icon-512.png"><meta property="og:locale" content="en"><meta name="cs-app-version" content="'+APP_V+'">'+(o.sub?'':'<meta name="keywords" content="ClasSphera, Classphera, class sphera, QVMPXT, school management software, madrasah management, institution management system, student attendance, marksheet, fee collection, '+BN_KW+'">')+LD(o.sub?{...p,path:'/',title:T.title,desc:T.desc}:{...p,bn:1})+BOOT()+tenantJs+'<style>body:not([data-view="home"]) #cs-nav{display:none!important}</style>',{html:true})}})
+ const out=rw2.on('head',{element(e){e.append('<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="manifest" href="/manifest.webmanifest"><meta property="og:image" content="'+SITE+'/icon-512.png"><meta name="twitter:image" content="'+SITE+'/icon-512.png"><meta property="og:locale" content="en"><meta name="cs-app-version" content="'+APP_V+'">'+(o.sub?'':'<meta name="keywords" content="ClasSphera, Classphera, class sphera, QVMPXT, school management software, madrasah management, institution management system, student attendance, marksheet, fee collection, '+BN_KW+'">')+LD(o.sub?{...p,path:'/',title:T.title,desc:T.desc}:{...p,bn:1})+BOOT()+tenantJs+'<style>body:not([data-view="home"]) #cs-nav{display:none!important}</style>',{html:true})}})
   .on('main#app',{element(e){e.setInnerContent(p.body(),{html:true})}})
   .on('footer#foot',{element(e){if(p.path==='/'&&!o.sub)e.after(NAV,{html:true})}})
   .on('body',{element(e){e.append(CLIENT_PATCH+FEE_PAY_PATCH+QV_LIMIT_PATCH+QV_GONE_PATCH.replace('__QVROOTS__',JSON.stringify(ROOTS)),{html:true})}}).transform(base);
- const buf=await out.arrayBuffer();
- if(cache&&ctx&&ctx.waitUntil)ctx.waitUntil(cache.put(ck,new Response(buf,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'public, max-age=120'}})).catch(()=>{}));
- return new Response(buf,{status:200,headers:htmlHeaders(main,{},env)})}
+ const buf=await out.arrayBuffer(),et='"'+[...new Uint8Array(await crypto.subtle.digest('SHA-1',buf))].slice(0,12).map(b=>b.toString(16).padStart(2,'0')).join('')+'"';
+ if(cache&&ctx&&ctx.waitUntil)ctx.waitUntil(cache.put(ck,new Response(buf,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'public, max-age=120',etag:et}})).catch(()=>{}));
+ if(same(et))return new Response(null,{status:304,headers:htmlHeaders(main,{etag:et},env)});
+ return new Response(buf,{status:200,headers:htmlHeaders(main,{etag:et},env)})}
 async function tenantApp(env,sub,path){
  const f={'/app-icon-192.png':'a','/app-icon-512.png':'b','/app-icon-mask.png':'m','/apple-touch-icon.png':'a'}[path];
  if(!f&&path!=='/manifest.webmanifest')return null;
@@ -4792,7 +4794,8 @@ async function site(req,env,ctx,u,host,main,tenant){
 /* housekeeping: runs from a Cron trigger when this file is deployed as a standalone Worker */
 async function maintenance(env){
  await migrate(env);const d90=new Date(Date.now()-90*864e5).toISOString(),d180=new Date(Date.now()-180*864e5).toISOString();
- const mrs=await env.DB.batch([sq(env,"DELETE FROM events WHERE at<? AND kind IN ('audit','sync')",d90),sq(env,'DELETE FROM alerts WHERE at<?',d90),sq(env,'DELETE FROM kvx WHERE exp>0 AND exp<?',Math.floor(Date.now()/1000)),sq(env,'DELETE FROM portal_inbox WHERE at<?',Date.now()-90*864e5),sq(env,'DELETE FROM portal_out WHERE at<?',Date.now()-90*864e5),sq(env,'DELETE FROM portal_file WHERE at<? AND rk IS NULL',Date.now()-90*864e5),sq(env,'DELETE FROM trusted WHERE last_seen<?',d180),sq(env,'DELETE FROM dev_info WHERE last_seen<?',d180),sq(env,'DELETE FROM audit WHERE at<?',new Date(Date.now()-365*864e5).toISOString())]);
+ const cut=(t,w,v)=>sq(env,`DELETE FROM ${t} WHERE rowid IN (SELECT rowid FROM ${t} WHERE ${w} LIMIT 5000)`,v); /* at most 5,000 rows per table per run: a huge backlog is cleared over several runs and never locks the database */
+ const mrs=await env.DB.batch([cut('events',"at<? AND kind IN ('audit','sync')",d90),cut('alerts','at<?',d90),cut('kvx','exp>0 AND exp<?',Math.floor(Date.now()/1000)),cut('portal_inbox','at<?',Date.now()-90*864e5),cut('portal_out','at<?',Date.now()-90*864e5),cut('portal_file','at<? AND rk IS NULL',Date.now()-90*864e5),cut('trusted','last_seen<?',d180),cut('dev_info','last_seen<?',d180),cut('audit','at<?',new Date(Date.now()-365*864e5).toISOString())]);
  await chatFileDrop(env,((await sq(env,'SELECT sub,sid,fid,rk FROM portal_file WHERE at<? AND i=0 LIMIT 20',Date.now()-90*864e5).all().catch(()=>null))||{}).results||[]).catch(e=>console.error('chat file cleanup',e&&e.message));
  await planRemind(env).catch(e=>console.error('plan reminders',e&&e.message));
  await sealSweep(env).catch(e=>console.error('seal sweep',e&&e.message));
@@ -4856,7 +4859,12 @@ async scheduled(ev,env,ctx){env=withKV(env);ctx.waitUntil(maintenance(env).catch
 const QVC = { at: 0, stu: new Map() }, QV_TIERS = ['Free', 'Starter', 'Institution', 'Campus', 'Sovereign', 'Institution Pro'];
 async function QV_COLLECT(env) {
   const q = async (sql, ...a) => { try { return (await env.DB.prepare(sql).bind(...a).all()).results || []; } catch { return []; } };
-  const orgs = await q('SELECT i.sub AS external_id, i.name, i.itype, i.country, i.created_at AS since, CASE WHEN m.sub IS NULL THEN 0 ELSE 1 END AS has_ws FROM institutions i LEFT JOIN ws_meta m ON m.sub=i.sub ORDER BY i.created_at DESC LIMIT 200');
+  /* the control room takes 200 institutions per report: the 50 newest every time (new sign-ups show at once) plus a slice that moves round all the others every 30 s,
+     so any number of institutions is covered (10,000 of them in well under an hour) */
+  const totalOrgs = +((await q('SELECT COUNT(*) AS n FROM institutions'))[0] || {}).n || 0, NEW_N = 50, ROT_N = 150;
+  const off = totalOrgs > NEW_N + ROT_N ? (Math.floor(Date.now() / 30000) * ROT_N) % (totalOrgs - NEW_N) : 0;
+  const ORG_SQL = 'SELECT i.sub AS external_id, i.name, i.itype, i.country, i.created_at AS since, CASE WHEN m.sub IS NULL THEN 0 ELSE 1 END AS has_ws FROM institutions i LEFT JOIN ws_meta m ON m.sub=i.sub ORDER BY i.created_at DESC, i.sub';
+  const orgs = (await q(ORG_SQL + ' LIMIT ' + NEW_N)).concat(totalOrgs > NEW_N ? await q(ORG_SQL + ' LIMIT ' + ROT_N + ' OFFSET ' + (NEW_N + off)) : []);
   /* plan = latest verified (status paid) plan payment that has not run out; otherwise Free (same rule as confirmedPlan) */
   const plan = new Map();
   const paid = new Map();
@@ -4867,16 +4875,13 @@ async function QV_COLLECT(env) {
   for (const [sub, rows] of paid) { const runs = planRuns(rows), cur = runs.find((r) => r.until >= Date.now()) || runs[0]; if (cur && Number.isFinite(cur.until)) bill.set(sub, { plan_until: new Date(cur.until).toISOString().slice(0, 10), cycle: /annual/i.test(cur.item) ? 'annual' : 'monthly', plan_usd: Math.round((+cur.usd || 0) * 100) / 100, last_plan: QV_TIERS[planTierOf(cur.item)] || '' }); }
   const mail = new Map();
   for (const r of await q("SELECT sub, mail FROM ws_index WHERE role='Admin' AND mail<>''")) if (!mail.has(r.sub)) mail.set(r.sub, r.mail);
-  /* student counts are the heavy part (JSON arrays), so they refresh every 10 minutes; workspaces over 400k chars keep the last known value */
-  if (Date.now() - QVC.at > 600000) {
-    QVC.at = Date.now();
-    const rows = await q("SELECT sub, CASE WHEN big=0 AND json_valid(data) THEN json_array_length(data) END AS n FROM ws_parts WHERE k='students' AND deleted=0");
-    QVC.stu = new Map(rows.filter((r) => r.n != null).map((r) => [r.sub, r.n]));
-    /* where each institution is and who runs it, read from its plain workspace sections */
-    const info = new Map();
-    for (const r of await q("SELECT sub, json_extract(data,'$.addr.c') AS city, json_extract(data,'$.addr.a') AS area, json_extract(data,'$.addr.k') AS country FROM ws_parts WHERE k='inst' AND deleted=0 AND big=0 AND json_valid(data)")) info.set(r.sub, { city: String(r.city || ''), area: String(r.area || ''), country: String(r.country || '') });
-    for (const r of await q("SELECT p.sub AS sub, json_extract(j.value,'$.name') AS name, json_extract(j.value,'$.email') AS phone FROM ws_parts p, json_each(p.data) j WHERE p.k='users' AND p.deleted=0 AND p.big=0 AND json_valid(p.data) AND json_extract(j.value,'$.role')='Admin' LIMIT 600")) info.set(r.sub, Object.assign(info.get(r.sub) || {}, { admin: String(r.name || ''), phone: String(r.phone || '') }));
-    QVC.info = info;
+  /* student count, place and admin are read only for the institutions in this report (never a scan of every workspace); earlier answers stay in memory */
+  const subs = orgs.map((o) => o.external_id), info = QVC.info || (QVC.info = new Map());
+  for (let k = 0; k < subs.length; k += 90) {
+    const part = subs.slice(k, k + 90), ph = part.map(() => '?').join(',');
+    for (const r of await q(`SELECT sub, CASE WHEN big=0 AND json_valid(data) THEN json_array_length(data) END AS n FROM ws_parts WHERE k='students' AND deleted=0 AND sub IN (${ph})`, ...part)) if (r.n != null) QVC.stu.set(r.sub, r.n);
+    for (const r of await q(`SELECT sub, json_extract(data,'$.addr.c') AS city, json_extract(data,'$.addr.a') AS area, json_extract(data,'$.addr.k') AS country FROM ws_parts WHERE k='inst' AND deleted=0 AND big=0 AND json_valid(data) AND sub IN (${ph})`, ...part)) info.set(r.sub, { city: String(r.city || ''), area: String(r.area || ''), country: String(r.country || '') });
+    for (const r of await q(`SELECT p.sub AS sub, json_extract(j.value,'$.name') AS name, json_extract(j.value,'$.email') AS phone FROM ws_parts p, json_each(p.data) j WHERE p.k='users' AND p.deleted=0 AND p.big=0 AND json_valid(p.data) AND json_extract(j.value,'$.role')='Admin' AND p.sub IN (${ph})`, ...part)) info.set(r.sub, Object.assign(info.get(r.sub) || {}, { admin: String(r.name || ''), phone: String(r.phone || '') }));
   }
   /* AI use this period: same counter the AI route spends from ('aim:<sub>:<period>' in kvx) */
   const ai = new Map(), per = Math.floor(Date.now() / (2678400 * 1000));
@@ -4889,7 +4894,7 @@ async function QV_COLLECT(env) {
   const pend = (await q("SELECT p.id, p.sub, p.gateway, p.item, p.usd, p.txid, p.at, i.name FROM payments p LEFT JOIN institutions i ON i.sub=p.sub WHERE p.status='pending' ORDER BY p.at DESC LIMIT 100")).map((r) => ({ id: String(r.id), sub: String(r.sub || ''), name: String(r.name || ''), gateway: String(r.gateway || ''), item: String(r.item || ''), usd: Math.round((+r.usd || 0) * 100) / 100, txid: String(r.txid || ''), at: String(r.at || '') }));
   const sov = await sovMap(env);
   const plans = {};
-  for (const o of orgs) { const p = plan.get(o.external_id) || 'Free'; plans[p] = (plans[p] || 0) + 1; }
+  for (const p of plan.values()) plans[p] = (plans[p] || 0) + 1; if (totalOrgs > plan.size) plans.Free = (plans.Free || 0) + totalOrgs - plan.size;
   let total = 0; for (const n of QVC.stu.values()) total += n;
   return {
     active_users: act[0] ? act[0].n : 0, students_total: total, plans, revenue_by_method: rev, revenue_monthly: revMonthly, pending_payments: pend,
