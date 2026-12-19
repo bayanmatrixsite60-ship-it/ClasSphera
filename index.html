@@ -16083,7 +16083,7 @@ var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
         } catch (e) {
         }
         try {
-          window.relay && relay("SYSTEM_ALERT", { kind, version: SV, detail: JSON.stringify(detail).slice(0, 500) });
+          window.relay && relay("SYSTEM_ALERT", { kind, version: SV, detail: JSON.stringify(detail).slice(0, 1800) });
         } catch (e) {
         }
         return false;
@@ -16108,8 +16108,9 @@ var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
         return { version: SV, previous: prev, issues };
       }
     };
-    addEventListener("error", (e) => HG.alert("RUNTIME_ERROR", { msg: String(e.message).slice(0, 200), at: (e.filename || "").split("/").pop() + ":" + e.lineno }));
-    addEventListener("unhandledrejection", (e) => HG.alert("UNHANDLED_REJECTION", { msg: String(e.reason && e.reason.message || e.reason).slice(0, 200) }));
+    const stk = (s) => { try { return String(s || "").split("\n").slice(0, 8).map((x) => x.trim().replace(/https?:\/\/[^\/\s)]+/g, "")).filter(Boolean).join(" <- ").slice(0, 900); } catch (_) { return ""; } }, pg = () => { try { return location.hash || location.pathname; } catch (_) { return ""; } };
+    addEventListener("error", (e) => HG.alert("RUNTIME_ERROR", { msg: String(e.message).slice(0, 300), at: (e.filename || "").split("/").pop() + ":" + e.lineno + ":" + e.colno, page: pg(), stack: stk(e.error && e.error.stack) }));
+    addEventListener("unhandledrejection", (e) => HG.alert("UNHANDLED_REJECTION", { msg: String(e.reason && e.reason.message || e.reason).slice(0, 300), page: pg(), stack: stk(e.reason && e.reason.stack) }));
     let curK = "";
     const W = (t2, s, b) => {
       const el = $("#ep-live");

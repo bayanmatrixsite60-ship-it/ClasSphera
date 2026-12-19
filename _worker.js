@@ -351,17 +351,21 @@ async function tg(env,text){
   return r.ok
  }catch(e){console.error('[ClasSphera] Telegram request failed: '+String(e&&e.message||e).slice(0,200));return false}}
 async function r2log(env,kind,detail,ip){if(!env.R2)return;try{const d=new Date();await env.R2.put(`audit/${d.toISOString().slice(0,10)}/${d.getTime()}-${rnd(4)}.json`,JSON.stringify({kind,detail:String(detail).slice(0,500),ip,at:d.toISOString(),v:APP_V}),{httpMetadata:{contentType:'application/json'}})}catch{}}
+/* what the server saw of the latest request from an address (place, network, device, page): added to every security / system message so each one carries full detail */
+const IPX=new Map();
+function noteReq(req,u,ip){try{const cf=req.cf||{};IPX.set(ip,{at:Date.now(),m:req.method,host:u.hostname,path:u.pathname,ref:req.headers.get('referer')||'',ua:req.headers.get('user-agent')||'',city:cf.city||'',reg:cf.region||'',cc:cf.country||'',asn:cf.asn||'',org:cf.asOrganization||'',colo:cf.colo||'',tz:cf.timezone||''});if(IPX.size>400){const n=Date.now();for(const[k,v]of IPX)if(n-v.at>600000)IPX.delete(k);if(IPX.size>400)IPX.delete(IPX.keys().next().value)}}catch{}}
+const ctxLines=ip=>{const x=IPX.get(ip);if(!x)return'';return `\n🌐 <b>Where:</b> ${X([x.city,x.reg,x.cc].filter(Boolean).join(', ')||'-')} · AS${X(x.asn)} ${X(x.org)} · ${X(x.colo)}${x.tz?' · '+X(x.tz):''}\n📄 <b>Request:</b> ${X(x.m+' '+x.host+x.path)}${x.ref?'\n↩️ <b>From:</b> '+X(x.ref.slice(0,200)):''}\n📱 <b>Device:</b> ${X(x.ua.slice(0,220)||'-')}\n🕒 <b>Server UTC:</b> ${new Date().toISOString()}`};
 /* security alert: audited, mirrored to R2, hourly cap of 60 Telegram messages */
-async function alert(env,ip,kind,detail){await dbAudit(env,kind,detail,ip);await r2log(env,kind,detail,ip);try{if(await spend(env,'alg',1,60,3600))return false}catch{}return tg(env,`🚨 <b>${X(kind)}</b>\n${X(detail)}\nIP: ${X(ip)}`)}
+async function alert(env,ip,kind,detail){await dbAudit(env,kind,detail,ip);await r2log(env,kind,detail,ip);try{if(await spend(env,'alg',1,60,3600))return false}catch{}return tg(env,`🚨 <b>${X(kind)}</b>\n${X(detail)}\nIP: ${X(ip)}${ctxLines(ip)}`)}
 /* system / health alert: de-duplicated, stored, mirrored to Telegram (and e-mail fallback) */
 async function sysAlert(env,kind,detail,o={}){
  try{const k='fa:'+(await sha(kind+'|'+(o.key||String(detail).slice(0,160)))).slice(0,40);
   if(await env.KV.get(k))return false;await env.KV.put(k,'1',{expirationTtl:o.ttl||1800});
-  const d=String(typeof detail==='string'?detail:JSON.stringify(detail)).slice(0,900);
+  const d=String(typeof detail==='string'?detail:JSON.stringify(detail)).slice(0,2600);
   await env.DB.prepare('INSERT INTO alerts(kind,detail,sub,at) VALUES(?,?,?,?)').bind(kind,d,o.sub||null,iso()).run().catch(()=>{});
   await r2log(env,kind,d,o.ip||'');
   if(await spend(env,'sag',1,80,3600))return false;
-  const ok=await tg(env,`🩺 <b>${X(kind)}</b>\nv${APP_V}${o.sub?' · '+X(o.sub):''}\n${X(d)}`);
+  const ok=await tg(env,`🩺 <b>${X(kind)}</b>\nv${APP_V}${o.sub?' · '+X(o.sub):''}\n${X(d)}${o.ip?'\nIP: '+X(o.ip)+ctxLines(o.ip):''}`);
   if(!ok)await sendMail(env,env.FOUNDER_EMAIL||FOUNDER_MAIL,'ClasSphera system alert: '+kind,`<pre>${X(d)}</pre>`,d);
   return ok}catch{return false}}
 async function fail(env,ip,why){if(await hit(env,'ff:'+ip,5,10)){try{await env.KV.put('ban:'+ip,'1',{expirationTtl:900})}catch{}await alert(env,ip,'IP banned (brute force)',why)}}
@@ -2970,17 +2974,17 @@ async function telegram(C){
   return await tg(env,msg)?J({ok:true}):J({error:'telegram unavailable'},502)}
  if(sess){for(const k of['institution','institutionId','subdomain','sub','mail','role'])delete b[k]}  /* who the message comes from is read from the session, never from the message */
  const tag=sess?`✅ <b>signed in</b>: ${X(sess.sub)} · ${X(sess.role)}`:'⚠️ <b>UNVERIFIED</b>: sent without signing in; the details can be forged';
- const f=['institution','institutionId','subdomain','sub','mail','role','name','itype','size','topic','message','detail','note','fp','at','lang','tz','screen','webdriver','online','ua'];
+ const f=['institution','institutionId','subdomain','sub','mail','role','name','itype','size','topic','message','detail','note','stack','page','url','fp','at','lang','tz','screen','webdriver','online','ua'];
  const icon=type.startsWith('THREAT')?'🚨':type==='FEEDBACK'?'📨':type==='UNKNOWN_DEVICE'?'📵':'🏫';
- const body=f.filter(k=>b[k]!==undefined&&b[k]!==null&&b[k]!=='').map(k=>`<b>${k==='itype'?'type':k}</b>: ${X(String(b[k]).slice(0,500))}`).join('\n');
+ const body=f.filter(k=>b[k]!==undefined&&b[k]!==null&&b[k]!=='').map(k=>`<b>${k==='itype'?'type':k}</b>: ${X(String(b[k]).slice(0,k==='detail'||k==='stack'?1800:500))}`).join('\n');
  if(type.startsWith('THREAT')||type==='UNKNOWN_DEVICE'){await dbAudit(env,type,String(b.detail||b.note||b.sub||'').slice(0,300),ip);await r2log(env,type,String(b.detail||b.note||b.sub||''),ip)}
  /* events the phone kept in its outbox while offline arrive late: say so, so an old event is not mistaken for something happening now */
   const lag=Date.now()-Date.parse(String(b.at||'')),late=Number.isFinite(lag)&&lag>600000?`\n⏳ <b>delayed</b>: the device queued this ${lag>=48*36e5?Math.round(lag/864e5)+' days':lag>=36e5?Math.round(lag/36e5)+' hours':Math.round(lag/6e4)+' minutes'} before it reached the server`:'';
-  return await tg(env,`${icon} <b>${X(type)}</b>\n${tag}\nIP: ${X(ip)}${req.cf&&req.cf.country?' · '+X(req.cf.country):''}\n${body}${late}`)?J({ok:true}):J({error:'telegram unavailable'},502)}
+  return await tg(env,`${icon} <b>${X(type)}</b>\n${tag}\nIP: ${X(ip)}${req.cf&&req.cf.country?' · '+X(req.cf.country):''}\n${body}${late}${ctxLines(ip)}`)?J({ok:true}):J({error:'telegram unavailable'},502)}
 async function fAlert(C){
  const{env,ip}=C;if(hitMem('fa:'+ip,12,3600000))return J({ok:true,limited:true},202);
  const p=envelope(C),kind=str(p.kind,40).replace(/[^A-Z0-9_a-z-]/g,'')||'CLIENT_ALERT',sub=SUBRX.test(String(p.sub||p.tenant||''))?String(p.sub||p.tenant):null;
- const d={version:str(p.version,20),previous:str(p.previous,20),url:str(p.url,200),online:p.online,detail:p.detail&&JSON.stringify(p.detail).slice(0,500),ua:str(p.ua,160)};
+ const d={version:str(p.version,20),previous:str(p.previous,20),url:str(p.url,200),online:p.online,detail:p.detail&&JSON.stringify(p.detail).slice(0,2000),ua:str(p.ua,160)};
  const sent=await sysAlert(env,kind,d,{sub,ip,key:kind+'|'+d.version+'|'+String(d.detail).slice(0,100),ttl:3600});return J({ok:true,sent})}
 async function fMail(C){
  const{env,ip}=C;if(hitMem('fm:'+ip,6,3600000))return J({ok:true,limited:true},202);
@@ -4316,7 +4320,7 @@ const MUTATING=new Set(['/api/ws/save','/api/ws/create','/api/g/sync','/api/back
 const isGone=e=>{const m=String(e&&(e.message||e)||'');return !!e&&(e.name==='AbortError'||/client disconnected|can'?t read from request stream|request stream|network connection lost|aborted/i.test(m))};
 const GONE=()=>J({ok:false,error:'Client disconnected'},499);
 async function api(req,env,ctx,u,ip,tenant){
- const t0=Date.now(),p=u.pathname,C={req,env,ctx,u,ip,tenant,path:p,host:u.hostname.toLowerCase(),b:{},raw:''};
+ const t0=Date.now(),p=u.pathname,C={req,env,ctx,u,ip,tenant,path:p,host:u.hostname.toLowerCase(),b:{},raw:''};noteReq(req,u,ip);
  try{
   needBindings(env);await vapidEnsure(env).catch(()=>{});await rootLoad(env).catch(()=>{});
   const o=req.headers.get('origin');let foreign=false;if(o){try{foreign=new URL(o).host!==u.host}catch{foreign=true}}
